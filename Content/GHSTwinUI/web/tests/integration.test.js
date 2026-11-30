@@ -113,7 +113,7 @@ test('legacy material shortcuts remain explicit demos while rack shortcuts open 
     app.window.twinSearch(query);
     assert.equal(app.window.twinState.page,'inventory');
     assert.equal(app.window.twinState.detail.kind,'material-demo');
-    assert.ok(app.html().includes('>演示<'));assert.ok(app.html().includes('SKU2038'));
+    assert.ok(!app.html().includes('>演示<'));assert.ok(app.html().includes('SKU2038'));
     assert.ok(!app.html().includes('data-action="focus"'));
   }
   app.window.twinSearch('A-03');

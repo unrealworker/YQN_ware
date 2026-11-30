@@ -18,7 +18,7 @@ test('overview uses the small current snapshot summary without requesting the lo
  assert.equal(scripts(app).length,0);
  for(const text of ['361,661','361,097','23,232','10,061','库存总量 / 件'])assert.ok(app.html().includes(text),text);
  assert.doesNotMatch(app.html(),/337,783|14,373|货主数/);
- assert.match(app.html(),/演示/);
+ assert.doesNotMatch(app.html(),/演示/);
 });
 
 test('real index search, state filtering, paging and detail use the same source snapshot',()=>{

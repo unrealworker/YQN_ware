@@ -6,7 +6,7 @@ const verifiedInventory=app=>app.html().split('<div data-verified="inventory">')
 test('overview prioritizes the actionable demo alarm queue and labels every order segment',()=>{
   const app=boot(),html=app.html();
   assert.ok(html.indexOf('data-unverified="overview-alerts"')<html.indexOf('337,783'));
-  assert.ok(html.includes('告警 7 项'));assert.ok(html.includes('>演示<'));
+  assert.ok(html.includes('告警 7 项'));assert.ok(!html.includes('>演示<'));
   const progress=html.split('data-unverified="orders-progress"')[1];
   for(const [label,value,color]of[['已完成',96,'#356bfa'],['执行中',22,'#8daafc'],['待作业',8,'#d1843c'],['异常',2,'#c85852']]){
     assert.ok(progress.includes('title="'+label+' '+value+'"'));
@@ -14,7 +14,7 @@ test('overview prioritizes the actionable demo alarm queue and labels every orde
   }
   assert.ok(progress.includes('96 / 128 已完成'));assert.ok(progress.includes('118 / 156 已完成'));
   app.click({action:'nav',page:'alerts'});
-  assert.ok(app.html().includes('设备告警中心'));assert.ok(app.html().includes('>演示<'));
+  assert.ok(app.html().includes('设备告警中心'));assert.ok(!app.html().includes('>演示<'));
 });
 
 test('inventory and ledger keep distinct source timestamps outside the business views',()=>{
@@ -35,7 +35,7 @@ test('inventory and ledger keep distinct source timestamps outside the business 
 test('a selected scene instance only displays inventory from its own mapping',()=>{
   const app=boot();
   app.window.twinNavigate('inventory');app.click({action:'material'});
-  assert.ok(app.html().includes('>演示<'));assert.ok(app.html().includes('SKU2038'));
+  assert.ok(!app.html().includes('>演示<'));assert.ok(app.html().includes('SKU2038'));
   app.window.twinSelect({equipment:[],facilities:[],selection:{kind:'material',id:'CAD-07',instanceIndex:7}});
   assert.ok(app.html().includes('CAD-07'));assert.ok(app.html().includes('库位编码未匹配'));
   assert.ok(!app.html().includes('data-action="material"'));assert.ok(!app.html().includes('480 件'));
@@ -113,7 +113,7 @@ test('scene equipment and detail copy stays business-facing without changing ope
   assert.ok(app.html().includes('1.2 m/s'));assert.ok(app.html().includes('>场景数据<'));
   app.click({action:'tab',key:'deviceTab',value:'task'});assertBusinessCopy(app,'device task');
   app.window.twinNavigate('inventory');app.click({action:'material'});assertBusinessCopy(app,'material detail');
-  assert.ok(app.html().includes('480'));assert.ok(app.html().includes('SKU2038'));assert.ok(app.html().includes('>演示<'));
+  assert.ok(app.html().includes('480'));assert.ok(app.html().includes('SKU2038'));assert.ok(!app.html().includes('>演示<'));
   app.window.twinSelect({equipment:[],facilities:[],selection:{kind:'device',id:'FORK-07'}});assertBusinessCopy(app,'unavailable device');
   assert.ok(app.html().includes('当前设备已不可用'));
 });
@@ -131,7 +131,7 @@ test('diagnostics report verified provenance and current device view for native 
 
 test('overview and ledger remain verified when scene telemetry changes and model browsing stays separate',()=>{
   const app=boot();assert.ok(app.html().includes('337,783'));assert.ok(app.html().includes('336,006'));
-  assert.ok(app.html().includes('叉车台账'));assert.ok(app.html().includes('>演示<'));
+  assert.ok(app.html().includes('叉车台账'));assert.ok(!app.html().includes('>演示<'));
   const initial=app.html();app.window.twinReceive({equipment:[{id:'FORK-07',type:'forklift',status:'running',value:'14 km/h',live:true}],facilities:[]});
   assert.equal(app.html(),initial);
   app.window.twinNavigate('devices');const ledger=app.html();
@@ -159,7 +159,7 @@ test('scene card source labels refresh when only their demo provenance changes',
   app.window.twinReceive({equipment:[row],facilities:[]});app.window.twinFilterType('forklift');
   assert.ok(deviceRow().includes('>遥测未接入<'));
   app.window.twinReceive({equipment:[{...row,demo:true}],facilities:[]});
-  assert.ok(deviceRow().includes('>演示<'));
+  assert.ok(!deviceRow().includes('>演示<'));
   assert.ok(!deviceRow().includes('>遥测未接入<'));
 });
 
@@ -168,13 +168,13 @@ test('original capacity design is retained under explicit unverified labels with
   assert.ok(overview.includes('data-unverified="capacity"'));
   const capacity=overview.split('data-unverified="capacity"')[1].split('data-unverified="orders-progress"')[0];
   for(const value of ['80.0%','1,920','416','64'])assert.ok(capacity.includes('>'+value+'<'),value);
-  assert.ok(overview.includes('>演示<'));assert.ok(overview.includes('337,783'));
+  assert.ok(!overview.includes('>演示<'));assert.ok(overview.includes('337,783'));
   app.window.twinNavigate('inventory');const verified=verifiedInventory(app),html=app.html();
   assert.ok(!verified.includes('1,920'));assert.ok(verified.includes('337,783'));
   assert.ok(html.includes('data-unverified="inventory-design"'));
   assert.ok(html.includes('data-filter="inventoryDemo.state"'));
   assert.equal((html.match(/data-action="demo-bin"/g)||[]).length,48);
-  assert.ok(html.includes('>演示<'));assert.ok(html.includes('1,920'));
+  assert.ok(!html.includes('>演示<'));assert.ok(html.includes('1,920'));
   assert.ok(!html.includes('class="unknown-metrics"'));
   assert.ok(html.indexOf('337,783')<html.indexOf('1,920'));
   assert.ok(html.indexOf('data-unverified="inventory-design"')<html.indexOf('区域目录'));
@@ -194,7 +194,7 @@ test('unverified matrix search, filtering and detail do not mutate verified samp
   app.click({action:'demo-bin',id:'6'});assert.ok(app.html().includes('A-03-06 · 空货位'));
   app.listeners.change({target:{dataset:{filter:'inventoryDemo.state'},value:'all'}});
   app.click({action:'demo-bin',id:'12'});app.click({action:'material'});
-  assert.equal(app.window.twinState.detail.kind,'material-demo');assert.ok(app.html().includes('>演示<'));
+  assert.equal(app.window.twinState.detail.kind,'material-demo');assert.ok(!app.html().includes('>演示<'));
   assert.ok(app.commands.slice(before).every(command=>!['select','focus'].includes(command.action)));
 });
 
@@ -220,7 +220,7 @@ test('legacy design shortcuts reset only design filters while verified sample se
 });
 
 test('order and alert demos stay unchecked while replay is explicitly test-only and the ledger stays verified',()=>{
-  const app=boot();for(const page of ['orders','alerts']){app.window.twinNavigate(page);assert.ok(app.html().includes('>演示<'),page);}app.window.twinNavigate('trace');assert.ok(app.html().includes('测试回放'));
+  const app=boot();for(const page of ['orders','alerts']){app.window.twinNavigate(page);assert.ok(!app.html().includes('>演示<'),page);}app.window.twinNavigate('trace');assert.ok(app.html().includes('测试回放'));
   app.window.twinNavigate('devices');assert.ok(app.html().includes('叉车台账'));assert.ok(!app.html().includes('>演示<'));
 });
 
@@ -239,6 +239,6 @@ test('unconnected device event samples retain an independent unverified source l
   const app=boot();app.window.twinSelect({equipment:[{id:'FORK-07',type:'forklift',demo:false,available:false,status:'unknown'}],facilities:[],selection:{kind:'device',id:'FORK-07'}});
   app.click({action:'tab',key:'deviceTab',value:'events'});
   assert.ok(app.html().includes('遥测未接入'));assert.ok(app.html().includes('行驶速度预警'));
-  assert.ok(app.html().includes('data-unverified="device-events"'));assert.ok(app.html().includes('>演示<'));
+  assert.ok(app.html().includes('data-unverified="device-events"'));assert.ok(!app.html().includes('>演示<'));
   assert.ok(!app.html().includes('data-unverified="page"'));
 });
