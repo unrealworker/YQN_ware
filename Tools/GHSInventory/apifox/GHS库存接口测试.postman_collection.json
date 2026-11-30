@@ -1,0 +1,626 @@
+{
+  "info": {
+    "name": "GHS 库位库存接口测试",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "设置 baseUrl 为接口文档中的 Base 地址。按顺序运行并在请求之间留出至少 5 秒。分页续读、空库位和有货库位的明细均采用本次接口返回的 ID 和编码。如果样本分布变化，可修改 sampleCursor 为有货样本之前的游标。遇到 429 按 Retry-After 等待。"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": ""
+    },
+    {
+      "key": "warehouseId",
+      "value": "108"
+    },
+    {
+      "key": "sampleCursor",
+      "value": "3862164"
+    }
+  ],
+  "item": [
+    {
+      "name": "整仓汇总与库位状态对账",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/warehouses/{{warehouseId}}/inventory-summary",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "warehouses",
+            "{{warehouseId}}",
+            "inventory-summary"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('返回 200 JSON', () => { pm.response.to.have.status(200); });",
+              "const body = pm.response.json();",
+              "pm.test('仓库身份、数据来源和查询时间', () => {",
+              "  pm.expect(body.warehouse_id).to.equal(String(pm.variables.get('warehouseId')));",
+              "  pm.expect(body.source_mode).to.equal('adb');",
+              "  pm.expect(Number.isFinite(Date.parse(body.source_read_at_utc))).to.equal(true);",
+              "  pm.expect(body).to.have.property('complete_through_utc');",
+              "  pm.expect(body.freshness_status).to.be.a('string');",
+              "});",
+              "pm.test('三种状态覆盖全部库位', () => {",
+              "  const s = body.inventory;",
+              "  for (const key of ['location_count','stocked_location_count','empty_location_count','unverified_location_count','sku_count','inventory_record_count']) {",
+              "    pm.expect(Number.isSafeInteger(s[key]) && s[key] >= 0, key).to.equal(true);",
+              "  }",
+              "  pm.expect(s.stocked_location_count + s.empty_location_count + s.unverified_location_count).to.equal(s.location_count);",
+              "  for (const key of ['quantity','available_quantity','allocation_quantity','freeze_quantity','wait_move_in_quantity','wait_move_out_quantity']) {",
+              "    pm.expect(s[key] === null || Number.isSafeInteger(s[key]), key).to.equal(true);",
+              "  }",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "分页 1 · 库位摘要和游标",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/warehouses/{{warehouseId}}/locations?include_inventory=true&limit=20&after_location_id=0",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "warehouses",
+            "{{warehouseId}}",
+            "locations"
+          ],
+          "query": [
+            {
+              "key": "include_inventory",
+              "value": "true"
+            },
+            {
+              "key": "limit",
+              "value": "20"
+            },
+            {
+              "key": "after_location_id",
+              "value": "0"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.unset('nextCursor');",
+              "pm.variables.set('pageStart','0');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('返回 200 JSON', () => { pm.response.to.have.status(200); });",
+              "const body = pm.response.json();",
+              "pm.test('仓库身份、数据来源和查询时间', () => {",
+              "  pm.expect(body.warehouse_id).to.equal(String(pm.variables.get('warehouseId')));",
+              "  pm.expect(body.source_mode).to.equal('adb');",
+              "  pm.expect(Number.isFinite(Date.parse(body.source_read_at_utc))).to.equal(true);",
+              "  pm.expect(body).to.have.property('complete_through_utc');",
+              "  pm.expect(body.freshness_status).to.be.a('string');",
+              "});",
+              "const rows = body.locations;",
+              "pm.test('库位 ID 为递增的十进制字符串，摘要包含数量和 SKU 数', () => {",
+              "  pm.expect(rows).to.be.an('array').and.not.empty;",
+              "  pm.expect(rows.length).to.be.at.most(20);",
+              "  let prev = String(pm.variables.get('pageStart') || '0');",
+              "  for (const row of rows) {",
+              "    const id = row.location_id;",
+              "    pm.expect(id).to.match(/^[1-9][0-9]*$/);",
+              "    pm.expect(id.length > prev.length || (id.length === prev.length && id > prev)).to.equal(true);",
+              "    prev = id;",
+              "    pm.expect(row).to.have.property('location_code');",
+              "    pm.expect(row.inventory).to.have.property('quantity');",
+              "    pm.expect(row.inventory).to.have.property('sku_count');",
+              "  }",
+              "  if (body.next_after_location_id !== null) pm.expect(body.next_after_location_id).to.equal(prev);",
+              "});",
+              "pm.test('取得第二页游标', () => {",
+              "  pm.expect(body.next_after_location_id).to.match(/^[1-9][0-9]*$/);",
+              "  pm.collectionVariables.set('nextCursor', body.next_after_location_id);",
+              "});",
+              "pm.collectionVariables.unset('emptyId');",
+              "pm.collectionVariables.unset('emptyCode');",
+              "pm.test('取得后续明细核对样本', () => {",
+              "  const sample = rows.find(r => r.inventory.inventory_record_count === 0);",
+              "  pm.expect(sample, '本页应有对应样本').to.exist;",
+              "  pm.collectionVariables.set('emptyId',sample.location_id);",
+              "  pm.collectionVariables.set('emptyCode',sample.location_code);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "分页 2 · 续读且无重叠",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/warehouses/{{warehouseId}}/locations?include_inventory=true&limit=20&after_location_id={{nextCursor}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "warehouses",
+            "{{warehouseId}}",
+            "locations"
+          ],
+          "query": [
+            {
+              "key": "include_inventory",
+              "value": "true"
+            },
+            {
+              "key": "limit",
+              "value": "20"
+            },
+            {
+              "key": "after_location_id",
+              "value": "{{nextCursor}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const cursor = pm.collectionVariables.get('nextCursor');",
+              "if (!cursor) pm.execution.skipRequest();",
+              "pm.variables.set('pageStart',cursor);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('返回 200 JSON', () => { pm.response.to.have.status(200); });",
+              "const body = pm.response.json();",
+              "pm.test('仓库身份、数据来源和查询时间', () => {",
+              "  pm.expect(body.warehouse_id).to.equal(String(pm.variables.get('warehouseId')));",
+              "  pm.expect(body.source_mode).to.equal('adb');",
+              "  pm.expect(Number.isFinite(Date.parse(body.source_read_at_utc))).to.equal(true);",
+              "  pm.expect(body).to.have.property('complete_through_utc');",
+              "  pm.expect(body.freshness_status).to.be.a('string');",
+              "});",
+              "const rows = body.locations;",
+              "pm.test('库位 ID 为递增的十进制字符串，摘要包含数量和 SKU 数', () => {",
+              "  pm.expect(rows).to.be.an('array').and.not.empty;",
+              "  pm.expect(rows.length).to.be.at.most(20);",
+              "  let prev = String(pm.variables.get('pageStart') || '0');",
+              "  for (const row of rows) {",
+              "    const id = row.location_id;",
+              "    pm.expect(id).to.match(/^[1-9][0-9]*$/);",
+              "    pm.expect(id.length > prev.length || (id.length === prev.length && id > prev)).to.equal(true);",
+              "    prev = id;",
+              "    pm.expect(row).to.have.property('location_code');",
+              "    pm.expect(row.inventory).to.have.property('quantity');",
+              "    pm.expect(row.inventory).to.have.property('sku_count');",
+              "  }",
+              "  if (body.next_after_location_id !== null) pm.expect(body.next_after_location_id).to.equal(prev);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "列表空库位 · 记录及数量核对",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/warehouses/{{warehouseId}}/locations/{{emptyId}}/inventory",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "warehouses",
+            "{{warehouseId}}",
+            "locations",
+            "{{emptyId}}",
+            "inventory"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.collectionVariables.get('emptyId')) pm.execution.skipRequest();"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('返回 200 JSON', () => { pm.response.to.have.status(200); });",
+              "const body = pm.response.json();",
+              "pm.test('仓库身份、数据来源和查询时间', () => {",
+              "  pm.expect(body.warehouse_id).to.equal(String(pm.variables.get('warehouseId')));",
+              "  pm.expect(body.source_mode).to.equal('adb');",
+              "  pm.expect(Number.isFinite(Date.parse(body.source_read_at_utc))).to.equal(true);",
+              "  pm.expect(body).to.have.property('complete_through_utc');",
+              "  pm.expect(body.freshness_status).to.be.a('string');",
+              "});",
+              "const l = body.inventory;",
+              "pm.test('库位 ID 和编码与列表样本一致', () => {",
+              "  pm.expect(l.location_id).to.equal(pm.collectionVariables.get('emptyId'));",
+              "  pm.expect(l.location_code).to.equal(pm.collectionVariables.get('emptyCode'));",
+              "});",
+              "pm.test('记录、SKU 和数量与明细对账', () => {",
+              "  pm.expect(l.items).to.be.an('array');",
+              "  pm.expect(l.inventory_record_count).to.equal(l.items.length);",
+              "  pm.expect(l.sku_count).to.equal(new Set(l.items.map(i=>i.sku).filter(s=>s!=null && s!=='')).size);",
+              "  for (const item of l.items) pm.expect(item.inventory_item_id).to.match(/^[1-9][0-9]*$/);",
+              "  for (const key of [\"quantity\",\"available_quantity\",\"allocation_quantity\",\"freeze_quantity\",\"wait_move_in_quantity\",\"wait_move_out_quantity\"]) {",
+              "    const values=l.items.map(i=>i[key]);",
+              "    pm.expect(values.every(v=>v===null || Number.isSafeInteger(v)),key).to.equal(true);",
+              "    if (!values.length) pm.expect(l[key],key).to.equal(null);",
+              "    else if (values.every(v=>v!==null)) pm.expect(l[key],key).to.equal(values.reduce((a,b)=>a+b,0));",
+              "  }",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "指定游标 · 获取有库存的样本",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/warehouses/{{warehouseId}}/locations?include_inventory=true&limit=20&after_location_id={{sampleCursor}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "warehouses",
+            "{{warehouseId}}",
+            "locations"
+          ],
+          "query": [
+            {
+              "key": "include_inventory",
+              "value": "true"
+            },
+            {
+              "key": "limit",
+              "value": "20"
+            },
+            {
+              "key": "after_location_id",
+              "value": "{{sampleCursor}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set('pageStart',pm.variables.get('sampleCursor'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('返回 200 JSON', () => { pm.response.to.have.status(200); });",
+              "const body = pm.response.json();",
+              "pm.test('仓库身份、数据来源和查询时间', () => {",
+              "  pm.expect(body.warehouse_id).to.equal(String(pm.variables.get('warehouseId')));",
+              "  pm.expect(body.source_mode).to.equal('adb');",
+              "  pm.expect(Number.isFinite(Date.parse(body.source_read_at_utc))).to.equal(true);",
+              "  pm.expect(body).to.have.property('complete_through_utc');",
+              "  pm.expect(body.freshness_status).to.be.a('string');",
+              "});",
+              "const rows = body.locations;",
+              "pm.test('库位 ID 为递增的十进制字符串，摘要包含数量和 SKU 数', () => {",
+              "  pm.expect(rows).to.be.an('array').and.not.empty;",
+              "  pm.expect(rows.length).to.be.at.most(20);",
+              "  let prev = String(pm.variables.get('pageStart') || '0');",
+              "  for (const row of rows) {",
+              "    const id = row.location_id;",
+              "    pm.expect(id).to.match(/^[1-9][0-9]*$/);",
+              "    pm.expect(id.length > prev.length || (id.length === prev.length && id > prev)).to.equal(true);",
+              "    prev = id;",
+              "    pm.expect(row).to.have.property('location_code');",
+              "    pm.expect(row.inventory).to.have.property('quantity');",
+              "    pm.expect(row.inventory).to.have.property('sku_count');",
+              "  }",
+              "  if (body.next_after_location_id !== null) pm.expect(body.next_after_location_id).to.equal(prev);",
+              "});",
+              "pm.collectionVariables.unset('stockedId');",
+              "pm.collectionVariables.unset('stockedCode');",
+              "pm.test('取得后续明细核对样本', () => {",
+              "  const sample = rows.find(r => r.inventory.quantity > 0);",
+              "  pm.expect(sample, '本页应有对应样本').to.exist;",
+              "  pm.collectionVariables.set('stockedId',sample.location_id);",
+              "  pm.collectionVariables.set('stockedCode',sample.location_code);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "列表有货库位 · SKU 与数量核对",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/warehouses/{{warehouseId}}/locations/{{stockedId}}/inventory",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "warehouses",
+            "{{warehouseId}}",
+            "locations",
+            "{{stockedId}}",
+            "inventory"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.collectionVariables.get('stockedId')) pm.execution.skipRequest();"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('返回 200 JSON', () => { pm.response.to.have.status(200); });",
+              "const body = pm.response.json();",
+              "pm.test('仓库身份、数据来源和查询时间', () => {",
+              "  pm.expect(body.warehouse_id).to.equal(String(pm.variables.get('warehouseId')));",
+              "  pm.expect(body.source_mode).to.equal('adb');",
+              "  pm.expect(Number.isFinite(Date.parse(body.source_read_at_utc))).to.equal(true);",
+              "  pm.expect(body).to.have.property('complete_through_utc');",
+              "  pm.expect(body.freshness_status).to.be.a('string');",
+              "});",
+              "const l = body.inventory;",
+              "pm.test('库位 ID 和编码与列表样本一致', () => {",
+              "  pm.expect(l.location_id).to.equal(pm.collectionVariables.get('stockedId'));",
+              "  pm.expect(l.location_code).to.equal(pm.collectionVariables.get('stockedCode'));",
+              "});",
+              "pm.test('记录、SKU 和数量与明细对账', () => {",
+              "  pm.expect(l.items).to.be.an('array');",
+              "  pm.expect(l.inventory_record_count).to.equal(l.items.length);",
+              "  pm.expect(l.sku_count).to.equal(new Set(l.items.map(i=>i.sku).filter(s=>s!=null && s!=='')).size);",
+              "  for (const item of l.items) pm.expect(item.inventory_item_id).to.match(/^[1-9][0-9]*$/);",
+              "  for (const key of [\"quantity\",\"available_quantity\",\"allocation_quantity\",\"freeze_quantity\",\"wait_move_in_quantity\",\"wait_move_out_quantity\"]) {",
+              "    const values=l.items.map(i=>i[key]);",
+              "    pm.expect(values.every(v=>v===null || Number.isSafeInteger(v)),key).to.equal(true);",
+              "    if (!values.length) pm.expect(l[key],key).to.equal(null);",
+              "    else if (values.every(v=>v!==null)) pm.expect(l[key],key).to.equal(values.reduce((a,b)=>a+b,0));",
+              "  }",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "整仓主键、缺失编码和库存归属检查",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/warehouses/{{warehouseId}}/data-integrity",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "warehouses",
+            "{{warehouseId}}",
+            "data-integrity"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('返回 200 JSON', () => { pm.response.to.have.status(200); });",
+              "const body = pm.response.json();",
+              "pm.test('仓库身份、数据来源和查询时间', () => {",
+              "  pm.expect(body.warehouse_id).to.equal(String(pm.variables.get('warehouseId')));",
+              "  pm.expect(body.source_mode).to.equal('adb');",
+              "  pm.expect(Number.isFinite(Date.parse(body.source_read_at_utc))).to.equal(true);",
+              "  pm.expect(body).to.have.property('complete_through_utc');",
+              "  pm.expect(body.freshness_status).to.be.a('string');",
+              "});",
+              "pm.test('源数据完整性通过', () => {",
+              "  pm.expect(body.integrity_status).to.equal('passed');",
+              "  for (const k of ['location_key_issue_count','location_missing_code_count','inventory_key_issue_count','orphan_inventory_count','unknown_inventory_quantity_count']) {",
+              "    pm.expect(body.counts[k],k).to.equal(0);",
+              "  }",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "库位不存在 · 404",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/warehouses/{{warehouseId}}/locations/9223372036854775807/inventory",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "warehouses",
+            "{{warehouseId}}",
+            "locations",
+            "9223372036854775807",
+            "inventory"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('不存在的库位返回业务错误码', () => {",
+              "  pm.response.to.have.status(404);",
+              "  pm.expect(pm.response.json().detail.code).to.equal('location_not_found');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "严格时效 · 完整水位或明确拒绝",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/warehouses/{{warehouseId}}/inventory-summary?require_fresh=true",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "warehouses",
+            "{{warehouseId}}",
+            "inventory-summary"
+          ],
+          "query": [
+            {
+              "key": "require_fresh",
+              "value": "true"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('严格查询仅接受已验证的数据或明确的时效错误', () => {",
+              "  const b = pm.response.json();",
+              "  if (pm.response.code === 503) pm.expect(b.detail.code).to.equal('source_freshness_unverified');",
+              "  else {",
+              "    pm.response.to.have.status(200);",
+              "    pm.expect(b.warehouse_id).to.equal(String(pm.variables.get('warehouseId')));",
+              "    pm.expect(b.freshness_status).not.to.equal('unverified');",
+              "    pm.expect(Number.isFinite(Date.parse(b.complete_through_utc))).to.equal(true);",
+              "  }",
+              "});"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
