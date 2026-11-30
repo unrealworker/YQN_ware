@@ -11,6 +11,26 @@ const shardFor=row=>({kind:'shard',shard:row.shard,...JSON.parse(fs.readFileSync
 const acceptIndex=app=>app.window.GHSInventoryPayload({kind:'index',...index});
 const scripts=app=>app.window.document.head.children;
 
+test('normal index.html loads no legacy business data and keeps local replay as the default trace source',()=>{
+ const app=boot({productionEntry:true});
+ assert.equal(app.window.TwinBusinessData,undefined);
+ assert.equal(app.window.GHSInventorySummary,undefined);
+ assert.match(app.html(),/正在读取整仓库存/);
+ assert.doesNotMatch(app.html(),/361,661|337,783|订单进度|告警 7 项/);
+ app.window.twinNavigate('inventory');
+ assert.match(app.html(),/正在连接库存接口/);
+ assert.equal(scripts(app).length,0);
+ app.window.twinNavigate('orders');assert.match(app.html(),/已完成拣货单号/);
+ assert.doesNotMatch(app.html(),/今日出入库订单|SKU2038/);
+ app.window.twinNavigate('trace');
+ assert.match(app.html(),/本地回放/);assert.match(app.html(),/选择时间段/);
+ const replay=app.window.twinReplayUI;
+ replay.field('start','2026-10-23T09:00:00');replay.field('end','2026-10-23T10:00:00');replay.handle('query');
+ assert.equal((app.html().match(/data-id="TEST-OUT-/g)||[]).length,4);
+ replay.handle('start',{id:'TEST-OUT-002'});
+ assert.ok(app.commands.some(c=>c.action==='replayStart'&&c.orderId==='TEST-OUT-002'));
+});
+
 test('overview uses the small current snapshot summary without requesting the location index',()=>{
  const app=boot({inventory:true}),summary=app.window.GHSInventorySummary;
  assert.equal(summary.snapshotId,index.snapshotId);

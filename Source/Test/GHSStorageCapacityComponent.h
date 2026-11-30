@@ -31,7 +31,7 @@ public:
     UFUNCTION(BlueprintCallable, Category="Warehouse Storage")
     bool InitializeForWorld();
     void ResetForWorld();
-    /** Values are fractions [0,1], NaN/Inf preserve the previous value. */
+    /** Legacy Blueprint entry point. Live inventory defines the displayed cargo. */
     UFUNCTION(BlueprintCallable, Category="Warehouse Storage")
     void SetCapacity(float Rack, float Floor);
     UFUNCTION(BlueprintCallable, Category="Warehouse Storage")
@@ -44,14 +44,14 @@ public:
     float GetRackCapacity() const { return RackCapacity; }
     float GetFloorCapacity() const { return FloorCapacity; }
     bool IsStorageVisible() const { return bStorageVisible; }
-    bool HasRealInventory() const { return BoundInventorySlots>0; }
+    bool HasRealInventory() const { return !InstancesByLocation.IsEmpty(); }
     /** Update exact, world-validated WMS slots observed in this API read. */
-    void ApplyLiveInventory(const FString& Operation,const FJsonObject& Data);
+    bool ApplyLiveInventory(const FString& Operation,const FJsonObject& Data);
     EGHSInventoryState EffectiveInventoryState(const FGHSLocationInventory::FLocation& Location) const;
     bool IsReplayLocationHidden(const FGHSLocationInventory::FLocation& Location) const;
     /** Called by the existing bounded scene transform audit; no additional tick or world scan. */
     void VerifyInventoryInstance(UInstancedStaticMeshComponent* Component,int32 Instance,const FTransform& WorldTransform);
-    /** Resolve the occupied WMS location and its material slot on this exact CAD instance. */
+    /** Resolve a recorded source to its exact CAD slot, independently of current occupancy. */
     bool ResolveReplaySlot(UInstancedStaticMeshComponent* Component,int32 Instance,const FString& CadId,
         int32 Level,int32 Column,const FString& LocationId,const FString& LocationCode,int32& Slot,FBox& WorldBounds) const;
     bool SetReplaySlotHidden(UInstancedStaticMeshComponent* Component,int32 Instance,int32 Slot,bool bHidden);
@@ -73,7 +73,7 @@ private:
         int32 OriginalCustomDataFloats=0;
         int32 BaseSlot=0, SlotsPerInstance=0, InstanceCount=0;
         bool bRack=false;
-        bool bRestoreAlwaysShadowInvalidation=false, bShadowCacheRefreshing=false;
+        bool bRestoreAlwaysShadowInvalidation=false;
     };
     static bool WriteInstanceMask(FGroup& Group,int32 Instance,bool bMarkDirty=true);
     bool RefreshInventoryMask(FGroup& Group,int32 Instance,const FTransform& Transform,bool bMarkDirty);
@@ -86,20 +86,16 @@ private:
         EGHSInventoryState State=EGHSInventoryState::Unknown;
     };
     TMap<FString,FBoundInstance> InstancesByLocation;
-    void BeginCapacityShadowUpdate(bool bRackChanged, bool bFloorChanged);
-    void RestoreCachedShadows();
     TArray<FGroup> Groups;
     TMap<TWeakObjectPtr<UPrimitiveComponent>,int32> GroupByComponent;
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> RackMaterials;
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> FloorMaterials;
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> SourceMaterials;
     TArray<TPair<TWeakObjectPtr<UInstancedStaticMeshComponent>,int32>> SourceMaterialSlots;
-    float RackCapacity=.8f, FloorCapacity=1.f;
+    const float RackCapacity=0.f, FloorCapacity=0.f;
     int32 RackTotalSlots=0, FloorTotalSlots=0;
     int32 BoundInventorySlots=0,EmptyInventorySlots=0,OccupiedInventorySlots=0;
     uint64 InitializationScans=0, ParameterWrites=0, CapacityUpdates=0;
-    uint64 ShadowCacheRefreshRequests=0;
-    FTimerHandle ShadowCacheSettleTimer;
     bool bStorageVisible=true, bInitialized=false;
     FString InitializationError;
 };

@@ -203,7 +203,6 @@ int32 BootstrapActors(UWorld* World,const TArray<AActor*>& Actors)
             Data=NewObject<UGHSMannedForkliftDataComponent>(Actor);
             if (!Data->InitializeFromActorTags()) continue;
             Actor->AddInstanceComponent(Data); Data->RegisterComponent();
-            Data->ApplyDemoState(FCString::Atoi(*Data->ForkliftId.Mid(5))-1);
             ++Created;
         }
         else if (Identity.Type==TEXT("stacker"))
@@ -217,7 +216,6 @@ int32 BootstrapActors(UWorld* World,const TArray<AActor*>& Actors)
             Data=NewObject<UGHSStackerDataComponent>(Actor);
             if (!Data->InitializeFromActorTags()) continue;
             Actor->AddInstanceComponent(Data); Data->RegisterComponent();
-            Data->ApplyDemoState(FCString::Atoi(*Data->StackerId.Mid(8))-1);
             ++Created;
         }
         else if (Identity.Type==TEXT("truck"))
@@ -705,12 +703,12 @@ struct FGHSTwinSceneData::FImpl
     FBox SelectionBounds(const FRecord& Record) const
     {
         const auto* Location=InventoryLocation(Record);
-        return StateOf(Location)==EGHSInventoryState::Empty?GHSLocationInventory::EmptyPickBounds(Record.LocalBounds):Record.LocalBounds;
+        return Record.Kind==TEXT("material") && !Record.CadId.IsEmpty() && StateOf(Location)!=EGHSInventoryState::Occupied?GHSLocationInventory::EmptyPickBounds(Record.LocalBounds):Record.LocalBounds;
     }
     EGHSInventoryState StateOf(const FGHSLocationInventory::FLocation* Location) const
     {
         if(!Location) return EGHSInventoryState::Unknown;
-        return Capacity.IsValid()?Capacity->EffectiveInventoryState(*Location):Location->State;
+        return Capacity.IsValid()?Capacity->EffectiveInventoryState(*Location):EGHSInventoryState::Unknown;
     }
 
     const FRecord* Find(const FString& Id) const
@@ -800,7 +798,7 @@ struct FGHSTwinSceneData::FImpl
         if (Record.Type==TEXT("truck"))
         {
             Record.Metric=TEXT("装载托盘"); Record.LocationText=Record.DockId;
-            if (const auto* Data=Cast<UGHSDockTruckDataComponent>(Record.Telemetry.Get()); Data && Data->TruckId==Record.Id)
+            if (const auto* Data=Cast<UGHSDockTruckDataComponent>(Record.Telemetry.Get()); Data && !Data->bIsDemoData && Data->TruckId==Record.Id)
             {
                 switch(Data->Status)
                 {
@@ -811,7 +809,7 @@ struct FGHSTwinSceneData::FImpl
                 case EGHSDockTruckStatus::Offline: Record.Status=TEXT("offline"); break;
                 default: break;
                 }
-                Record.bAvailable=Data->HasTelemetry(); Record.bDemo=Data->bIsDemoData;
+                Record.bAvailable=Data->HasTelemetry();
                 Record.LastUpdate=Data->LastUpdateSeconds; Record.TaskId=Data->OrderId;
                 Record.Progress=Data->GetLoadingProgress();
                 if (Record.bAvailable) Record.Value=FString::Printf(TEXT("%d / %d 托"),Data->LoadedPallets,Data->TotalPallets);
@@ -819,8 +817,8 @@ struct FGHSTwinSceneData::FImpl
         }
         else if (Record.Type==TEXT("forklift"))
         {
-            Record.Metric=TEXT("载荷"); Record.LocationText=TEXT("地堆作业区");
-            if (const auto* Data=Cast<UGHSMannedForkliftDataComponent>(Record.Telemetry.Get()); Data && Data->ForkliftId==Record.Id)
+            Record.Metric=TEXT("载荷");
+            if (const auto* Data=Cast<UGHSMannedForkliftDataComponent>(Record.Telemetry.Get()); Data && !Data->bIsDemoData && Data->ForkliftId==Record.Id)
             {
                 const FString ExpectedOwner=TEXT("GHSManualIdentityOwner=")+Actor->GetName();
                 const bool bCopiedOwner=Actor->Tags.ContainsByPredicate([&ExpectedOwner](FName Tag)
@@ -831,7 +829,7 @@ struct FGHSTwinSceneData::FImpl
                 // Reconciliation belongs to the existing identity library. Until it runs, do not
                 // expose telemetry inherited by a copied component as data from this vehicle.
                 if (bCopiedOwner && !Data->IsIdentityBoundToOwner()) return;
-                Record.Status=EnumState(uint8(Data->Status)); Record.bAvailable=Data->HasTelemetry(); Record.bDemo=Data->bIsDemoData;
+                Record.Status=EnumState(uint8(Data->Status)); Record.bAvailable=Data->HasTelemetry();
                 Record.LastUpdate=Data->LastUpdateSeconds; Record.TaskId=Data->TaskId; Record.Reason=Data->Reason; Record.DriverId=Data->DriverId;
                 if (!Data->Area.IsEmpty()) Record.LocationText=Data->Area;
                 if (Record.bAvailable) Record.Value=FString::Printf(TEXT("%.1f t · %.1f km/h"),Data->LoadTonnes,Data->SpeedKmh);
@@ -839,10 +837,10 @@ struct FGHSTwinSceneData::FImpl
         }
         else if (Record.Type==TEXT("stacker"))
         {
-            Record.Metric=TEXT("电量 / 举升"); Record.LocationText=TEXT("地堆作业区");
-            if (const auto* Data=Cast<UGHSStackerDataComponent>(Record.Telemetry.Get()); Data && Data->StackerId==Record.Id)
+            Record.Metric=TEXT("电量 / 举升");
+            if (const auto* Data=Cast<UGHSStackerDataComponent>(Record.Telemetry.Get()); Data && !Data->bIsDemoData && Data->StackerId==Record.Id)
             {
-                Record.Status=EnumState(uint8(Data->Status)); Record.bAvailable=Data->HasTelemetry(); Record.bDemo=Data->bIsDemoData;
+                Record.Status=EnumState(uint8(Data->Status)); Record.bAvailable=Data->HasTelemetry();
                 Record.LastUpdate=Data->LastUpdateSeconds; Record.TaskId=Data->TaskId;
                 if (Record.bAvailable)
                 {
@@ -1206,9 +1204,10 @@ bool FGHSTwinSceneData::PickRay(const FVector& Origin,const FVector& Direction,F
                 const auto* Location=Impl->InventoryLocation(Record,&Slot);
                 if(Location && Impl->Capacity.IsValid() && Impl->Capacity->IsReplayLocationHidden(*Location)) continue;
                 const auto State=Impl->StateOf(Location);
-                const FBox HitBounds=State==EGHSInventoryState::Empty?GHSLocationInventory::EmptyPickBounds(Slot.Bounds):Slot.Bounds;
+                const bool bCadSlot=!Record.CadId.IsEmpty();
+                const FBox HitBounds=bCadSlot && State!=EGHSInventoryState::Occupied?GHSLocationInventory::EmptyPickBounds(Slot.Bounds):Slot.Bounds;
                 if (GHSTwinSelection::IntersectBox(Origin,Direction,Transform,HitBounds,Hit) && Hit<SlotDistance
-                    && (State!=EGHSInventoryState::Unknown || !Impl->Capacity.IsValid() || Impl->Capacity->IsStorageHitVisible(Record.Component.Get(),Record.InstanceIndex,Transform.TransformPosition(Slot.Bounds.GetCenter()))))
+                    && (bCadSlot || !Impl->Capacity.IsValid() || Impl->Capacity->IsStorageHitVisible(Record.Component.Get(),Record.InstanceIndex,Transform.TransformPosition(Slot.Bounds.GetCenter()))))
                 { SlotDistance=Hit; HitSlot=&Slot; }
             }
             if (HitSlot) Distance=SlotDistance;
@@ -1218,9 +1217,9 @@ bool FGHSTwinSceneData::PickRay(const FVector& Origin,const FVector& Direction,F
         {
             const auto* Location=Impl->InventoryLocation(Record);
             if(Location && Impl->Capacity.IsValid() && Impl->Capacity->IsReplayLocationHidden(*Location)) return;
-            if(const auto State=Impl->StateOf(Location); State!=EGHSInventoryState::Unknown)
+            if(!Record.CadId.IsEmpty())
             {
-                if(State==EGHSInventoryState::Empty && !GHSTwinSelection::IntersectBox(Origin,Direction,Transform,
+                if(Impl->StateOf(Location)!=EGHSInventoryState::Occupied && !GHSTwinSelection::IntersectBox(Origin,Direction,Transform,
                     GHSLocationInventory::EmptyPickBounds(Record.LocalBounds),Distance)) return;
             }
             else if(Impl->Capacity.IsValid() && !Impl->Capacity->IsStorageHitVisible(Record.Component.Get(),Record.InstanceIndex,Transform.TransformPosition(Record.LocalBounds.GetCenter()))) return;
@@ -1351,8 +1350,7 @@ bool FGHSTwinSceneData::IsObjectVisible(const FString& Id) const
     FTransform Transform;if(!FImpl::CurrentTransform(*R,Transform)) return false;
     const auto* Location=Impl->InventoryLocation(*R);
     if(Location && Impl->Capacity.IsValid() && Impl->Capacity->IsReplayLocationHidden(*Location)) return false;
-    if(Impl->StateOf(Location)!=EGHSInventoryState::Unknown)
-        return true; // A real empty location remains navigable without cargo.
+    if(!R->CadId.IsEmpty()) return true; // Physical CAD locations can be queried before occupancy is known.
     if(R->Kind==TEXT("material") && Impl->Capacity.IsValid())
         return Impl->Capacity->IsStorageHitVisible(R->Component.Get(),R->InstanceIndex,Transform.TransformPosition(R->LocalBounds.GetCenter()));
     return true;

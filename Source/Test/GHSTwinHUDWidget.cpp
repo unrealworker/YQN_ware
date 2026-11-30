@@ -232,11 +232,29 @@ void UGHSTwinHUDWidget::NativeDestruct() { InventoryApi.Reset(); SceneData.Refre
 
 void UGHSTwinHUDWidget::ReceiveInventoryResponse(const FString& Operation, const TSharedRef<FJsonObject>& Envelope)
 {
-    if (Envelope->GetBoolField(TEXT("ok")) && (Operation == TEXT("page") || Operation == TEXT("detail")))
+    const bool bScenePage=Operation==TEXT("scenePage");
+    if (Envelope->GetBoolField(TEXT("ok")) && (Operation == TEXT("page") || Operation == TEXT("detail") || bScenePage))
     {
-        if (auto* PC = Cast<AGHSWarehousePlayerController>(GetOwningPlayer()); PC && PC->StorageCapacity)
+        const auto Data=Envelope->GetObjectField(TEXT("data"));
+        auto* PC=Cast<AGHSWarehousePlayerController>(GetOwningPlayer());
+        const bool bApplied=PC && PC->StorageCapacity && PC->StorageCapacity->ApplyLiveInventory(bScenePage?TEXT("page"):Operation,*Data);
+        if (bApplied && InventoryApi) InventoryApi->RememberLocations(Operation,*Data);
+        if (bScenePage)
         {
-            PC->StorageCapacity->ApplyLiveInventory(Operation, *Envelope->GetObjectField(TEXT("data")));
+            if (bApplied)
+            {
+                const auto Ack=MakeShared<FJsonObject>();
+                Ack->SetStringField(TEXT("warehouse_id"),Data->GetStringField(TEXT("warehouse_id")));
+                Ack->SetNumberField(TEXT("row_count"),Data->GetArrayField(TEXT("locations")).Num());
+                Ack->SetField(TEXT("next_after_location_id"),Data->TryGetField(TEXT("next_after_location_id")));
+                Envelope->SetObjectField(TEXT("data"),Ack);
+            }
+            else
+            {
+                Envelope->SetBoolField(TEXT("ok"),false);
+                Envelope->SetStringField(TEXT("error"),TEXT("scene_inventory_not_applied"));
+                Envelope->SetField(TEXT("data"),MakeShared<FJsonValueNull>());
+            }
         }
     }
     if (Panel)
@@ -261,16 +279,13 @@ void UGHSTwinHUDWidget::EvaluateDiagnostics(const FString& Script,bool bReplay)
 FString UGHSTwinHUDWidget::GetSceneControlsState() const
 {
     auto Json=MakeShared<FJsonObject>();
-    const auto* R=Roof();const auto* PC=Cast<AGHSWarehousePlayerController>(GetOwningPlayer());
-    const auto* Capacity=PC?PC->StorageCapacity.Get():nullptr;
+    const auto* R=Roof();
     Json->SetBoolField(TEXT("building"),!R || R->IsBuildingVisible());
     Json->SetBoolField(TEXT("racks"),bRacks);Json->SetBoolField(TEXT("equipment"),bEquipment);Json->SetBoolField(TEXT("pois"),bShowPOIs);
     Json->SetStringField(TEXT("density"),Density);Json->SetNumberField(TEXT("sequence"),double(SettingsSequence));
     if(!bRoofInspectionOnly)
     {
-        Json->SetNumberField(TEXT("rackCapacity"),Capacity?Capacity->GetRackCapacity():.8);
-        Json->SetNumberField(TEXT("floorCapacity"),Capacity?Capacity->GetFloorCapacity():1.);
-        Json->SetBoolField(TEXT("inventoryMode"),Capacity && Capacity->HasRealInventory());
+        Json->SetBoolField(TEXT("inventoryMode"),true);
     }
     Json->SetBoolField(TEXT("roofClosed"),R && R->IsRoofClosed());Json->SetBoolField(TEXT("roofOpening"),R && R->IsOpening());
     Json->SetBoolField(TEXT("roofClosing"),R && R->IsClosing());
@@ -576,20 +591,11 @@ void UGHSTwinHUDWidget::Command(const FString& Json)
         bool bBuilding=true;if(auto* R=Roof()) {bBuilding=R->IsBuildingVisible();if(Object->TryGetBoolField(TEXT("building"),bBuilding)) R->SetBuildingVisible(bBuilding);}
         ApplySceneLayers();PushSceneControls();
     }
-    else if(Action==TEXT("capacity"))
-    {
-        double Rack=PendingRackCapacity,Floor=PendingFloorCapacity;
-        Object->TryGetNumberField(TEXT("rack"),Rack);Object->TryGetNumberField(TEXT("floor"),Floor);
-        if(FMath::IsFinite(Rack)) PendingRackCapacity=FMath::Clamp(float(Rack),0.f,1.f);
-        if(FMath::IsFinite(Floor)) PendingFloorCapacity=FMath::Clamp(float(Floor),0.f,1.f);
-        bCapacityPending=true;
-    }
     else if(Action==TEXT("settingsReset"))
     {
         PendingInteriorAction.Empty();PendingInteriorId.Empty();bEquipment=bRacks=bShowPOIs=true;Density=TEXT("auto");
         if(auto* R=Roof()) R->SetBuildingVisible(true);
-        PendingRackCapacity=.8f;PendingFloorCapacity=1.f;bCapacityPending=true;
-        ApplySceneLayers();
+        ApplySceneLayers();PushSceneControls();
     }
     else if(Action==TEXT("poiDensity"))
     {
@@ -934,14 +940,6 @@ void UGHSTwinHUDWidget::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
     }
     else if(bSearchOpen && SearchRevision!=SceneData.GetRevision()) RefreshSearch();
     PushSearchState();
-    if(bCapacityPending)
-    {
-        bCapacityPending=false;
-        if(auto* PC=Cast<AGHSWarehousePlayerController>(GetOwningPlayer());PC && PC->StorageCapacity)
-            PC->StorageCapacity->SetCapacity(PendingRackCapacity,PendingFloorCapacity);
-        if(!SelectedId.IsEmpty() && !SceneData.IsObjectVisible(SelectedId)) ClearSelection();
-        PushSceneControls();
-    }
     const bool bInterior=IsInteriorAvailable();
     const auto* R=Roof();
     const bool bRoofClosed=R && R->IsRoofClosed(),bRoofOpening=R && R->IsOpening(),bRoofClosing=R && R->IsClosing();

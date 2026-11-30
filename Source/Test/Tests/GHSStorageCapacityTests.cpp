@@ -208,7 +208,7 @@ bool FGHSStorageCapacityLive::RunTest(const FString&)
     Owner->AddInstanceComponent(Capacity);Capacity->RegisterComponent();
     TestTrue(TEXT("Initialize exact CAD instance"),Capacity->InitializeForWorld());
 
-    auto Send=[&](const FString& Operation,const FString& Code,int32 Quantity,int32 Second)
+    auto Send=[&](const FString& Operation,const FString& Code,int32 Quantity,int32 Second,bool bMalformedTail=false)
     {
         const auto Stock=MakeShared<FJsonObject>();
         Stock->SetNumberField(TEXT("inventory_record_count"),1);Stock->SetNumberField(TEXT("quantity"),Quantity);
@@ -221,28 +221,35 @@ bool FGHSStorageCapacityLive::RunTest(const FString&)
         else
         {
             Row->SetObjectField(TEXT("inventory"),Stock);
-            Data.SetArrayField(TEXT("locations"),{MakeShared<FJsonValueObject>(Row)});
+            TArray<TSharedPtr<FJsonValue>> Rows={MakeShared<FJsonValueObject>(Row)};
+            if(bMalformedTail) Rows.Add(MakeShared<FJsonValueObject>(MakeShared<FJsonObject>()));
+            Data.SetArrayField(TEXT("locations"),Rows);
         }
-        Capacity->ApplyLiveInventory(Operation,Data);
+        return Capacity->ApplyLiveInventory(Operation,Data);
     };
     int32 Slot=INDEX_NONE; FBox Bounds(ForceInit);
     auto CanReplay=[&](){return Capacity->ResolveReplaySlot(Rack,0,Cad,1,1,Location->Id,Location->Code,Slot,Bounds);};
     const FVector Pick=Transform.TransformPosition(FVector(-122.,0.,80.));
     auto CanHit=[&](){return Capacity->IsStorageHitVisible(Rack,0,Pick);};
-    Send(TEXT("detail"),Location->Code,12,1);
+    TestTrue(TEXT("A recorded source can be reconstructed before a WMS read"),CanReplay());
+    TestFalse(TEXT("Playback eligibility cannot seed cargo in the live scene"),CanHit());
+    TestEqual(TEXT("Initial occupancy is unknown"),int32(Capacity->EffectiveInventoryState(*Location)),int32(EGHSInventoryState::Unknown));
+    TestFalse(TEXT("A malformed trailing row rejects the entire page"),Send(TEXT("page"),Location->Code,12,2,true));
+    TestFalse(TEXT("No earlier row is applied on rejection"),CanHit());
+    TestTrue(TEXT("A valid retry can apply despite the rejected page timestamp"),Send(TEXT("detail"),Location->Code,12,1));
     TestTrue(TEXT("Occupied source can be replayed or selected"),CanReplay() && CanHit());
     const auto Initial=Rack->PerInstanceSMCustomData;
     Send(TEXT("page"),Location->Code.ToLower(),0,2);
     TestTrue(TEXT("Mismatched spelling never changes the pallet"),Rack->PerInstanceSMCustomData==Initial);
     Send(TEXT("page"),Location->Code,0,3);
-    TestFalse(TEXT("Empty source is unavailable to replay"),CanReplay());
+    TestTrue(TEXT("Historical pallet can be reconstructed at a presently empty slot"),CanReplay());
     TestFalse(TEXT("Cargo disappears from picking"),CanHit());
     Send(TEXT("detail"),Location->Code,12,2);
-    TestFalse(TEXT("Older detail cannot overwrite a newer page"),CanReplay());
+    TestFalse(TEXT("Older detail cannot overwrite a newer page"),CanHit());
     Capacity->VerifyInventoryInstance(Rack,0,Transform);
     TestFalse(TEXT("Transform audit retains the live state"),CanHit());
     Send(TEXT("detail"),Location->Code,12,4);
-    TestTrue(TEXT("Refilled source becomes available"),CanReplay());
+    TestTrue(TEXT("Refilled source becomes visible and stays replayable"),CanHit() && CanReplay());
     TestTrue(TEXT("Replay can hide this exact cargo"),Capacity->SetReplaySlotHidden(Rack,0,Slot,true));
     Send(TEXT("detail"),Location->Code,0,5);
     Send(TEXT("page"),Location->Code,2,6);
@@ -326,100 +333,28 @@ bool FGHSStorageCapacityRuntime::RunTest(const FString&)
     World->SendAllEndOfFrameUpdates();
     TestTrue(TEXT("Fixture has a render state for shadow refresh assertions"),Instances->IsRenderStateCreated());
     TestFalse(TEXT("Initialization render changes were consumed"),Instances->IsRenderStateDirty());
-    Capacity->SetCapacity(.8f,1.f);
-    TestFalse(TEXT("An unchanged slider does not invalidate cached shadows"),Instances->IsRenderStateDirty());
-    Capacity->SetCapacity(0,0);
-    TestTrue(TEXT("Changing the opacity mask refreshes the rack shadow render state"),Instances->IsRenderStateDirty());
-    TestTrue(TEXT("Active slider changes keep opacity-mask shadows live"),
-        Instances->ShadowCacheInvalidationBehavior==EShadowCacheInvalidationBehavior::Always);
-    World->SendAllEndOfFrameUpdates();
-    Capacity->SetCapacity(0,.5f);
-    TestFalse(TEXT("A floor-only slider change does not invalidate rack shadows"),Instances->IsRenderStateDirty());
-    Capacity->SetCapacity(std::numeric_limits<float>::quiet_NaN(),std::numeric_limits<float>::infinity());
-    TestFalse(TEXT("Rejected nonfinite slider values do not invalidate shadows"),Instances->IsRenderStateDirty());
-    TestFalse(TEXT("Zero cargo cannot be picked after inverse instance transform"),Capacity->IsStorageHitVisible(Instances,0,CargoPoint));
-    TestTrue(TEXT("Zero cargo retains steel context"),Capacity->IsStorageHitVisible(Instances,0,FramePoint));
-    TestTrue(TEXT("Rack steel material is untouched"),Steel==Instances->GetMaterial(0));
     Capacity->SetCapacity(1,1);
-    TestTrue(TEXT("Complete cargo is pickable at full capacity"),Capacity->IsStorageHitVisible(Instances,0,CargoPoint));
-    for(int32 Index=0;Index<101;++Index) Capacity->SetCapacity(Index/100.f,1.f-Index/100.f);
-    for(int32 Index=100;Index>=0;--Index) Capacity->SetCapacity(Index/100.f,1.f-Index/100.f);
-    Capacity->SetCapacity(.8f,1.f);
-    TestFalse(TEXT("A continuous slider burst does not recreate the HISM proxy per update"),Instances->IsRenderStateDirty());
-    TestTrue(TEXT("Stable instances retain all custom data"),CustomData==Instances->PerInstanceSMCustomData);
-    TestEqual(TEXT("Slider never adds or removes instances"),Instances->GetInstanceCount(),Count);
-    FTransform After;
-    Instances->GetInstanceTransform(0,After,true);
-    TestTrue(TEXT("Slider preserves rotation/scale/position"),First.Equals(After,.0001));
-    TestTrue(TEXT("Slider keeps the same shared MID"),Cargo==Instances->GetMaterial(4));
-    TestFalse(TEXT("Capacity component has no tick"),Capacity->PrimaryComponentTick.bCanEverTick);
+    TestFalse(TEXT("Legacy display ratios cannot introduce cargo"),Capacity->IsStorageHitVisible(Instances,0,CargoPoint));
+    TestTrue(TEXT("The retained rack frame remains pickable"),Capacity->IsStorageHitVisible(Instances,0,FramePoint));
+    TestFalse(TEXT("A display ratio cannot invalidate the rack"),Instances->IsRenderStateDirty());
+    TestTrue(TEXT("Ratios preserve per-instance masks"),Instances->PerInstanceSMCustomData==CustomData);
+    TestTrue(TEXT("Steel and cargo retain their materials"),Steel==Instances->GetMaterial(0) && Cargo==Instances->GetMaterial(4));
+    float Fallback=-1;
+    TestTrue(TEXT("Unobserved slots have no cargo in the material"),Cargo && Cargo->GetScalarParameterValue(FMaterialParameterInfo(TEXT("StorageCapacity")),Fallback) && Fallback==0);
     TSharedPtr<FJsonObject> Report;
     FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Capacity->GetReportJson()),Report);
-    if(TestTrue(TEXT("Report is valid JSON"),Report.IsValid()))
-    {
-        TestEqual(TEXT("All slider changes retain one initialization scan"),Report->GetIntegerField(TEXT("initialization_scans")),1);
-        double Refreshes=0;
-        TestTrue(TEXT("Shadow refresh requests are diagnosable"),Report->TryGetNumberField(TEXT("shadow_cache_refresh_requests"),Refreshes));
-        TestEqual(TEXT("The entire slider burst requests one entry refresh"),Refreshes,1.);
-    }
-    Owner->SetActorHiddenInGame(true);
+    TestTrue(TEXT("Unobserved slots contribute no visible cargo or confirmed empties"),Report.IsValid()
+        && Report->GetIntegerField(TEXT("rack_visible_slots"))==0 && Report->GetIntegerField(TEXT("inventory_empty_slots"))==0);
     Capacity->SetStorageVisible(false);
-    TestFalse(TEXT("Hidden storage cannot be picked"),Capacity->IsStorageHitVisible(Instances,0,CargoPoint));
-    Capacity->SetCapacity(.25f,.5f);
+    TestFalse(TEXT("Hidden racks cannot be picked"),Capacity->IsStorageHitVisible(Instances,0,FramePoint));
     Capacity->SetStorageVisible(true);
-    TestEqual(TEXT("Layer restoration retains changed rack capacity"),Capacity->GetRackCapacity(),.25f);
-    TestTrue(TEXT("Component layer does not overwrite actor hidden state"),Owner->IsHidden());
-    ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this,World,Instances,Capacity,Mesh,First,Start=FPlatformTime::Seconds(),Phase=0]() mutable
-    {
-        // This isolated fixture is not a live game viewport; advance its timer on engine frames.
-        World->GetTimerManager().Tick(.05f);
-        if(Phase==1)
-        {
-            TSharedPtr<FJsonObject> OverrideReport;
-            FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Capacity->GetReportJson()),OverrideReport);
-            double Refreshing=1;
-            const bool bTimerFinished=OverrideReport.IsValid()
-                && OverrideReport->TryGetNumberField(TEXT("shadow_cache_refreshing_components"),Refreshing) && Refreshing==0;
-            if(!bTimerFinished && FPlatformTime::Seconds()-Start<2.) return false;
-            TestTrue(TEXT("Settle timer finishes after a caller changes shadow policy"),bTimerFinished);
-            TestTrue(TEXT("Settle timer preserves a caller's explicit shadow policy"),
-                Instances->ShadowCacheInvalidationBehavior==EShadowCacheInvalidationBehavior::Rigid);
-            // Resume managed Auto, then exercise shutdown with another timer pending.
-            Instances->ShadowCacheInvalidationBehavior=EShadowCacheInvalidationBehavior::Auto;
-            Capacity->SetCapacity(.4f,.5f);
-            Capacity->DestroyComponent();
-            TestTrue(TEXT("Component shutdown restores the authored shadow policy"),
-                Instances->ShadowCacheInvalidationBehavior==EShadowCacheInvalidationBehavior::Always);
-            TestTrue(TEXT("Component shutdown restores the authored cargo material"),Instances->GetMaterial(4)==Mesh->GetMaterial(4));
-            GEngine->DestroyWorldContext(World);
-            World->DestroyWorld(false);
-            return true;
-        }
-        const bool bSettled=Instances->ShadowCacheInvalidationBehavior==EShadowCacheInvalidationBehavior::Auto;
-        if(!bSettled && FPlatformTime::Seconds()-Start<2.) return false;
-        TestTrue(TEXT("Quiet slider returns to cached shadows"),bSettled);
-        TSharedPtr<FJsonObject> SettledReport;
-        FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Capacity->GetReportJson()),SettledReport);
-        double Refreshes=0;
-        if(TestTrue(TEXT("Settled report has refresh diagnostics"),SettledReport.IsValid()
-            && SettledReport->TryGetNumberField(TEXT("shadow_cache_refresh_requests"),Refreshes)))
-            TestEqual(TEXT("One continuous burst has only entry and final refresh requests"),Refreshes,2.);
-        TestEqual(TEXT("Settling preserves the final exact slider value"),Capacity->GetRackCapacity(),.25f);
-        World->SendAllEndOfFrameUpdates();
-        FTransform Hidden=First;Hidden.SetScale3D(FVector::ZeroVector);
-        TestTrue(TEXT("Replay-style pickup accepts a hidden source transform"),Instances->UpdateInstanceTransform(0,Hidden,false,true,true));
-        TestTrue(TEXT("Replay-style pickup refreshes automatic shadow state"),Instances->IsRenderStateDirty());
-        World->SendAllEndOfFrameUpdates();
-        TestTrue(TEXT("Replay-style placement restores the original source transform"),Instances->UpdateInstanceTransform(0,First,false,true,true));
-        TestTrue(TEXT("Replay-style placement refreshes automatic shadow state"),Instances->IsRenderStateDirty());
-        FTransform Restored;Instances->GetInstanceTransform(0,Restored,false);
-        TestTrue(TEXT("Shadow caching preserves the restored pallet transform"),First.Equals(Restored,.0001));
-        Capacity->SetCapacity(.3f,.5f);
-        Instances->ShadowCacheInvalidationBehavior=EShadowCacheInvalidationBehavior::Rigid;
-        Instances->MarkRenderStateDirty();
-        Phase=1;
-        return false;
-    }));
+    FTransform Restored;Instances->GetInstanceTransform(0,Restored,false);
+    TestTrue(TEXT("CAD instance transform remains intact"),First.Equals(Restored,.0001));
+    Capacity->ResetForWorld();
+    TestTrue(TEXT("Restores original material and shadow policy"),Instances->GetMaterial(4)==Mesh->GetMaterial(4)
+        && Instances->ShadowCacheInvalidationBehavior==EShadowCacheInvalidationBehavior::Always);
+    GEngine->DestroyWorldContext(World);
+    World->DestroyWorld(false);
     return true;
 }
 #endif

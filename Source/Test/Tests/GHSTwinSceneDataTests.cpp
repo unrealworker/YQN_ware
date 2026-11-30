@@ -297,10 +297,10 @@ bool FGHSTwinBootstrapNew::RunTest(const FString& Parameters)
     const auto* TruckData=Truck->FindComponentByClass<UGHSDockTruckDataComponent>();
     if (!TestNotNull(TEXT("Forklift component"),ForkData) || !TestNotNull(TEXT("Stacker component"),StackData)
         || !TestNotNull(TEXT("Truck component"),TruckData)) return false;
-    TestTrue(TEXT("New forklift sample remains explicitly demo"),ForkData->bIsDemoData);
-    TestTrue(TEXT("New stacker sample remains explicitly demo"),StackData->bIsDemoData);
-    TestTrue(TEXT("Legacy forklift demonstration remains available"),ForkData->HasTelemetry());
-    TestTrue(TEXT("Legacy stacker demonstration remains available"),StackData->HasTelemetry());
+    TestFalse(TEXT("Forklift starts without demo telemetry"),ForkData->bIsDemoData);
+    TestFalse(TEXT("Stacker starts without demo telemetry"),StackData->bIsDemoData);
+    TestFalse(TEXT("Forklift waits for a telemetry source"),ForkData->HasTelemetry());
+    TestFalse(TEXT("Stacker waits for a telemetry source"),StackData->HasTelemetry());
     TestFalse(TEXT("Truck has no invented demonstration sample"),TruckData->bIsDemoData);
     TestTrue(TEXT("Truck stays awaiting explicit data"),TruckData->Status==EGHSDockTruckStatus::AwaitingData);
     TestEqual(TEXT("Truck independent dock tag retained"),TruckData->DockId,FString(TEXT("DOCK-60")));

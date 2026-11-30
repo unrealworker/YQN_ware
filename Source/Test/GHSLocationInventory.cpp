@@ -52,7 +52,7 @@ bool SourcesMatch(const TSharedPtr<FJsonObject>& Mapping,const FString& Director
     {
         FString Expected;TArray<uint8> Bytes;uint8 Signature[SHA256_DIGEST_LENGTH];
         if(!(*Hashes)->TryGetStringField(FString(TEXT("Content/GHSTwinUI/data/"))+File,Expected)
-            || !FFileHelper::LoadFileToArray(Bytes,*(Directory/TEXT("..")/File))
+            || !FFileHelper::LoadFileToArray(Bytes,*(Directory/File))
             || !SHA256(Bytes.GetData(),Bytes.Num(),Signature)
             || !BytesToHex(Signature,SHA256_DIGEST_LENGTH).Equals(Expected,ESearchCase::IgnoreCase)) return false;
     }
@@ -106,14 +106,22 @@ FString FGHSLocationInventory::Key(const FString& CadId,int32 Level,int32 Column
 
 TSharedRef<FGHSLocationInventory> FGHSLocationInventory::Shared()
 {
-    // One immutable export per game process. Changing files requires restarting the scene process.
+    // Only scene identities and their verified mesh transforms are shared across worlds.
     static TSharedRef<FGHSLocationInventory> Store=[]()
     {
-        auto Result=MakeShared<FGHSLocationInventory>();FString Index,Mapping;
+        auto Result=MakeShared<FGHSLocationInventory>();FString Mapping;
         const FString Data=FPaths::ProjectContentDir()/TEXT("GHSTwinUI/data");
-        FFileHelper::LoadFileToString(Index,*(Data/TEXT("inventory/index.json")));
         FFileHelper::LoadFileToString(Mapping,*(Data/TEXT("inventory-bindings.json")));
-        Result->Initialize(Index,Mapping,Data/TEXT("inventory"));return Result;
+        const auto Bindings=WarehouseJson::ParseObject(Mapping);
+        const TArray<TSharedPtr<FJsonValue>>* Rows=nullptr;
+        if(VersionOne(Bindings) && Warehouse108(Bindings) && SourcesMatch(Bindings,Data)
+            && Bindings->TryGetArrayField(TEXT("bindings"),Rows))
+        {
+            Result->LoadBindings(*Rows,true,true);
+            Result->bReady=true;
+        }
+        else Result->Error=TEXT("场景库位映射缺失或已变化");
+        return Result;
     }();
     return Store;
 }
@@ -137,9 +145,9 @@ bool FGHSLocationInventory::Initialize(const FString& IndexText,const FString& B
     { Error=TEXT("库存与映射快照不一致");return false; }
     if(Mapping->TryGetStringField(TEXT("sourceInventorySha256"),MappingSnapshot) && MappingSnapshot!=SnapshotId)
     { Error=TEXT("映射引用的库存源文件已变化");return false; }
-    if(!Directory.IsEmpty() && !SourcesMatch(Mapping,Directory))
+    if(!Directory.IsEmpty() && !SourcesMatch(Mapping,FPaths::GetPath(Directory)))
     { Error=TEXT("场景库位定义已变化，库存映射需重新生成");return false; }
-    TSet<FString> InvalidIds,InvalidCodes;TMap<FString,FString> IdByCode;
+    TSet<FString> InvalidIds;TMap<FString,FString> IdByCode;
     for(const auto& Value:*Rows)
     {
         const auto Row=Value->AsObject();FLocation Item;FString State;
@@ -153,12 +161,19 @@ bool FGHSLocationInventory::Initialize(const FString& IndexText,const FString& B
         const bool bAvailable=Row->TryGetNumberField(TEXT("availableQuantity"),Item.AvailableQuantity);
         Item.State=InventoryState(State,bQuantity && bAvailable && FMath::IsFinite(Item.AvailableQuantity),Item.Quantity);
         if(Locations.Contains(Item.Id)) InvalidIds.Add(Item.Id);
-        if(const auto* Existing=IdByCode.Find(Item.Code)) {InvalidIds.Add(*Existing);InvalidIds.Add(Item.Id);InvalidCodes.Add(Item.Code);}
+        if(const auto* Existing=IdByCode.Find(Item.Code)) {InvalidIds.Add(*Existing);InvalidIds.Add(Item.Id);}
         IdByCode.Add(Item.Code,Item.Id);Locations.Add(Item.Id,MoveTemp(Item));
     }
     for(const FString& Id:InvalidIds) Locations.Remove(Id);
+    LoadBindings(*Maps,false,!Directory.IsEmpty());
+    bReady=true;return true;
+}
+
+void FGHSLocationInventory::LoadBindings(const TArray<TSharedPtr<FJsonValue>>& Maps,bool bIdentityOnly,bool bRequireTransform)
+{
+    TMap<FString,FString> IdByCode;
     TSet<FString> InvalidKeys,InvalidMappedIds,InvalidCad;TMap<FString,FString> KeyById;
-    for(const auto& Value:*Maps)
+    for(const auto& Value:Maps)
     {
         const auto Row=Value->AsObject();FString Cad,Id,Code,Confidence,Evidence;int32 Level=0,Column=0;
         if(!Row || !Row->TryGetStringField(TEXT("cadId"),Cad) || !Cad.StartsWith(TEXT("CAD_"))
@@ -168,13 +183,23 @@ bool FGHSLocationInventory::Initialize(const FString& IndexText,const FString& B
             || !Row->TryGetStringField(TEXT("confidence"),Confidence)
             || (Confidence!=TEXT("rule_inferred") && Confidence!=TEXT("confirmed"))
             || !Row->TryGetStringField(TEXT("evidence"),Evidence) || Evidence.IsEmpty()) continue;
+        if(bIdentityOnly)
+        {
+            if(Id.IsEmpty() || Code.IsEmpty()) continue;
+            if(const FString* Previous=IdByCode.Find(Code); Previous && *Previous!=Id)
+            { InvalidMappedIds.Add(*Previous); InvalidMappedIds.Add(Id); }
+            IdByCode.Add(Code,Id);
+            auto& Identity=Locations.FindOrAdd(Id);
+            if(!Identity.Id.IsEmpty() && !Identity.Code.Equals(Code,ESearchCase::CaseSensitive)) InvalidMappedIds.Add(Id);
+            Identity.Id=Id;Identity.Code=Code;
+        }
         const auto* Location=Locations.Find(Id);
-        if(!Location || Location->Code!=Code || InvalidCodes.Contains(Code)) continue;
+        if(!Location || !Location->Code.Equals(Code,ESearchCase::CaseSensitive)) continue;
         FExpectedInstance Expected;FVector Position,Rotation,Scale;
         const bool bComplete=Row->TryGetStringField(TEXT("expectedMesh"),Expected.Mesh) && !Expected.Mesh.IsEmpty()
             && VectorField(Row,TEXT("expectedPositionM"),Position) && VectorField(Row,TEXT("expectedWorldRotationDeg"),Rotation)
             && VectorField(Row,TEXT("expectedWorldScale"),Scale) && Scale.X>0 && Scale.Y>0 && Scale.Z>0;
-        if(!bComplete && !Directory.IsEmpty()) {InvalidCad.Add(Cad);continue;}
+        if(!bComplete && bRequireTransform) {InvalidCad.Add(Cad);continue;}
         if(bComplete)
         {
             Expected.Transform=FTransform(FRotator(Rotation.X,Rotation.Y,Rotation.Z),FVector(Position.X*100,-Position.Y*100,Position.Z*100),Scale);
@@ -190,7 +215,7 @@ bool FGHSLocationInventory::Initialize(const FString& IndexText,const FString& B
     for(auto It=Bindings.CreateIterator();It;++It)
         if(InvalidKeys.Contains(It.Key()) || InvalidMappedIds.Contains(It.Value()) || InvalidCad.Contains(It.Key().Left(It.Key().Find(TEXT(":L"))))) It.RemoveCurrent();
     for(const auto& Cad:InvalidCad) ExpectedInstances.Remove(Cad);
-    bReady=true;return true;
+
 }
 
 const FGHSLocationInventory::FLocation* FGHSLocationInventory::Find(const FString& CadId,int32 Level,int32 Column) const

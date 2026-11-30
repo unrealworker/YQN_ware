@@ -2,6 +2,7 @@
 #include "CoreMinimal.h"
 
 class FJsonObject;
+class FJsonValue;
 enum class EGHSInventoryState : uint8 { Unknown, Empty, Occupied };
 
 /** Four exact 18-bit words consumed by inventory materials at custom-data offsets 1..4. */
@@ -33,6 +34,12 @@ public:
     static TSharedRef<FGHSLocationInventory> Shared();
     bool Initialize(const FString& IndexText,const FString& BindingText,const FString& DataDirectory);
     const FLocation* Find(const FString& CadId,int32 Level,int32 Column) const;
+    /** Visit the identity of each accepted CAD binding. */
+    void VisitBoundLocations(TFunctionRef<void(const FString&,const FString&)> Visit) const
+    {
+        for (const auto& Pair:Bindings)
+            if (const auto* Location=Locations.Find(Pair.Value)) Visit(Location->Id,Location->Code);
+    }
     /** Only a complete current mesh/transform contract can affect scene geometry or picking. */
     bool MatchesTransform(const FString& CadId,const FString& Mesh,const FTransform& WorldTransform) const;
     const FLocation* FindForTransform(const FString& CadId,int32 Level,int32 Column,const FString& Mesh,const FTransform& WorldTransform) const;
@@ -48,6 +55,7 @@ public:
     int32 NumLocations() const { return Locations.Num(); }
     bool IsReady() const { return bReady; }
 private:
+    void LoadBindings(const TArray<TSharedPtr<FJsonValue>>& Rows,bool bIdentityOnly,bool bRequireTransform);
     static FString Key(const FString& CadId,int32 Level,int32 Column);
     const TSharedPtr<FJsonObject>* Detail(const FLocation& Location) const;
     FString Directory,SnapshotId,Error;

@@ -10,13 +10,20 @@ function normalizeEquipment(e){const type=normalizeType(e.type,e.id),status=norm
 function makeEquipment(){const rows=[];for(const [type,n,prefix,digits]of[['truck',52,'TRUCK',3],['forklift',16,'FORK',2],['stacker',6,'STACKER',2],['agv',32,'AGV',2]])for(let i=1;i<=n;i++)rows.push({id:prefix+'-'+String(i).padStart(digits,'0'),type,title:typeNames[type],status:'running',demo:true,live:false,available:true,location:type==='agv'?'充电区 C':type==='truck'?'装卸区 DOCK-'+String((i%4)+1).padStart(2,'0'):'货架区 A',progress:type==='agv'?60+i%35:type==='truck'?i%4*25:null,metric:type==='agv'?'电量':type==='truck'?'装载进度':'速度',value:type==='agv'?(60+i%35)+'%':type==='truck'?(i%4*25)+'%':'1.2 m/s',taskId:'T-'+String(400+i).padStart(4,'0')});
   const overrides={'STACKER-04':'fault','TRUCK-042':'fault','FORK-07':'warning','FORK-12':'warning','TRUCK-009':'warning','TRUCK-016':'warning','AGV-12':'warning','TRUCK-052':'offline'};rows.forEach(r=>{if(overrides[r.id])r.status=overrides[r.id]});rows.filter(r=>r.status==='running').slice(-36).forEach(r=>r.status='idle');const agv=rows.find(r=>r.id==='AGV-07');Object.assign(agv,{status:'running',progress:82,value:'82%',taskId:'T-20261020-034',location:'C 区 · CH-07 附近'});const idle=rows.find(r=>r.id==='AGV-06');idle.status='idle';Object.assign(rows.find(r=>r.id==='AGV-12'),{progress:18,value:'18%'});return rows;}
 function makeFacilities(){return Array.from({length:56},(_,i)=>({id:'CH-'+String(i+1).padStart(2,'0'),type:'charger',title:'充电设施',status:i===51||i===55?'offline':i<18?'charging':'idle',live:false,demo:true,available:i!==51&&i!==55,location:'充电区 C',progress:i===51||i===55?null:i<18?30+i*2:0,metric:'充电功率',value:i===51||i===55?'—':i<18?'18.6 kW':'0 kW',taskId:i<18?'AGV-'+String(i+1).padStart(2,'0'):''}));}
-const sampleEquipment=makeEquipment(),sampleFacilities=makeFacilities();
-// Keep the hero device running while preserving the approved 62 / 36 state split.
-sampleEquipment.find(r=>r.id==='TRUCK-001').status='idle';
-Object.assign(sampleFacilities.find(r=>r.id==='CH-07'),{taskId:'AGV-03',value:'18.6 kW',progress:37});
-Object.assign(sampleFacilities.find(r=>r.id==='CH-12'),{status:'idle',taskId:'',value:'0 kW',progress:0});
-Object.assign(sampleFacilities.find(r=>r.id==='CH-19'),{status:'charging',taskId:'AGV-16',value:'22 kW',progress:68});
-function equipmentFor(s,facility){const key=facility?'facilities':'equipment';return (s&&Array.isArray(s[key])?s[key]:facility?sampleFacilities:sampleEquipment).map(normalizeEquipment);}
+function equipmentFor(s,facility){
+  const key=facility?'facilities':'equipment';
+  if(s&&Array.isArray(s[key]))return s[key].map(normalizeEquipment);
+  // This fallback is used only by the archived design preview.
+  const rows=facility?makeFacilities():makeEquipment();
+  if(facility){
+    Object.assign(rows.find(r=>r.id==='CH-07'),{taskId:'AGV-03',value:'18.6 kW',progress:37});
+    Object.assign(rows.find(r=>r.id==='CH-12'),{status:'idle',taskId:'',value:'0 kW',progress:0});
+    Object.assign(rows.find(r=>r.id==='CH-19'),{status:'charging',taskId:'AGV-16',value:'22 kW',progress:68});
+  }else{
+    rows.find(r=>r.id==='TRUCK-001').status='idle';
+  }
+  return rows.map(normalizeEquipment);
+}
 // Normalize once at the snapshot boundary. Renderers share these arrays and index;
 // CAD bounds and other scene-only fields never participate in a page dependency key.
 function prepareSnapshot(s){

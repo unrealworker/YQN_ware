@@ -39,16 +39,22 @@ test('cursor pages use live rows and preserve null codes; filters describe only 
  assert.deepEqual(cursors,['0','91']);
  assert.match(inventory.renderList({page:2,state:'empty'}),/本页没有符合条件/);
 });
-test('business code directory supplies identity only, new numeric IDs can be queried directly',async()=>{
- const inventory=view({summary:async()=>summary,page:async()=>({rows:[],nextCursor:null,source})});
+test('live searches use only browsed API identities and bound CAD zones without snapshot script loads',async()=>{
+ const floor={schemaVersion:1,zones:{'ZONE-1':{locationId:'70',palletCount:2}}};
+ const inventory=view({summary:async()=>summary,page:async(cursor)=>({rows:cursor==='0'?[{code:'FROM-API',id:'60',state:'occupied',quantity:72999}]:[],nextCursor:cursor==='0'?'60':null,source})},{GHSFloorZones:floor});
+ // Deliberately no document. Any attempt to load an index script would fail.
+ inventory.loadIndex(true);
  inventory.receive({kind:'index',schemaVersion:1,snapshotId:'old',warehouseId:'108',warehouseCode:'GHS_CA_US',summary:{},source:{},locations:[
   {id:'100',code:'OLD-CODE',shard:'001.json',state:'occupied',quantity:399999},
  ]});
- inventory.renderList({});await finish();
- const result=inventory.renderList({query:'old-code'});
- assert.match(result,/data-id="100" data-code="OLD-CODE"/);
- assert.doesNotMatch(result,/399,999|399999/);
- assert.match(inventory.renderList({query:'999'}),/data-id="999"/);
+ inventory.renderList({});await finish();inventory.renderList({page:1});
+ inventory.renderList({page:2});await finish();
+ assert.doesNotMatch(inventory.renderList({page:2,query:'old-code'}),/data-id="100"|399,999|399999/);
+ assert.equal(inventory.hasLocation('OLD-CODE'),false);
+ const result=inventory.renderList({page:2,query:'from-api'});
+ assert.match(result,/data-id="60" data-code="FROM-API"/);assert.doesNotMatch(result,/72,999/);
+ assert.match(inventory.renderList({page:2,query:'zone-1'}),/data-id="70" data-code="ZONE-1"/);
+ assert.match(inventory.renderList({page:2,query:'999'}),/data-id="999"/);
 });
 test('late CAD detail cannot replace a newer selection; mismatched identity and stale quantities stay hidden',async()=>{
  const a=pending(),b=pending();
@@ -80,7 +86,7 @@ test('a failed refresh removes previously shown quantities and stays an error un
 test('floor selections check both area ID and code before rendering area totals',async()=>{
  const floor={schemaVersion:1,snapshotId:'cad',instances:{p:{zoneCode:'ZONE',sequence:'02'}},zones:{ZONE:{locationId:'91',palletCount:4}}};
  let area='413';
- const inventory=view({detail:async()=>detail('91','ZONE',527,area)},{GHSFloorZones:floor,GHSInventorySummary:{snapshotId:'cad'}});
+ const inventory=view({detail:async()=>detail('91','ZONE',527,area)},{GHSFloorZones:floor});
  const selected={kind:'material',cadId:'p'};
  inventory.renderFloorZone(selected);await finish();
  assert.match(inventory.renderFloorZone(selected),/库区.*不一致/);
@@ -130,4 +136,23 @@ test('background list revalidates the current cursor and summary; overview only 
  assert.deepEqual(calls,['summary','91']);assert.match(inventory.renderList({page:2}),/502/);
  summaryUpdate.resolve(summary);pageUpdate.resolve({rows:[],nextCursor:null,source});await finish();
  calls.length=0;inventory.revalidateVisible('overview');await finish();assert.deepEqual(calls,['summary']);
+});
+
+test('native lookup debounces new queries, ignores late matches, and verifies identity again on detail',async()=>{
+ const timers=new Map(),queried=[],jobs=new Map();let timer=0;
+ const inventory=view({summary:async()=>summary,page:async()=>({rows:[],nextCursor:null,source}),
+  lookupLocations:q=>{queried.push(q);const p=pending();jobs.set(q,p);return p.promise;},
+  detail:async(id)=>detail(id,'RENAMED',9087)},
+ {setTimeout:fn=>{timers.set(++timer,fn);return timer;},clearTimeout:id=>timers.delete(id)});
+ const fire=()=>{for(const [id,fn] of timers){timers.delete(id);fn();}};
+ inventory.renderList({query:'g'});inventory.renderList({query:'ghs'});fire();await finish();
+ inventory.renderList({query:'ghs-r'});fire();await finish();
+ assert.deepEqual(queried,['ghs','ghs-r']);
+ jobs.get('ghs-r').resolve([{id:'99',code:'GHS-R-FOUND'}]);await finish();
+ jobs.get('ghs').resolve([{id:'23',code:'GHS-R-OLD'}]);await finish();
+ const result=inventory.renderList({query:'ghs-r'});
+ assert.match(result,/data-id="99" data-code="GHS-R-FOUND"/);assert.doesNotMatch(result,/GHS-R-OLD/);
+ inventory.renderList({query:'1234'});fire();assert.equal(queried.length,2);
+ inventory.renderLocation('99','GHS-R-FOUND');await finish();
+ const mismatch=inventory.renderLocation('99','GHS-R-FOUND');assert.match(mismatch,/不一致/);assert.doesNotMatch(mismatch,/9,087/);
 });

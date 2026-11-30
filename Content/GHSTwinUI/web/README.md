@@ -1,39 +1,29 @@
 # GHS 仓库业务面板
 
-页面资源由项目本地加载。GHS 仓库的原生业务面板使用 `index.html?liveInventory=1`，通过 UE 的 HTTPS 客户端查询仓库 108。单独打开 `index.html` 可预览本地快照。
+GHS 业务页面由 UE 内嵌浏览器加载，数据经 UE 原生 HTTPS 客户端读取。单独打开本地网页时，业务查询需要连接 UE。CAD 文件继续提供模型、坐标和库位身份映射。
 
-## 已实现
+## 业务视图
 
-- GHS 总览显示接口返回的现存数量、可用数量、有货库位、SKU 数、库位占用和读取时间。叉车台账沿用现有独立来源。
-- GHS 库存按服务端游标逐页读取。点选已匹配库位按 ID 查询明细，并复核返回编码。地堆仅有关联区档案时展示全区库存。
-- 订单：入库/出库切换、累计趋势、状态筛选、完整演示队列分页、订单详情及设备定位。
-- 设备：默认显示 82 条叉车台账统计（62 正常、20 禁用、0 维修中）、五类分布及 5 条已提供样例；这些是管理状态，不代表设备在线/离线。独立“场景模型”页签保留作业设备/设施、类型/状态/搜索/分页、模型预览和定位。
-- 告警：明确为演示的 7 条队列、分级、确认、详情和关联设备。确认不等于恢复；不下发设备控制。
-- 追溯：先按仓库当地时间选择至少一小时的时段，再选择测试订单；由 Unreal 回放 5 台人工叉车、3 台装卸卡车的取货、装车、故障和离场过程。支持暂停、跳转、倍率、跟随、轨迹和关键事件；退出前确认并恢复原场景。尚未接入真实订单或设备历史。
-- 场景：全仓/俯视/货架区域/地堆区域预设，建筑外壳/货架与货物/作业设备/POI 四个图层，标签密度，以及货架库容和地堆库容滑动条。库容只调整场景展示，不修改业务库存。
-- 实际 CAD 货架和物料实例显示 CAD ID、实例序号及层/列（如果提供）。业务库存未绑定时不显示虚构 SKU/数量，可独立打开批准设计的演示物料。
+- 总览和库存显示接口数量、读取时间与数据完整水位。总览可查询仓库档案、仓库目录、库存完整性和服务状态。
+- 场景初始库存为待查询。后台每页读取最多 500 个库位，按游标逐页推进，已匹配的库位依据实际库存显示货物。前台请求优先。编码搜索覆盖已绑定的 CAD 库位和本轮已读取的接口库位，按数字 ID 可直接查询。点击货架或地堆托位时按 ID 查询明细并核对编码，区级绑定显示全区合计。
+- 订单页按完整拣货单号查询已完成单据及本单涉及的库位。可按操作时间筛选。当前线上契约没有全仓实时入库单、出库单列表。
+- 追溯页默认打开本地回放。接口记录支持在 UTC 时间窗内查询已发布数据集，并读取订单、操作事件、库位、清单、质量与分块。任务操作由用户显式触发，包括创建、查询和取消。
+- 设备页显示原生场景设备和可用的遥测。尚未提供的业务告警和设备遥测显示未接入。
+- 场景设置提供视角、图层、标签和屋顶控制。退出本地回放后恢复实时场景状态。
 
 ## 数据与桥接
 
-整仓汇总、当前页和所选库位由 `live-inventory-client.js` 查询。请求共用限流窗口，相同请求合并，响应使用限时缓存。活动库存视图每分钟重新读取，可手动刷新。接口返回的读取时间与完整同步水位分别显示。UE 原生客户端 `FWarehouseJsonHttpClient` 可复用于返回 JSON 对象的 HTTPS GET 接口。可在项目游戏配置的 `[GHS.Inventory]` 节设置 `BaseUrl`。
+`live-inventory-client.js` 共用请求节流、去重和有界缓存。整仓汇总、可见库位列表和所选库位每分钟刷新，也可手动刷新。场景同步与前台业务共用网关节流，每两次请求至少间隔 5 秒。一轮场景同步完成后等待一分钟再开始下一轮；临时失败按原游标重试。数据服务返回的不可用状态会显示在对应业务视图。
 
-离线预览继续使用原有库存摘要、容量、分区和样例。
+`FGHSInventoryApi` 将页面操作限制到 GHS 服务契约，`FWarehouseJsonHttpClient` 负责异步 HTTPS、响应大小限制和 JSON 解码。项目游戏配置的 `[GHS.Inventory]` 节可设置 `BaseUrl`。网关凭据由原生运行环境变量 `GHS_GATEWAY_BEARER_TOKEN` 提供。
 
-`window.twinReceive(snapshot)` 只更新场景快照，设备数组存在即优先使用，包括空数组。`unknown`、不可用遥测和缺失比例显示“未接入 / —”，不冒充运行或 0%。真实台账与场景 ID 没有已确认映射，台账不下发 `select/focus`。订单、独立演示物料和告警继续使用`2026-10-20 14:20:08` 演示数据。追溯使用独立的相对时间测试数据，按所选区间映射时间，不代表该时段的真实历史。
-
-向原生调用 `window.ue.twin.command(JSON.stringify(payload))`，常规动作包括 `ready`、`navigate`、`select`、`focus`、`clear`、`overview`、`preset`、`openWarehouse`、`layers`、`capacity`、`poiDensity`、`settingsReset` 和 `report`。ready 在桥接尚未绑定时最多重试 10 秒。追溯专用协议见下节。
-
-原生可调用 `twinNavigate(page)`（`settings` 与 `scene` 均可）、`twinBack()`、`twinFilterType(type)` 和 `twinSearch(text)`。显式点选使用 `twinSelect(snapshot)`，即使对象 ID 不变也重新打开详情；周期更新继续使用 `twinReceive(snapshot)`，不会把用户返回关闭的详情重新打开。原生清空场景选择后调用 `twinClearSelection()`，清掉全部详情和返回栈，保留当前业务页筛选与滚动；它不回发 clear 命令。普通 `twinBack()` 仍逐级返回。设备类型为 `agv/forklift/stacker/truck/charger`。
-
-原生顶部搜索仍查询场景目录。页面内搜索仅查询已提供样例；旧版 `twinSearch` Web API 可匹配核验样例但不代表原生顶部搜索已接入业务明细。
-
-开启 TwinDiagnostics 后，渲染 `report` 提交当前页面、详情、设备/设施数量、面板视口、水平溢出、图片失败和图表数量；`business` 包含来源模式、实际页面文本及 DOM 样例行数，供真实 CEF 验证。
+页面向原生调用 `window.ue.twin.command(JSON.stringify(payload))`。场景快照使用 `twinReceive`，显式点选使用 `twinSelect`，清空选择使用 `twinClearSelection`。开启 TwinDiagnostics 后原生可读取当前页面和显示内容。
 
 ## 订单测试回放
 
 `replay-core.js` 负责时区、校验和命令时序；`replay.js` / `replay.css` 提供业务面板内的区间查询、订单列表、设备列表、事件列表和退出确认。设备或物料详情里的追溯入口进入同一查询页，不再展示旧版伪物料时间线，也不声称已关联该对象的真实轨迹。
 
-区间按 `America/Los_Angeles` 解释，起止时间转换为 UTC 后必须相差至少 3,600 秒。夏令时切换造成的不存在时间直接拒绝，重复时间必须明确选择 PDT 或 PST。任意合法区间索引出相同的四个测试订单 `TEST-OUT-001` 至 `TEST-OUT-004`；选择任意订单均使用 `Content/GHSTwinUI/data/order-replay.json` 的同一组相对时间设备、路径和事件，循环至区间终点。页面始终标明“测试订单 / 测试回放”。
+区间按 `America/Los_Angeles` 解释，起止时间转换为 UTC 后必须相差至少 3,600 秒。夏令时切换造成的不存在时间直接拒绝，重复时间必须明确选择 PDT 或 PST。任意合法区间索引出相同的四个测试订单 `TEST-OUT-001` 至 `TEST-OUT-004`；选择任意订单均使用 `Content/GHSTwinUI/data/order-replay.json` 的同一组相对时间设备、路径和事件，循环至区间终点。本地订单保留 `TEST-OUT` 编号，追溯入口显示“本地回放”。
 
 底部时间轴由独立透明页面 `replay-overlay.html` / `replay-overlay.js` 承载，放在 Unreal 场景区域底部的 168 设计像素高画布内，不占用业务面板。原生通过 `window.twinSetViewport(width, height)` 同步尺寸和 DPI。它提供播放/暂停、前后跳转 30 秒、1–64 倍速度、时间轴、设备跟随、全部/选中/关闭轨迹及回放全景。拖动时间轴先暂停，松开或失焦时只提交一次跳转，并按拖动前状态决定是否继续播放；到区间终点停住，可从头回放。
 
@@ -73,7 +63,7 @@ Unreal 是播放时钟、设备运动、装载动作和场景隔离的唯一执�
 
 运行 `node --test Content/GHSTwinUI/web/tests/*.test.js`。覆盖核验数量对账、负值与缺失值、台账管理状态、样例与全量边界、来源时间、场景快照隔离，以及桥接、CAD 选择、分页/过滤、过渡、焦点/滚动、DPI 与弹出筛选行为。追溯测试还覆盖最小时长、夏令时、固定测试订单、拖动/失焦提交、离开确认、一次性继续回调、事件聚合及有界事件窗口。
 
-实际 CEF 业务验证脚本为 `Scripts/ghs/verify_confirmed_business_runtime.py`，报告输出到 `Saved/ConfirmedBusiness/runtime.json`。追溯的原生运动、取放托盘、跳转确定性、设备池、退出恢复与性能验证使用 `Scripts/ghs/verify_order_replay_runtime.py`，在独立的 `-game -RenderOffscreen -TwinDiagnostics` 进程内运行，证据输出到 `Saved/OrderReplay/Runtime/verification.json` 及同目录截图；脚本不改编辑器世界或保存地图。网页协议/DOM 测试和独立浏览器预览不能替代这项 Unreal 运行时验证。
+实际 CEF 业务接入验证结果可在 `Saved/GHSLiveReadAudit/business-runtime.json` 和同目录页面截图中查看。追溯的原生运动、取放托盘、跳转确定性、设备池、退出恢复与性能验证使用 `Scripts/ghs/verify_order_replay_runtime.py`，在独立的 `-game -RenderOffscreen -TwinDiagnostics` 进程内运行，证据输出到 `Saved/OrderReplay/Runtime/verification.json` 及同目录截图；脚本不改编辑器世界或保存地图。网页协议/DOM 测试和独立浏览器预览不能替代这项 Unreal 运行时验证。
 
 浏览器渲染验证以 Unreal 内实际 CEF 截图和 `report` 为准。1920×1080、1366×768、600×900 三个窗口已检查实际面板，七页无水平溢出或图片失败；600 底部面板采用横向七导航，设备动作固定可见。三轮视觉评审见 `docs/GHS_TwinUI_TasteReview.md`。独立 taste inspector 的 Edge 启动在本机提前退出，未将静态/VM 测试当作浏览器视觉验证。
 

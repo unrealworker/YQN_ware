@@ -283,7 +283,7 @@ bool UGHSOrderReplaySession::HideSourceInstances()
                 || !Object->TryGetStringField(TEXT("locationCode"),LocationCode) || !Object->TryGetNumberField(TEXT("level"),Level)
                 || !Object->TryGetNumberField(TEXT("column"),Column) || !Capacity->InitializeForWorld()
                 || !Capacity->ResolveReplaySlot(Component,Index,CadId,Level,Column,LocationId,LocationCode,Slot,Bounds))
-            {Error=TEXT("货架取货位未匹配当前有货库位：")+CadId+TEXT(" / ")+LocationCode;return false;}
+            {Error=TEXT("追溯库位与当前货架位置不匹配：")+CadId+TEXT(" / ")+LocationCode;return false;}
             if(SlotSources.ContainsByPredicate([&](const FRackSlotState& SourceSlot)
                 {return SourceSlot.Component.Get()==Component && SourceSlot.Instance==Index && SourceSlot.Slot==Slot;}))
             {Error=TEXT("货架取货位重复：")+LocationCode;return false;}

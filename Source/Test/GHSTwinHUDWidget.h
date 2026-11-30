@@ -171,8 +171,6 @@ private:
     bool RevealForNavigation(const FString& Id);
     FString LastSceneControls;
     int64 SettingsSequence=0;
-    bool bCapacityPending=false;
-    float PendingRackCapacity=.8f,PendingFloorCapacity=1.f;
     void PushSnapshot(bool bExplicitSelection=false,bool bForce=false);
     void SetPanelCollapsed(bool bCollapsed,bool bExplicitSelection=false);
     void UpdateBrowserVisibility(bool bForce=false,bool bExplicitSelection=false);

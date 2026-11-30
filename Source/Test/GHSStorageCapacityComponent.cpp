@@ -186,19 +186,14 @@ bool UGHSStorageCapacityComponent::InitializeForWorld()
                                 Target.Location=Location;
                                 Target.GroupAndInstance=FIntPoint(Groups.Num(),Instance);
                                 Target.Slot=LocalSlot;
-                                Target.State=Location->State;
                             }
                             else Target.Location=nullptr; // Duplicate scene targets are ambiguous for live updates.
-                            if(Location->State==EGHSInventoryState::Unknown || !Group.InventoryMasks[Instance].Set(LocalSlot,Location->State)) return;
-                            ++BoundInventorySlots;
-                            if(Location->State==EGHSInventoryState::Empty) ++EmptyInventorySlots;else ++OccupiedInventorySlots;
                         };
                         if(Group.bRack) for(const FSlot& Slot:Group.Slots) Bind(Slot.Index,Slot.Level,Slot.Column);
                         else Bind(0,0,0);
                     }
             }
-            // Authored Always compensated for MID-only opacity-mask changes. Keep the
-            // same shadows, but only force them live while capacity is being edited.
+            // Live slot changes dirty the component and update its shadow with the new mask.
             Group.bRestoreAlwaysShadowInvalidation=Component->ShadowCacheInvalidationBehavior==EShadowCacheInvalidationBehavior::Always;
             if(Group.bRestoreAlwaysShadowInvalidation)
                 Component->ShadowCacheInvalidationBehavior=EShadowCacheInvalidationBehavior::Auto;
@@ -251,7 +246,7 @@ void UGHSStorageCapacityComponent::VerifyInventoryInstance(UInstancedStaticMeshC
 EGHSInventoryState UGHSStorageCapacityComponent::EffectiveInventoryState(const FGHSLocationInventory::FLocation& Location) const
 {
     const FBoundInstance* Target=InstancesByLocation.Find(Location.Id);
-    return Target && Target->Location==&Location ? Target->State : Location.State;
+    return Target && Target->Location==&Location ? Target->State : EGHSInventoryState::Unknown;
 }
 
 bool UGHSStorageCapacityComponent::IsReplayLocationHidden(const FGHSLocationInventory::FLocation& Location) const
@@ -261,45 +256,57 @@ bool UGHSStorageCapacityComponent::IsReplayLocationHidden(const FGHSLocationInve
         (Groups[Target->GroupAndInstance.X].ReplayHiddenSlots.FindRef(Target->GroupAndInstance.Y) & (uint64(1)<<Target->Slot))!=0;
 }
 
-void UGHSStorageCapacityComponent::ApplyLiveInventory(const FString& Operation,const FJsonObject& Data)
+bool UGHSStorageCapacityComponent::ApplyLiveInventory(const FString& Operation,const FJsonObject& Data)
 {
     FString Warehouse,Source,ReadTime;
     FDateTime ReadAt;
-    if(!bInitialized || !Data.TryGetStringField(TEXT("warehouse_id"),Warehouse) || Warehouse!=TEXT("108")
+    if(!bInitialized || !Data.HasTypedField<EJson::String>(TEXT("warehouse_id")) || !Data.TryGetStringField(TEXT("warehouse_id"),Warehouse) || Warehouse!=TEXT("108")
         || !Data.TryGetStringField(TEXT("source_mode"),Source) || Source!=TEXT("adb")
-        || !Data.TryGetStringField(TEXT("source_read_at_utc"),ReadTime) || !FDateTime::ParseIso8601(*ReadTime,ReadAt)) return;
-    TSet<FIntPoint> ChangedInstances;
-    auto Update=[&](const FJsonObject& Row,const FJsonObject& Stock)
+        || !Data.TryGetStringField(TEXT("source_read_at_utc"),ReadTime) || !FDateTime::ParseIso8601(*ReadTime,ReadAt)) return false;
+
+    // Stage each observation before changing any state, including its ordering timestamp.
+    TArray<TPair<FBoundInstance*,EGHSInventoryState>> Updates;
+    auto Stage=[&](const FJsonObject& Row,const FJsonObject& Stock)
     {
         FString Id,Code;
-        if(!Row.HasTypedField<EJson::String>(TEXT("location_id")) || !Row.TryGetStringField(TEXT("location_id"),Id)
-            || !Row.TryGetStringField(TEXT("location_code"),Code)) return;
-        FBoundInstance* Target=InstancesByLocation.Find(Id);
         EGHSInventoryState State;
-        if(!Target || !Target->Location || !Target->Location->Code.Equals(Code,ESearchCase::CaseSensitive)
-            || Target->LastRead>=ReadAt || !GHSLocationInventory::ReadLiveState(Stock,State)) return;
-        Target->LastRead=ReadAt;
-        if(Target->State!=State)
-        {
-            Target->State=State;
-            ChangedInstances.Add(Target->GroupAndInstance);
-        }
+        if(!Row.HasTypedField<EJson::String>(TEXT("location_id")) || !Row.TryGetStringField(TEXT("location_id"),Id) || Id.IsEmpty()
+            || !GHSLocationInventory::ReadLiveState(Stock,State)) return false;
+        if(Row.HasTypedField<EJson::Null>(TEXT("location_code"))) return true;
+        if(!Row.HasTypedField<EJson::String>(TEXT("location_code")) || !Row.TryGetStringField(TEXT("location_code"),Code)) return false;
+        FBoundInstance* Target=InstancesByLocation.Find(Id);
+        if(Target && Target->Location && Target->Location->Code.Equals(Code,ESearchCase::CaseSensitive) && Target->LastRead<ReadAt)
+            Updates.Emplace(Target,State);
+        return true;
     };
     if(Operation==TEXT("page"))
     {
         const TArray<TSharedPtr<FJsonValue>>* Rows=nullptr;
-        if(!Data.TryGetArrayField(TEXT("locations"),Rows) || Rows->Num()>500) return;
+        if(!Data.TryGetArrayField(TEXT("locations"),Rows) || Rows->Num()>500) return false;
         for(const auto& Value:*Rows)
         {
             const TSharedPtr<FJsonObject>* Row=nullptr;
             const TSharedPtr<FJsonObject>* Stock=nullptr;
-            if(Value && Value->TryGetObject(Row) && (*Row)->TryGetObjectField(TEXT("inventory"),Stock)) Update(**Row,**Stock);
+            if(!Value || !Value->TryGetObject(Row) || !Row || !Row->IsValid() ||
+               !(*Row)->TryGetObjectField(TEXT("inventory"),Stock) || !Stock || !Stock->IsValid() || !Stage(**Row,**Stock)) return false;
         }
     }
     else if(Operation==TEXT("detail"))
     {
         const TSharedPtr<FJsonObject>* Row=nullptr;
-        if(Data.TryGetObjectField(TEXT("inventory"),Row)) Update(**Row,**Row);
+        if(!Data.TryGetObjectField(TEXT("inventory"),Row) || !Row || !Row->IsValid() || !Stage(**Row,**Row)) return false;
+    }
+    else return false;
+    TSet<FIntPoint> ChangedInstances;
+    for(const auto& Update:Updates)
+    {
+        FBoundInstance& Target=*Update.Key;
+        Target.LastRead=ReadAt;
+        if(Target.State!=Update.Value)
+        {
+            Target.State=Update.Value;
+            ChangedInstances.Add(Target.GroupAndInstance);
+        }
     }
     TSet<int32> DirtyGroups;
     for(const FIntPoint& Target:ChangedInstances)
@@ -311,6 +318,7 @@ void UGHSStorageCapacityComponent::ApplyLiveInventory(const FString& Operation,c
             && RefreshInventoryMask(Group,Target.Y,Actual,false)) DirtyGroups.Add(Target.X);
     }
     for(int32 GroupIndex:DirtyGroups) Groups[GroupIndex].Component->MarkRenderStateDirty();
+    return true;
 }
 
 bool UGHSStorageCapacityComponent::RefreshInventoryMask(FGroup& Group,int32 Instance,const FTransform& Transform,bool bMarkDirty)
@@ -363,10 +371,11 @@ bool UGHSStorageCapacityComponent::ResolveReplaySlot(UInstancedStaticMeshCompone
     FTransform Transform;
     if(!Component->GetInstanceTransform(Instance,Transform,true)) return false;
     const auto* Location=FGHSLocationInventory::Shared()->FindForTransform(CadId,Level,Column,Component->GetStaticMesh()->GetName(),Transform);
-    if(!Location || EffectiveInventoryState(*Location)!=EGHSInventoryState::Occupied || Location->Id!=LocationId
+    if(!Location || Location->Id!=LocationId
         || !Location->Code.Equals(LocationCode,ESearchCase::CaseSensitive)) return false;
     const FSlot* Match=Group.Slots.FindByPredicate([&](const FSlot& Item){return Item.Level==Level && Item.Column==Column;});
-    if(!Match || !Group.InventoryMasks[Instance].IsKnown(Match->Index)) return false;
+    // Historical cargo and its timestamped position come from the recording. Live occupancy stays separate.
+    if(!Match) return false;
     Slot=Match->Index;
     WorldBounds=Match->Bounds.TransformBy(Transform);
     return true;
@@ -393,75 +402,7 @@ bool UGHSStorageCapacityComponent::SetReplaySlotHidden(UInstancedStaticMeshCompo
 
 void UGHSStorageCapacityComponent::SetCapacity(float Rack,float Floor)
 {
-    Rack=GHSStorageCapacity::ClampCapacity(Rack,RackCapacity);
-    Floor=GHSStorageCapacity::ClampCapacity(Floor,FloorCapacity);
-    const bool bRackChanged=Rack!=RackCapacity, bFloorChanged=Floor!=FloorCapacity;
-    if(!bRackChanged && !bFloorChanged) return;
-    BeginCapacityShadowUpdate(bRackChanged,bFloorChanged);
-    ++CapacityUpdates;
-    if(bRackChanged)
-    {
-        RackCapacity=Rack;
-        for(UMaterialInstanceDynamic* Material:RackMaterials)
-            if(Material) { Material->SetScalarParameterValue(TEXT("StorageCapacity"),Rack); ++ParameterWrites; }
-    }
-    if(bFloorChanged)
-    {
-        FloorCapacity=Floor;
-        for(UMaterialInstanceDynamic* Material:FloorMaterials)
-            if(Material) { Material->SetScalarParameterValue(TEXT("StorageCapacity"),Floor); ++ParameterWrites; }
-    }
-}
-
-void UGHSStorageCapacityComponent::BeginCapacityShadowUpdate(bool bRackChanged,bool bFloorChanged)
-{
-    bool bPending=false;
-    for(FGroup& Group:Groups)
-    {
-        if(Group.bRack?bRackChanged:bFloorChanged)
-            if(auto* Component=Group.Component.Get())
-            {
-                if(Group.bShadowCacheRefreshing && Component->ShadowCacheInvalidationBehavior!=EShadowCacheInvalidationBehavior::Always)
-                    Group.bShadowCacheRefreshing=false;
-                if(Component->ShadowCacheInvalidationBehavior==EShadowCacheInvalidationBehavior::Auto)
-                {
-                    // One proxy refresh on entry, never one per slider input. While
-                    // Always is active, every MID change casts the current mask.
-                    Component->ShadowCacheInvalidationBehavior=EShadowCacheInvalidationBehavior::Always;
-                    Group.bShadowCacheRefreshing=true;
-                    Component->MarkRenderStateDirty();
-                    ++ShadowCacheRefreshRequests;
-                }
-                else if(!Group.bShadowCacheRefreshing)
-                {
-                    // Preserve a caller's explicit policy; material-only changes still
-                    // need invalidation, including Rigid/Static policies.
-                    Component->MarkRenderStateDirty();
-                    ++ShadowCacheRefreshRequests;
-                }
-            }
-        bPending|=Group.bShadowCacheRefreshing;
-    }
-    if(bPending && GetWorld())
-        GetWorld()->GetTimerManager().SetTimer(ShadowCacheSettleTimer,this,
-            &UGHSStorageCapacityComponent::RestoreCachedShadows,.1f,false);
-}
-
-void UGHSStorageCapacityComponent::RestoreCachedShadows()
-{
-    for(FGroup& Group:Groups) if(Group.bShadowCacheRefreshing)
-    {
-        Group.bShadowCacheRefreshing=false;
-        if(auto* Component=Group.Component.Get(); Component &&
-            Component->ShadowCacheInvalidationBehavior==EShadowCacheInvalidationBehavior::Always)
-        {
-            // Recreate with the final mask before caching. Do not overwrite a policy
-            // another runtime owner changed while our settle timer was pending.
-            Component->ShadowCacheInvalidationBehavior=EShadowCacheInvalidationBehavior::Auto;
-            Component->MarkRenderStateDirty();
-            ++ShadowCacheRefreshRequests;
-        }
-    }
+    // Kept for existing Blueprint callers. Occupancy comes from individual WMS observations.
 }
 
 void UGHSStorageCapacityComponent::SetStorageVisible(bool bVisible)
@@ -479,20 +420,19 @@ bool UGHSStorageCapacityComponent::IsStorageHitVisible(UPrimitiveComponent* Comp
     if(!bStorageVisible || !Component || !Component->IsVisible() || Component->bHiddenInGame || WorldPoint.ContainsNaN()) return false;
     const FGroup& Group=Groups[*GroupIndex];
     if(InstanceIndex<0 || InstanceIndex>=Group.InstanceCount) return false;
-    const int32 GlobalBase=Group.BaseSlot+InstanceIndex*Group.SlotsPerInstance;
-    const auto InventoryVisible=[&](int32 Slot,bool Fallback)
+    const auto InventoryVisible=[&](int32 Slot)
     {
         if(Group.ReplayHiddenSlots.FindRef(InstanceIndex)&(uint64(1)<<Slot)) return false;
-        if(!Group.InventoryMasks.IsValidIndex(InstanceIndex) || !Group.InventoryMasks[InstanceIndex].IsKnown(Slot)) return Fallback;
+        if(!Group.InventoryMasks.IsValidIndex(InstanceIndex) || !Group.InventoryMasks[InstanceIndex].IsKnown(Slot)) return false;
         return (uint32(Group.InventoryMasks[InstanceIndex].Values[Slot/18])&(1u<<(Slot%18)))!=0;
     };
-    if(!Group.bRack) return InventoryVisible(0,GHSStorageCapacity::IsSlotVisible(GlobalBase,FloorTotalSlots,FloorCapacity));
+    if(!Group.bRack) return InventoryVisible(0);
     FTransform Transform;
     if(!Group.Component.IsValid() || !Group.Component->GetInstanceTransform(InstanceIndex,Transform,true)) return false;
     const FVector Point=Transform.InverseTransformPosition(WorldPoint);
     for(const FSlot& Slot:Group.Slots)
         if(Slot.Bounds.ExpandBy(.02).IsInsideOrOn(Point))
-            return InventoryVisible(Slot.Index,GHSStorageCapacity::IsSlotVisible(GlobalBase+Slot.Index,RackTotalSlots,RackCapacity));
+            return InventoryVisible(Slot.Index);
     // A point outside every cargo volume belongs to the retained steel/context.
     return true;
 }
@@ -517,9 +457,7 @@ FString UGHSStorageCapacityComponent::GetReportJson() const
             {
                 const auto& Mask=Group.InventoryMasks[Instance];
                 const bool bVisible=Mask.IsKnown(Slot)
-                    ? (uint32(Mask.Values[Slot/18])&(1u<<(Slot%18)))!=0
-                    : GHSStorageCapacity::IsSlotVisible(Group.BaseSlot+Instance*Group.SlotsPerInstance+Slot,
-                        Group.bRack?RackTotalSlots:FloorTotalSlots,Group.bRack?RackCapacity:FloorCapacity);
+                    && (uint32(Mask.Values[Slot/18])&(1u<<(Slot%18)))!=0;
                 if(bVisible && !(Group.ReplayHiddenSlots.FindRef(Instance)&(uint64(1)<<Slot)))
                 {if(Group.bRack) ++VisibleRackSlots;else ++VisibleFloorGroups;}
             }
@@ -530,15 +468,14 @@ FString UGHSStorageCapacityComponent::GetReportJson() const
     Report->SetNumberField(TEXT("initialization_scans"),double(InitializationScans));
     Report->SetNumberField(TEXT("capacity_updates"),double(CapacityUpdates));
     Report->SetNumberField(TEXT("parameter_writes"),double(ParameterWrites));
-    int32 AutoShadowGroups=0, RefreshingShadowGroups=0;
+    int32 AutoShadowGroups=0;
     for(const FGroup& Group:Groups) if(auto* Component=Group.Component.Get())
     {
         if(Component->ShadowCacheInvalidationBehavior==EShadowCacheInvalidationBehavior::Auto) ++AutoShadowGroups;
-        if(Group.bShadowCacheRefreshing) ++RefreshingShadowGroups;
     }
     Report->SetNumberField(TEXT("shadow_cache_auto_components"),AutoShadowGroups);
-    Report->SetNumberField(TEXT("shadow_cache_refreshing_components"),RefreshingShadowGroups);
-    Report->SetNumberField(TEXT("shadow_cache_refresh_requests"),double(ShadowCacheRefreshRequests));
+    Report->SetNumberField(TEXT("shadow_cache_refreshing_components"),0);
+    Report->SetNumberField(TEXT("shadow_cache_refresh_requests"),0);
     FString Result;
     FJsonSerializer::Serialize(Report,TJsonWriterFactory<>::Create(&Result));
     return Result;
@@ -552,15 +489,11 @@ void UGHSStorageCapacityComponent::EndPlay(const EEndPlayReason::Type EndPlayRea
 
 void UGHSStorageCapacityComponent::ResetForWorld()
 {
-    if(GetWorld()) GetWorld()->GetTimerManager().ClearTimer(ShadowCacheSettleTimer);
     for(FGroup& Group:Groups) if(auto* Component=Group.Component.Get())
     {
         bool bChanged=false;
-        if(Group.bShadowCacheRefreshing && Component->ShadowCacheInvalidationBehavior==EShadowCacheInvalidationBehavior::Always)
-        { Component->ShadowCacheInvalidationBehavior=EShadowCacheInvalidationBehavior::Auto; bChanged=true; }
         if(Group.bRestoreAlwaysShadowInvalidation && Component->ShadowCacheInvalidationBehavior==EShadowCacheInvalidationBehavior::Auto)
         { Component->ShadowCacheInvalidationBehavior=EShadowCacheInvalidationBehavior::Always; bChanged=true; }
-        Group.bShadowCacheRefreshing=false;
         if(Component->GetInstanceCount()==Group.InstanceCount)
         {
             Component->SetNumCustomDataFloats(Group.OriginalCustomDataFloats);

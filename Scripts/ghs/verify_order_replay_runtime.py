@@ -98,8 +98,9 @@ def source_inventory(data,actors):
             before,masked=rack_words[key]
             word=index*component.get_editor_property('NumCustomDataFloats')+1+slot//18
             bit=1<<(slot%18)
-            assert int(before[word+2])&bit and int(masked[word])&bit,(source,'not occupied or duplicate')
+            assert not any(s['component']==key and s['index']==index and s.get('slot')==slot for s in resolved),'duplicate rack slot'
             masked[word]=int(masked[word])&~bit
+            masked[word+2]=int(masked[word+2])|bit
             info=dict(level=source['level'],column=source['column'],location_code=source['locationCode'],slot=slot)
         else:
             assert index not in targets.setdefault(key,set()),'duplicate source instance'
@@ -124,6 +125,7 @@ def run():
     originals=unreal.GameplayStatics.get_all_actors_of_class(world,unreal.Actor)
     source_snapshots,source_targets,rack_words,resolved_sources=source_inventory(data,originals)
     rack_before=json.loads(pc.storage_capacity.get_report_json())
+    assert rack_before['rack_visible_slots']==rack_before['floor_visible_groups']==rack_before['inventory_bound_slots']==0,rack_before
     rack_count=sum(s['role']=='rackSlot' for s in resolved_sources)
     tracked=[a for a in originals if any(str(t).startswith(('TwinId=GHN_MannedForklift','TwinId=GHS_DockTruck','TwinId=GHS_AGV_','TwinId=GHN_FloorStacker','TwinId=GHS_CH_')) for t in a.tags) or 'CampusTraffic' in a.get_class().get_name()]
     # Preserve an explicitly pre-hidden original, not just the default all-visible state.
@@ -153,7 +155,7 @@ def run():
             actual=list(source_snapshots[key][0].get_editor_property('PerInstanceSMCustomData'))
             assert actual==words[int(masked)],(key,'rack occupancy changed outside selected slots')
         current=json.loads(pc.storage_capacity.get_report_json())
-        assert current['rack_visible_slots']==rack_before['rack_visible_slots']-rack_count*int(masked),current
+        assert current['rack_visible_slots']==rack_before['rack_visible_slots'],current
         assert current['inventory_occupied_slots']==rack_before['inventory_occupied_slots'],current
     check_rack_masks(True)
     record('isolated_eight_devices_and_open_roof',hidden_originals=len(tracked),sources=len(data['sourceInstances']))

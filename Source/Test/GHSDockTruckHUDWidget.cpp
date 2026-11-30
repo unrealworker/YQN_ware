@@ -205,7 +205,6 @@ void UGHSDockTruckHUDWidget::DiscoverTrucks()
                 if (!Forklift->InitializeFromActorTags()) continue;
                 Actor->AddInstanceComponent(Forklift);
                 Forklift->RegisterComponent();
-                Forklift->ApplyDemoState(FCString::Atoi(*Forklift->ForkliftId.Mid(5))-1);
             }
             else if (!Forklift->InitializeFromActorTags()) continue;
             if (!KnownIds.Contains(Forklift->ForkliftId))
@@ -221,7 +220,6 @@ void UGHSDockTruckHUDWidget::DiscoverTrucks()
                 if (!Stacker->InitializeFromActorTags()) continue;
                 Actor->AddInstanceComponent(Stacker);
                 Stacker->RegisterComponent();
-                Stacker->ApplyDemoState(FCString::Atoi(*Stacker->StackerId.Mid(8))-1);
             }
             else if (!Stacker->InitializeFromActorTags()) continue;
             if (!KnownIds.Contains(Stacker->StackerId))
@@ -282,6 +280,7 @@ bool UGHSDockTruckHUDWidget::ReadEquipment(const FString& Id, FEquipmentData& Ou
     if (const auto* Data = GetMannedForkliftData(Id))
     {
         Out.Owner=Data->GetOwner(); Out.Id=Data->ForkliftId; Out.Title=TEXT("人工叉车"); Out.bMannedForklift=true;
+        if(Data->bIsDemoData) {Out.StatusText=TEXT("待接入");return true;}
         Out.bAvailable=Data->HasTelemetry(); Out.bDemo=Data->bIsDemoData;
         Out.TaskId=Data->TaskId; Out.Location=Data->Area; Out.DriverId=Data->DriverId; Out.Reason=Data->Reason;
         Out.bOffline=Data->Status==EGHSMannedForkliftStatus::Offline;
@@ -314,6 +313,7 @@ bool UGHSDockTruckHUDWidget::ReadEquipment(const FString& Id, FEquipmentData& Ou
     if (const auto* Data = GetStackerData(Id))
     {
         Out.Owner=Data->GetOwner(); Out.Id=Data->StackerId; Out.Title=TEXT("电动堆高车"); Out.bStacker=true;
+        if(Data->bIsDemoData) {Out.StatusText=TEXT("待接入");return true;}
         Out.bAvailable=Data->HasTelemetry(); Out.bDemo=Data->bIsDemoData; Out.TaskId=Data->TaskId; Out.Location=TEXT("地堆区");
         Out.bOffline=Data->Status==EGHSStackerStatus::Offline;
         Out.StateColor=Muted;
@@ -333,7 +333,9 @@ bool UGHSDockTruckHUDWidget::ReadEquipment(const FString& Id, FEquipmentData& Ou
     }
     if (const auto* Data = GetTruckData(Id))
     {
-        Out.Owner=Data->GetOwner(); Out.Id=Data->TruckId; Out.Title=TEXT("装卸车辆"); Out.StatusText=StatusText(Data->Status);
+        Out.Owner=Data->GetOwner(); Out.Id=Data->TruckId; Out.Title=TEXT("装卸车辆");
+        if(Data->bIsDemoData) {Out.Location=Data->DockId;Out.StatusText=TEXT("待接入");return true;}
+        Out.StatusText=StatusText(Data->Status);
         Out.StateColor=StatusColor(Data->Status); Out.bDemo=Data->bIsDemoData; Out.bAvailable=Data->HasTelemetry();
         Out.bOffline=Data->Status==EGHSDockTruckStatus::Offline;
         Out.Severity=Data->Status==EGHSDockTruckStatus::Fault?2:(Data->Status==EGHSDockTruckStatus::Warning?1:0);

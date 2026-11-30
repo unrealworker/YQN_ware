@@ -5,7 +5,7 @@
 class FJsonObject;
 class FWarehouseJsonHttpClient;
 
-/** Read-only inventory transport shared by the business panel and its scene. */
+/** Routes GHS business requests from the embedded panel through the deployment gateway. */
 class FGHSInventoryApi : public TSharedFromThis<FGHSInventoryApi>
 {
 public:
@@ -13,9 +13,16 @@ public:
 
     explicit FGHSInventoryApi(FOnResponse InOnResponse);
     void Request(const FJsonObject& Command);
+    void RememberLocations(const FString& Operation,const FJsonObject& Data);
 
 private:
     FString Origin;
+    FString GatewayBearerToken;
+    TSet<FString> WarehouseJobs;
+    TMap<FString,TSet<FString>> ManifestChunks;
+    struct FCode { FString Text; FDateTime ReadAt; };
+    TMap<FString,FCode> LocationCodes;
+    TSharedRef<FJsonObject> LookupLocations(const FString& Query) const;
     FOnResponse OnResponse;
     TSharedRef<FWarehouseJsonHttpClient> Http;
 };
