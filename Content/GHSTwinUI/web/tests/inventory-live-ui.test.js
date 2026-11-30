@@ -1,0 +1,133 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const path = require('node:path');
+
+const source = {mode:'api', readAt:'2026-11-30T08:00:00Z', freshnessStatus:'unverified', completeThrough:null};
+const summary = {summary:{quantity:502,availableQuantity:500,occupiedCount:2,emptyCount:1,locationCount:3}, source};
+const finish = () => new Promise(resolve => setImmediate(resolve));
+function view(client,extra={}){
+ const window = {...extra};
+ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../inventory.js'),'utf8'),{window});
+ window.TwinInventory.setLiveClient(client);
+ return window.TwinInventory;
+}
+function detail(id,code,quantity=81,area='413'){
+ return {mappingStatus:'mapped',source,location:{id,code,state:'occupied',fields:{warehouse_area_id:area},totals:{quantity},items:[],recordCount:0,skuCount:0}};
+}
+function pending(){
+ let resolve,reject;
+ const promise = new Promise((yes,no)=>{resolve=yes;reject=no;});
+ return {promise,resolve,reject};
+}
+test('cursor pages use live rows and preserve null codes; filters describe only the displayed page',async()=>{
+ const cursors=[];
+ const inventory=view({summary:async()=>summary,page:async(cursor,limit)=>{
+  assert.equal(limit,20);cursors.push(cursor);
+  return {rows:cursor==='0'?[{id:'91',code:null,state:'unknown',quantity:null}]:[{id:'98',code:'ADDED-TODAY',state:'occupied',quantity:56,skuCount:1}],nextCursor:cursor==='0'?'91':null,source};
+ }});
+ assert.match(inventory.renderList({page:99}),/正在读取库位列表/);
+ await finish();
+ const first=inventory.renderList({page:1});
+ assert.match(first,/整仓库位 3/);assert.match(first,/本页 1 个库位/);
+ assert.match(first,/完整水位待核验/);assert.match(first,/data-id="91"/);
+ assert.doesNotMatch(first,/库存快照/);
+ inventory.renderList({page:2});await finish();
+ const second=inventory.renderList({page:2});
+ assert.match(second,/ADDED-TODAY/);assert.doesNotMatch(second,/data-id="91"/);
+ assert.deepEqual(cursors,['0','91']);
+ assert.match(inventory.renderList({page:2,state:'empty'}),/本页没有符合条件/);
+});
+test('business code directory supplies identity only, new numeric IDs can be queried directly',async()=>{
+ const inventory=view({summary:async()=>summary,page:async()=>({rows:[],nextCursor:null,source})});
+ inventory.receive({kind:'index',schemaVersion:1,snapshotId:'old',warehouseId:'108',warehouseCode:'GHS_CA_US',summary:{},source:{},locations:[
+  {id:'100',code:'OLD-CODE',shard:'001.json',state:'occupied',quantity:399999},
+ ]});
+ inventory.renderList({});await finish();
+ const result=inventory.renderList({query:'old-code'});
+ assert.match(result,/data-id="100" data-code="OLD-CODE"/);
+ assert.doesNotMatch(result,/399,999|399999/);
+ assert.match(inventory.renderList({query:'999'}),/data-id="999"/);
+});
+test('late CAD detail cannot replace a newer selection; mismatched identity and stale quantities stay hidden',async()=>{
+ const a=pending(),b=pending();
+ const inventory=view({detail:id=>id==='1'?a.promise:b.promise});
+ const selection=(id,code)=>({mappingStatus:'mapped',location:{id,code,totals:{quantity:4444}}});
+ inventory.renderSelection(selection('1','A'));
+ assert.match(inventory.renderSelection(selection('2','B')),/正在读取/);
+ b.resolve(detail('2','B',82));await finish();
+ a.resolve(detail('1','A',99117));await finish();
+ const second=inventory.renderSelection(selection('2','B'));
+ assert.match(second,/>82</);assert.doesNotMatch(second,/99,117|4,444|库存快照/);
+ const mismatch=inventory.renderSelection(selection('2','OLD-B'));
+ assert.match(mismatch,/不一致/);assert.doesNotMatch(mismatch,/>82</);
+});
+test('a failed refresh removes previously shown quantities and stays an error until retry',async()=>{
+ let attempts=0;
+ const inventory=view({detail:async()=>{
+  if(++attempts===1)return detail('1','A',731);
+  throw Object.assign(new Error('limited'),{status:429,retryAfter:6});
+ }});
+ inventory.renderLocation('1','A');await finish();
+ assert.match(inventory.renderLocation('1','A'),/>731</);
+ inventory.loadLocation('1',true);
+ assert.doesNotMatch(inventory.renderLocation('1','A'),/>731</);
+ await finish();
+ const result=inventory.renderLocation('1','A');
+ assert.match(result,/6 秒后/);assert.doesNotMatch(result,/>731</);assert.equal(attempts,2);
+});
+test('floor selections check both area ID and code before rendering area totals',async()=>{
+ const floor={schemaVersion:1,snapshotId:'cad',instances:{p:{zoneCode:'ZONE',sequence:'02'}},zones:{ZONE:{locationId:'91',palletCount:4}}};
+ let area='413';
+ const inventory=view({detail:async()=>detail('91','ZONE',527,area)},{GHSFloorZones:floor,GHSInventorySummary:{snapshotId:'cad'}});
+ const selected={kind:'material',cadId:'p'};
+ inventory.renderFloorZone(selected);await finish();
+ assert.match(inventory.renderFloorZone(selected),/库区.*不一致/);
+ assert.doesNotMatch(inventory.renderFloorZone(selected),/>527</);
+ area='513';inventory.loadLocation('91',true);await finish();
+ const result=inventory.renderFloorZone(selected);
+ assert.match(result,/全区合计，单托明细未提供/);assert.match(result,/全区库存详情/);assert.match(result,/>527</);
+});
+test('background refresh keeps the current detail visible, coalesces ticks and clears failed quantities',async()=>{
+ const update=pending(),calls=[];
+ const inventory=view({detail:(id,options)=>{
+  calls.push([id,options.refresh]);
+  return options.refresh?update.promise:Promise.resolve(detail(id,'A',599));
+ }});
+ inventory.renderLocation('91','A');await finish();
+ inventory.revalidateVisible('detail');inventory.revalidateVisible('detail');
+ assert.match(inventory.renderLocation('91','A'),/>599</);
+ await finish();assert.deepEqual(calls,[['91',false],['91',true]]);
+ update.reject(new Error('unavailable'));await finish();
+ assert.match(inventory.renderLocation('91','A'),/读取失败/);
+ assert.doesNotMatch(inventory.renderLocation('91','A'),/>599</);
+});
+test('rapid detail selection coalesces waiting requests to the final location',async()=>{
+ const first=pending(),calls=[];
+ const inventory=view({detail:id=>{
+  calls.push(id);return id==='1'?first.promise:Promise.resolve(detail(id,'LAST',827));
+ }});
+ inventory.renderLocation('1');await finish();
+ for(const id of ['2','3','4','5']){inventory.renderLocation(id);await finish();}
+ assert.deepEqual(calls,['1']);
+ first.resolve(detail('1','FIRST',365));await finish();
+ assert.deepEqual(calls,['1','5']);
+ const result=inventory.renderLocation('5','LAST');
+ assert.match(result,/>827</);assert.doesNotMatch(result,/>365</);
+});
+test('background list revalidates the current cursor and summary; overview only requests a summary',async()=>{
+ const calls=[],pageUpdate=pending(),summaryUpdate=pending();
+ const inventory=view({
+  summary:({refresh})=>{calls.push('summary');return refresh?summaryUpdate.promise:Promise.resolve(summary);},
+  page:(cursor,limit,{refresh})=>{
+   calls.push(cursor);return refresh?pageUpdate.promise:Promise.resolve({rows:[],nextCursor:cursor==='0'?'91':null,source});
+  },
+ });
+ inventory.renderList({page:1});await finish();inventory.renderList({page:1});
+ inventory.renderList({page:2});await finish();calls.length=0;
+ inventory.revalidateVisible('list');inventory.revalidateVisible('list');await finish();
+ assert.deepEqual(calls,['summary','91']);assert.match(inventory.renderList({page:2}),/502/);
+ summaryUpdate.resolve(summary);pageUpdate.resolve({rows:[],nextCursor:null,source});await finish();
+ calls.length=0;inventory.revalidateVisible('overview');await finish();assert.deepEqual(calls,['summary']);
+});

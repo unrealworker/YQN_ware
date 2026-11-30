@@ -45,6 +45,10 @@ public:
     float GetFloorCapacity() const { return FloorCapacity; }
     bool IsStorageVisible() const { return bStorageVisible; }
     bool HasRealInventory() const { return BoundInventorySlots>0; }
+    /** Update exact, world-validated WMS slots observed in this API read. */
+    void ApplyLiveInventory(const FString& Operation,const FJsonObject& Data);
+    EGHSInventoryState EffectiveInventoryState(const FGHSLocationInventory::FLocation& Location) const;
+    bool IsReplayLocationHidden(const FGHSLocationInventory::FLocation& Location) const;
     /** Called by the existing bounded scene transform audit; no additional tick or world scan. */
     void VerifyInventoryInstance(UInstancedStaticMeshComponent* Component,int32 Instance,const FTransform& WorldTransform);
     /** Resolve the occupied WMS location and its material slot on this exact CAD instance. */
@@ -71,7 +75,17 @@ private:
         bool bRack=false;
         bool bRestoreAlwaysShadowInvalidation=false, bShadowCacheRefreshing=false;
     };
-    static bool WriteInstanceMask(FGroup& Group,int32 Instance);
+    static bool WriteInstanceMask(FGroup& Group,int32 Instance,bool bMarkDirty=true);
+    bool RefreshInventoryMask(FGroup& Group,int32 Instance,const FTransform& Transform,bool bMarkDirty);
+    struct FBoundInstance
+    {
+        const FGHSLocationInventory::FLocation* Location=nullptr;
+        FIntPoint GroupAndInstance=FIntPoint(INDEX_NONE,INDEX_NONE);
+        int32 Slot=INDEX_NONE;
+        FDateTime LastRead;
+        EGHSInventoryState State=EGHSInventoryState::Unknown;
+    };
+    TMap<FString,FBoundInstance> InstancesByLocation;
     void BeginCapacityShadowUpdate(bool bRackChanged, bool bFloorChanged);
     void RestoreCachedShadows();
     TArray<FGroup> Groups;

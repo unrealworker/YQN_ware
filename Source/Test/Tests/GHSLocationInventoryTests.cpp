@@ -101,6 +101,34 @@ bool FGHSInventoryTransformContract::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGHSInventoryLiveReference,"GHS.Inventory.LiveStatesAndShardFreeReferences",GHSAutomationTests::ApplicationContextMask|EAutomationTestFlags::ProductFilter)
+bool FGHSInventoryLiveReference::RunTest(const FString&)
+{
+    FGHSLocationInventory Store;
+    Store.Initialize(GHSInventoryTests::Index,GHSInventoryTests::Bindings,TEXT(""));
+    const auto Reference=Store.SelectionReference(TEXT("CAD_A"),1,1);
+    TestEqual(TEXT("Identity is available without a local detail shard"),Reference->GetStringField(TEXT("mappingStatus")),FString(TEXT("mapped")));
+    const auto Location=Reference->GetObjectField(TEXT("location"));
+    TestEqual(TEXT("Reference contains stable WMS ID"),Location->GetStringField(TEXT("id")),FString(TEXT("001")));
+    TestEqual(TEXT("Reference carries expected WMS code"),Location->GetStringField(TEXT("code")),FString(TEXT("R02-15-01")));
+    TestFalse(TEXT("No snapshot quantities in the live reference"),Location->HasField(TEXT("totals")));
+    TestFalse(TEXT("No nearby guess for an unmapped slot"),Store.SelectionReference(TEXT("CAD_A"),2,3)->HasField(TEXT("location")));
+    FJsonObject Row;
+    EGHSInventoryState State=EGHSInventoryState::Occupied;
+    Row.SetNumberField(TEXT("inventory_record_count"),0);
+    Row.SetField(TEXT("quantity"),MakeShared<FJsonValueNull>());
+    TestTrue(TEXT("Empty join establishes empty"),GHSLocationInventory::ReadLiveState(Row,State) && State==EGHSInventoryState::Empty);
+    Row.SetNumberField(TEXT("inventory_record_count"),1);
+    TestTrue(TEXT("Null in an existing row is unknown"),GHSLocationInventory::ReadLiveState(Row,State) && State==EGHSInventoryState::Unknown);
+    Row.SetNumberField(TEXT("quantity"),-2);
+    TestTrue(TEXT("Negative aggregate is unknown"),GHSLocationInventory::ReadLiveState(Row,State) && State==EGHSInventoryState::Unknown);
+    Row.SetNumberField(TEXT("quantity"),3);
+    TestTrue(TEXT("Positive balance is occupied"),GHSLocationInventory::ReadLiveState(Row,State) && State==EGHSInventoryState::Occupied);
+    Row.SetNumberField(TEXT("inventory_record_count"),0);
+    TestFalse(TEXT("Contradictory positive balance and absent records is ignored"),GHSLocationInventory::ReadLiveState(Row,State));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGHSInventoryActualSnapshot,"GHS.Inventory.ActualSnapshotAndContentSourceHashesStayAligned",GHSAutomationTests::ApplicationContextMask|EAutomationTestFlags::ProductFilter)
 bool FGHSInventoryActualSnapshot::RunTest(const FString&)
 {

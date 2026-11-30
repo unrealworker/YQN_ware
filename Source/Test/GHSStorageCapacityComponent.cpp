@@ -179,7 +179,17 @@ bool UGHSStorageCapacityComponent::InitializeForWorld()
                         auto Bind=[&](int32 LocalSlot,int32 Level,int32 Column)
                         {
                             const auto* Location=Inventory->Find(Id,Level,Column);
-                            if(!Location || Location->State==EGHSInventoryState::Unknown || !Group.InventoryMasks[Instance].Set(LocalSlot,Location->State)) return;
+                            if(!Location || LocalSlot<0 || LocalSlot>=Group.SlotsPerInstance) return;
+                            FBoundInstance& Target=InstancesByLocation.FindOrAdd(Location->Id);
+                            if(Target.GroupAndInstance.X==INDEX_NONE)
+                            {
+                                Target.Location=Location;
+                                Target.GroupAndInstance=FIntPoint(Groups.Num(),Instance);
+                                Target.Slot=LocalSlot;
+                                Target.State=Location->State;
+                            }
+                            else Target.Location=nullptr; // Duplicate scene targets are ambiguous for live updates.
+                            if(Location->State==EGHSInventoryState::Unknown || !Group.InventoryMasks[Instance].Set(LocalSlot,Location->State)) return;
                             ++BoundInventorySlots;
                             if(Location->State==EGHSInventoryState::Empty) ++EmptyInventorySlots;else ++OccupiedInventorySlots;
                         };
@@ -235,20 +245,89 @@ bool UGHSStorageCapacityComponent::InitializeForWorld()
 void UGHSStorageCapacityComponent::VerifyInventoryInstance(UInstancedStaticMeshComponent* Component,int32 Instance,const FTransform& Transform)
 {
     const int32* GroupIndex=GroupByComponent.Find(Component);
-    if(!GroupIndex) return;
-    auto& Group=Groups[*GroupIndex];
-    if(!Group.InventoryMasks.IsValidIndex(Instance) || Group.InventoryCadIds[Instance].IsEmpty()) return;
+    if(GroupIndex) RefreshInventoryMask(Groups[*GroupIndex],Instance,Transform,true);
+}
+
+EGHSInventoryState UGHSStorageCapacityComponent::EffectiveInventoryState(const FGHSLocationInventory::FLocation& Location) const
+{
+    const FBoundInstance* Target=InstancesByLocation.Find(Location.Id);
+    return Target && Target->Location==&Location ? Target->State : Location.State;
+}
+
+bool UGHSStorageCapacityComponent::IsReplayLocationHidden(const FGHSLocationInventory::FLocation& Location) const
+{
+    const FBoundInstance* Target=InstancesByLocation.Find(Location.Id);
+    return Target && Target->Location==&Location &&
+        (Groups[Target->GroupAndInstance.X].ReplayHiddenSlots.FindRef(Target->GroupAndInstance.Y) & (uint64(1)<<Target->Slot))!=0;
+}
+
+void UGHSStorageCapacityComponent::ApplyLiveInventory(const FString& Operation,const FJsonObject& Data)
+{
+    FString Warehouse,Source,ReadTime;
+    FDateTime ReadAt;
+    if(!bInitialized || !Data.TryGetStringField(TEXT("warehouse_id"),Warehouse) || Warehouse!=TEXT("108")
+        || !Data.TryGetStringField(TEXT("source_mode"),Source) || Source!=TEXT("adb")
+        || !Data.TryGetStringField(TEXT("source_read_at_utc"),ReadTime) || !FDateTime::ParseIso8601(*ReadTime,ReadAt)) return;
+    TSet<FIntPoint> ChangedInstances;
+    auto Update=[&](const FJsonObject& Row,const FJsonObject& Stock)
+    {
+        FString Id,Code;
+        if(!Row.HasTypedField<EJson::String>(TEXT("location_id")) || !Row.TryGetStringField(TEXT("location_id"),Id)
+            || !Row.TryGetStringField(TEXT("location_code"),Code)) return;
+        FBoundInstance* Target=InstancesByLocation.Find(Id);
+        EGHSInventoryState State;
+        if(!Target || !Target->Location || !Target->Location->Code.Equals(Code,ESearchCase::CaseSensitive)
+            || Target->LastRead>=ReadAt || !GHSLocationInventory::ReadLiveState(Stock,State)) return;
+        Target->LastRead=ReadAt;
+        if(Target->State!=State)
+        {
+            Target->State=State;
+            ChangedInstances.Add(Target->GroupAndInstance);
+        }
+    };
+    if(Operation==TEXT("page"))
+    {
+        const TArray<TSharedPtr<FJsonValue>>* Rows=nullptr;
+        if(!Data.TryGetArrayField(TEXT("locations"),Rows) || Rows->Num()>500) return;
+        for(const auto& Value:*Rows)
+        {
+            const TSharedPtr<FJsonObject>* Row=nullptr;
+            const TSharedPtr<FJsonObject>* Stock=nullptr;
+            if(Value && Value->TryGetObject(Row) && (*Row)->TryGetObjectField(TEXT("inventory"),Stock)) Update(**Row,**Stock);
+        }
+    }
+    else if(Operation==TEXT("detail"))
+    {
+        const TSharedPtr<FJsonObject>* Row=nullptr;
+        if(Data.TryGetObjectField(TEXT("inventory"),Row)) Update(**Row,**Row);
+    }
+    TSet<int32> DirtyGroups;
+    for(const FIntPoint& Target:ChangedInstances)
+    {
+        FGroup& Group=Groups[Target.X];
+        auto* Component=Group.Component.Get();
+        FTransform Actual;
+        if(Component && Component->GetInstanceTransform(Target.Y,Actual,true)
+            && RefreshInventoryMask(Group,Target.Y,Actual,false)) DirtyGroups.Add(Target.X);
+    }
+    for(int32 GroupIndex:DirtyGroups) Groups[GroupIndex].Component->MarkRenderStateDirty();
+}
+
+bool UGHSStorageCapacityComponent::RefreshInventoryMask(FGroup& Group,int32 Instance,const FTransform& Transform,bool bMarkDirty)
+{
+    auto* Component=Group.Component.Get();
+    if(!Component || !Group.InventoryMasks.IsValidIndex(Instance) || Group.InventoryCadIds[Instance].IsEmpty()) return false;
     auto& Mask=Group.InventoryMasks[Instance];FGHSInventoryMask Desired;
     const auto Inventory=FGHSLocationInventory::Shared();
     if(Component->GetStaticMesh() && Inventory->MatchesTransform(Group.InventoryCadIds[Instance],Component->GetStaticMesh()->GetName(),Transform))
     {
         auto Bind=[&](int32 Slot,int32 Level,int32 Column)
-        {if(const auto* Location=Inventory->Find(Group.InventoryCadIds[Instance],Level,Column)) Desired.Set(Slot,Location->State);};
+        {if(const auto* Location=Inventory->Find(Group.InventoryCadIds[Instance],Level,Column)) Desired.Set(Slot,EffectiveInventoryState(*Location));};
         if(Group.bRack) for(const FSlot& Slot:Group.Slots) Bind(Slot.Index,Slot.Level,Slot.Column);else Bind(0,0,0);
     }
     bool bChanged=false;
     for(int32 Word=0;Word<4;++Word) bChanged|=Mask.Values[Word]!=Desired.Values[Word];
-    if(!bChanged) return;
+    if(!bChanged) return false;
     for(int32 Slot=0;Slot<Group.SlotsPerInstance;++Slot)
     {
         if(Mask.IsKnown(Slot))
@@ -257,10 +336,10 @@ void UGHSStorageCapacityComponent::VerifyInventoryInstance(UInstancedStaticMeshC
         {++BoundInventorySlots;if((uint32(Desired.Values[Slot/18])&(1u<<(Slot%18)))!=0) ++OccupiedInventorySlots;else ++EmptyInventorySlots;}
     }
     Mask=Desired;
-    WriteInstanceMask(Group,Instance);
+    return WriteInstanceMask(Group,Instance,bMarkDirty);
 }
 
-bool UGHSStorageCapacityComponent::WriteInstanceMask(FGroup& Group,int32 Instance)
+bool UGHSStorageCapacityComponent::WriteInstanceMask(FGroup& Group,int32 Instance,bool bMarkDirty)
 {
     auto* Component=Group.Component.Get();
     if(!Component || Component->NumCustomDataFloats<5 || Instance<0 || Instance>=Component->GetInstanceCount()) return false;
@@ -270,7 +349,7 @@ bool UGHSStorageCapacityComponent::WriteInstanceMask(FGroup& Group,int32 Instanc
         if(Hidden&(uint64(1)<<Slot)) Display.Set(Slot,EGHSInventoryState::Empty);
     bool bWritten=true;
     for(int32 Word=0;Word<4;++Word) bWritten&=Component->SetCustomDataValue(Instance,Word+1,Display.Values[Word],false);
-    Component->MarkRenderStateDirty();
+    if(bMarkDirty) Component->MarkRenderStateDirty();
     return bWritten;
 }
 
@@ -284,7 +363,8 @@ bool UGHSStorageCapacityComponent::ResolveReplaySlot(UInstancedStaticMeshCompone
     FTransform Transform;
     if(!Component->GetInstanceTransform(Instance,Transform,true)) return false;
     const auto* Location=FGHSLocationInventory::Shared()->FindForTransform(CadId,Level,Column,Component->GetStaticMesh()->GetName(),Transform);
-    if(!Location || Location->State!=EGHSInventoryState::Occupied || Location->Id!=LocationId || Location->Code!=LocationCode) return false;
+    if(!Location || EffectiveInventoryState(*Location)!=EGHSInventoryState::Occupied || Location->Id!=LocationId
+        || !Location->Code.Equals(LocationCode,ESearchCase::CaseSensitive)) return false;
     const FSlot* Match=Group.Slots.FindByPredicate([&](const FSlot& Item){return Item.Level==Level && Item.Column==Column;});
     if(!Match || !Group.InventoryMasks[Instance].IsKnown(Match->Index)) return false;
     Slot=Match->Index;
@@ -497,7 +577,7 @@ void UGHSStorageCapacityComponent::ResetForWorld()
     }
     for(int32 Index=0;Index<SourceMaterialSlots.Num();++Index)
         if(auto* Component=SourceMaterialSlots[Index].Key.Get()) Component->SetMaterial(SourceMaterialSlots[Index].Value,SourceMaterials[Index]);
-    Groups.Empty();GroupByComponent.Empty();RackMaterials.Empty();FloorMaterials.Empty();
+    Groups.Empty();GroupByComponent.Empty();InstancesByLocation.Empty();RackMaterials.Empty();FloorMaterials.Empty();
     BoundInventorySlots=EmptyInventorySlots=OccupiedInventorySlots=0;
     SourceMaterials.Empty();SourceMaterialSlots.Empty();bInitialized=false;bStorageVisible=true;InitializationError.Empty();
 }

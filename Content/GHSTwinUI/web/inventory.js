@@ -18,12 +18,13 @@ function renderDetail(envelope){
  if(!envelope||envelope.mappingStatus!=='mapped'||!envelope.location)
   return '<div class="notice-row">库位编码未匹配，库存未知。</div>';
  const l=envelope.location,f=l.fields||{},t=l.totals||{},items=l.items||[],source=envelope.source||{};
- const emptyDetail=l.state==='unknown'?'库存明细待核验。':l.emptyReason==='no_inventory_record'?'本次快照未关联库存记录。':'本次快照无库存明细。';
- let html='<header class="page-head"><div class="title-row"><h1>库位详情</h1><span class="source scene">库存快照</span></div><p>'+esc(source.exportedAt||'快照时间未知')+'</p></header>';
+ const online=source.mode==='api';
+ const emptyDetail=l.state==='unknown'?'库存明细待核验。':online?'本次查询无库存明细。':l.emptyReason==='no_inventory_record'?'本次快照未关联库存记录。':'本次快照无库存明细。';
+ let html='<header class="page-head"><div class="title-row"><h1>'+esc(envelope.area?'全区库存详情':'库位详情')+'</h1><span class="source scene">'+(online?'库存接口':'库存快照')+'</span></div><p>'+(online?sourceText(source):esc(source.exportedAt||'快照时间未知'))+'</p></header>';
  html+='<div class="selection-card inventory-location"><div class="flex-between"><h2>'+esc(l.code)+'</h2>'+badge(l.state)+'</div></div>';
  html+='<div class="kpis verified-kpis"><div class="kpi"><span>库存总量 / 件</span><strong class="num">'+num(t.quantity)+'</strong></div><div class="kpi"><span>可用数量 / 件</span><strong class="num">'+num(t.availableQuantity)+'</strong></div></div>';
  html+=section('库存构成',kv('已分配 / 件',num(t.allocationQuantity))+kv('冻结 / 件',num(t.freezeQuantity))+kv('待移入 / 件',num(t.waitMoveInQuantity))+kv('待移出 / 件',num(t.waitMoveOutQuantity)));
- html+=section('库位信息',kv('库位 ID',l.id)+(envelope.sceneBinding?kv('场景匹配','编码匹配 · 待复核'):'')+kv('仓库',l.warehouseCode||'GHS_CA_US')+kv('库区 ID',f.warehouse_area_id)+kv('排 / 列 / 层（WMS 原值）',[f.location_row,f.location_col,f.location_layer].map(v=>v==null?'—':v).join(' / '))+kv('横向序号',f.horizontal_num)+kv('库位状态（源编码）',f.location_status)+kv('库位类型（源编码）',f.location_type)+kv('长 × 宽 × 高 / 米',[f.location_length_m,f.location_width_m,f.location_height_m].map(v=>v==null?'—':v).join(' × ')));
+ html+=section('库位信息',kv('库位 ID',l.id)+(envelope.sceneBinding?kv('场景匹配',envelope.mappingConfidence==='confirmed'?'已确认绑定':'编码匹配 · 待复核'):'')+kv('仓库',l.warehouseCode||'GHS_CA_US')+kv('库区 ID',f.warehouse_area_id)+kv('排 / 列 / 层（WMS 原值）',[f.location_row,f.location_col,f.location_layer].map(v=>v==null?'—':v).join(' / '))+kv('横向序号',f.horizontal_num)+kv('库位状态（源编码）',f.location_status)+kv('库位类型（源编码）',f.location_type)+kv('长 × 宽 × 高 / 米',[f.location_length_m,f.location_width_m,f.location_height_m].map(v=>v==null?'—':v).join(' × ')));
  html+=section('库存明细 · '+num(l.recordCount)+' 条 / '+num(l.skuCount)+' 个 SKU',items.length?'<div class="inventory-items">'+items.map(item=>'<article class="list-row"><div class="row-title"><strong>'+esc(item.sku)+'</strong><span class="num">'+num(item.quantity)+' 件</span></div><div class="row-sub">记录 '+esc(item.id)+'</div><div class="row-foot"><span>可用 '+num(item.availableQuantity)+'</span><span>已分配 '+num(item.allocationQuantity)+' · 冻结 '+num(item.freezeQuantity)+'</span></div><p class="small muted">'+esc(item.updatedAt||'更新时间未知')+' (UTC+8)</p></article>').join('')+'</div>':'<p class="small">'+emptyDetail+'</p>');
  html+=section('数据时间',kv('库存最近更新（UTC+8）',l.updatedAtMax)+kv('库位档案更新（源值）',f.location_updated_at));
  return html;
@@ -42,6 +43,7 @@ function script(key,url){
 }
 function loadIndex(retry=false){if(index)return;if(retry)errors.delete('index');script('index','../data/inventory/index.js');}
 function loadLocation(id,retry=false){
+ if(liveClient){ensureLiveDetail(String(id),retry);if(retry)changed();return;}
  if(!index){loadIndex(retry);return;}
  const row=byId.get(String(id));if(!row||shards.has(row.shard))return;
  if(retry)errors.delete(row.shard);
@@ -71,6 +73,7 @@ function receive(data){
  }catch(e){errors.set(key,'库存文件校验失败。');changed();}
 }
 function renderList(f){
+ if(liveClient)return renderLiveList(f);
  if(!index){loadIndex();const error=errors.get('index');return '<header class="page-head"><h1>库存与货位</h1><p>库存快照</p></header><p role="status">'+esc(error||'正在读取库位索引…')+'</p>'+(error?'<button class="btn" data-action="inventory-retry">重新读取</button>':'');}
  const s=index.summary,p=filterPage(index.locations,f);f.page=p.page;
  let html='<header class="page-head"><div class="title-row"><h1>库存与货位</h1><span class="source scene">库存快照</span></div><p>'+esc(index.source.exportedAt)+'</p></header>';
@@ -81,13 +84,14 @@ function renderList(f){
  html+='<div class="inventory-pager"><button class="btn" data-action="page" data-scope="inventory" data-value="'+(p.page-1)+'"'+(p.page===1?' disabled':'')+'>上一页</button><span>'+p.page+' / '+p.pages+' · '+num(p.total)+' 个</span><button class="btn" data-action="page" data-scope="inventory" data-value="'+(p.page+1)+'"'+(p.page===p.pages?' disabled':'')+'>下一页</button></div>';
  return html;
 }
-function renderLocation(id){
+function renderLocation(id,expectedCode){
+ if(liveClient)return liveLocation(String(id),expectedCode);
  if(!index)return renderList({});
  const row=byId.get(String(id));if(!row)return '<p>未找到该库位。</p>';
  const shard=shards.get(row.shard);if(!shard){loadLocation(id);const error=errors.get(row.shard);return '<p role="status">'+esc(error||'正在读取库存明细…')+'</p>'+(error?'<button class="btn" data-action="inventory-retry-location" data-id="'+esc(id)+'">重新读取</button>':'');}
  const l=shard[id];return l?renderDetail({mappingStatus:'mapped',source:index.source,location:l}):'<p>未找到该库位。</p>';
 }
-const hasLocation=query=>!!index&&(byId.has(query)||index.locations.some(l=>l.code.toLowerCase()===query.toLowerCase()));
+const hasLocation=query=>(liveClient && liveState.page.data?.rows.some(row=>row.id===query||row.code?.toLowerCase()===query.toLowerCase()))||!!index&&(byId.has(query)||index.locations.some(l=>l.code.toLowerCase()===query.toLowerCase()));
 function isFloorSelection(detail){
  const instances=root.GHSFloorZones&&root.GHSFloorZones.instances;
  return !!(detail&&detail.kind==='material'&&instances&&Object.hasOwn(instances,detail.cadId));
@@ -101,6 +105,12 @@ function floorLoading(key,message,id){
 function renderFloorZone(detail){
  const data=root.GHSFloorZones,pallet=data.instances[detail.cadId],zone=data.zones[pallet.zoneCode];
  let html='<button class="back" data-action="back">返回</button><header class="page-head"><h1>地堆区库存</h1><p>'+esc(pallet.zoneCode)+'</p></header>';
+ if(liveClient){
+  if(!zone||data.schemaVersion!==1||data.snapshotId!==root.GHSInventorySummary?.snapshotId){liveState.detail=idle();return html+'<p role="status">地堆区绑定未通过校验。</p>';}
+  html+=section('选中托位',kv('本托序号',pallet.sequence)+kv('区内托位数',zone.palletCount)+kv('库存范围','全区合计，单托明细未提供'));
+  if(!zone.locationId){liveState.detail=idle();return html+'<p role="status">该地堆区未绑定库存库位。</p>';}
+  return html+liveLocation(zone.locationId,pallet.zoneCode,{area:true});
+ }
  if(data.schemaVersion!==1||!root.GHSInventorySummary||data.snapshotId!==root.GHSInventorySummary.snapshotId||!zone)
   return html+'<p role="status">地堆区索引与库存快照未通过校验。</p>';
  html+=section('选中托位',kv('本托序号',pallet.sequence)+kv('区内托位数',zone.palletCount)+kv('单托库存明细','未提供'));
@@ -125,7 +135,142 @@ function renderFloorZone(detail){
  const rows=[...skuTotals].sort(([a],[b])=>a.localeCompare(b)).map(([sku,t])=>'<article class="list-row"><div class="row-title"><strong>'+esc(sku)+'</strong><span>'+num(t.quantity)+' 件</span></div><div class="row-foot">可用 '+num(t.available)+' 件</div></article>');
  return html+section('全区 SKU · '+num(skuTotals.size),rows.length?rows.join(''):'<p class="small">本次快照无 SKU 明细。</p>');
 }
-const api={filterPage,renderDetail,renderList,renderLocation,renderFloorZone,isFloorSelection,loadIndex,loadLocation,receive,hasLocation,subscribe:fn=>listeners.add(fn),revision:()=>revision};
+const idle=()=>({status:'idle',data:null,error:null});
+const newLiveState=()=>({summary:idle(),page:idle(),detail:idle(),detailTransport:null,cursors:['0']});
+let liveClient=null,liveState=newLiveState();
+function setLiveClient(client){
+ if(liveClient===client)return;
+ liveClient=client;liveState=newLiveState();changed();
+}
+// Only the latest selection/page may update its view, even when the previous request finishes last.
+function requestState(slot,key,fetch,refresh=false,background=false){
+ const state=liveState,previous=state[slot];
+ if(previous.key===key && (previous.pending||!refresh))return previous;
+ const keepVisible=background && previous.key===key && previous.status==='ready';
+ const request={status:keepVisible?'ready':'loading',key,data:keepVisible?previous.data:null,error:null,pending:true};
+ state[slot]=request;
+ async function start(){
+  // Keep at most one detail in the transport queue; intermediate selections never consume a rate-limit slot.
+  if(slot==='detail' && state.detailTransport)await state.detailTransport.catch(()=>{});
+  if(state!==liveState || state[slot]!==request)return;
+  const fetchPromise=fetch();
+  if(slot==='detail')state.detailTransport=fetchPromise;
+  try{return await fetchPromise;}
+  finally{if(slot==='detail'&&state.detailTransport===fetchPromise)state.detailTransport=null;}
+ }
+ Promise.resolve().then(start).then(data=>{
+  if(liveState[slot]!==request)return;
+  Object.assign(request,{status:'ready',data,pending:false});changed();
+ },error=>{
+  if(liveState[slot]!==request)return;
+  Object.assign(request,{status:'error',data:null,error,pending:false});changed();
+ });
+ return request;
+}
+function ensureSummary(refresh=false,background=false){
+ const client=liveClient;
+ if(client)return requestState('summary','warehouse',()=>client.summary({refresh}),refresh,background);
+}
+function refreshSummary(){const result=ensureSummary(true);changed();return result;}
+function livePage(cursor,refresh=false,background=false){
+ const client=liveClient;
+ return requestState('page',cursor,()=>client.page(cursor,20,{refresh}),refresh,background);
+}
+function refreshList(){
+ if(!liveClient)return;
+ ensureSummary(true);
+ livePage(liveState.page.key||'0',true);
+ changed();
+}
+function ensureLiveDetail(id,refresh=false,background=false){
+ const client=liveClient;
+ return requestState('detail',id,()=>client.detail(id,{refresh}),refresh,background);
+}
+function revalidateVisible(view){
+ if(!liveClient||liveState.summary.pending||liveState.page.pending||liveState.detail.pending)return;
+ if(view==='overview'||view==='list')ensureSummary(true,true);
+ if(view==='list'&&liveState.page.key)livePage(liveState.page.key,true,true);
+ if(view==='detail'&&liveState.detail.key)ensureLiveDetail(liveState.detail.key,true,true);
+}
+function sourceText(source){
+ const read=source.readAt||source.exportedAt;
+ return '接口读取 '+esc(read||'时间未知')+' · '+(source.completeThrough && source.freshnessStatus!=='unverified'?'完整至 '+esc(source.completeThrough):'数据完整水位待核验');
+}
+function liveStatus(request,description,retry){
+ if(request.status!=='error')return '<p role="status">正在读取'+description+'…</p>';
+ const error=request.error||{};
+ let message=description+'读取失败。';
+ if(error.status===404)message='接口未找到该库位。';
+ if(error.status===429)message='库存接口请求频繁，请'+(error.retryAfter?'在 '+esc(error.retryAfter)+' 秒后':'稍后')+'重试。';
+ return '<p role="status">'+message+'</p>'+retry;
+}
+function liveLocation(id,expectedCode,options={}){
+ if(typeof id!=='string'||!/^[1-9]\d*$/.test(id)){liveState.detail=idle();return '<p role="status">缺少有效的库位 ID。</p>';}
+ const request=ensureLiveDetail(id);
+ const retry='<button class="btn" data-action="inventory-live-retry-detail" data-id="'+esc(id)+'">重新查询</button>';
+ if(request.status!=='ready')return liveStatus(request,'库位明细',retry);
+ const envelope=request.data,l=envelope.location;
+ if(!l||l.id!==id||(expectedCode && l.code!==expectedCode))return '<p role="status">接口返回的库位 ID 或编码与所选档案不一致。</p>'+retry;
+ if(options.area && String(l.fields?.warehouse_area_id)!=='513')return '<p role="status">接口返回的库区与地堆区绑定不一致。</p>'+retry;
+ return renderDetail({...envelope,...options})+retry;
+}
+function renderSelection(envelope){
+ if(!liveClient)return renderDetail({...envelope,sceneBinding:true});
+ const id=envelope?.locationId||envelope?.location?.id,code=envelope?.locationCode||envelope?.location?.code;
+ if(envelope?.mappingStatus!=='mapped'||!id||!code){
+  liveState.detail=idle();
+  return '<p role="status">'+(envelope?.mappingStatus==='unknown'?'库位绑定待核验。':'库位编码未匹配，库存未知。')+'</p>';
+ }
+ return liveLocation(id,code,{sceneBinding:true,mappingConfidence:envelope.mappingConfidence});
+}
+const refreshButton='<button class="btn" data-action="inventory-live-refresh">刷新库存</button>';
+function liveSummaryMarkup(request){
+ if(request.status!=='ready')return liveStatus(request,'整仓库存','');
+ const {summary:s,source}=request.data;
+ const cards=[['库存总量 / 件',s.quantity],['可用数量 / 件',s.availableQuantity],['有货库位',s.occupiedCount],['无库存库位',s.emptyCount]];
+ return '<div class="kpis verified-kpis">'+cards.map(([label,value])=>'<div class="kpi"><span>'+label+'</span><strong class="num">'+num(value)+'</strong></div>').join('')+'</div><p class="small muted">整仓库位 '+num(s.locationCount)+' 个 · '+sourceText(source)+'</p>';
+}
+function locationButton(row,subtitle){
+ return '<button class="list-row inventory-result" data-action="inventory-location" data-id="'+esc(row.id)+'" data-code="'+esc(row.code)+'"><span class="row-title"><strong>'+esc(row.code||row.id)+'</strong>'+(subtitle?'':badge(row.state))+'</span><span class="row-foot"><span>'+esc(subtitle||num(row.quantity)+' 件 · '+num(row.skuCount)+' 个 SKU')+'</span><span class="link">查看详情 →</span></span></button>';
+}
+function liveCandidates(query,rows){
+ if(!query)return '';
+ const numeric=/^[1-9]\d{0,18}$/.test(query);
+ if(numeric)return rows.some(row=>row.id===query)?'':locationButton({id:query},'按 ID 查询库存接口');
+ if(!index){
+  loadIndex();
+  return floorLoading('index','正在读取编码目录…');
+ }
+ const ids=new Set(rows.map(r=>r.id)),candidates=[];
+ for(const row of index.locations){
+  if(candidates.length===10)break;
+  if(!ids.has(row.id)&&row.code.toLowerCase().includes(query))candidates.push(row);
+ }
+ return candidates.length?section('本地编码目录 · 最多 10 项',candidates.map(r=>locationButton(r,'库存以打开后的接口查询为准')).join('')):'';
+}
+function renderLiveList(filters={}){
+ // A cursor identifies the start of a server page. Keep cursor history only, not historical quantities.
+ const cursors=liveState.cursors,page=Math.min(cursors.length,Math.max(1,Math.floor(Number(filters.page))||1));
+ filters.page=page;
+ const request=livePage(cursors[page-1]),summary=ensureSummary();
+ const query=String(filters.query||'').trim().toLowerCase(),state=filters.state||'all';
+ let html='<header class="page-head"><div class="title-row"><h1>库存与货位</h1>'+refreshButton+'</div></header>'+liveSummaryMarkup(summary);
+ html+='<label class="search inventory-search"><input type="search" aria-label="搜索库位编码或 ID" data-search="inventory" value="'+esc(filters.query)+'" placeholder="搜索库位编码 / ID" autocomplete="off"></label>';
+ html+='<div class="inventory-filters" aria-label="本页库存状态">'+[['all','全部'],['occupied','有货'],['empty','空货位'],['unknown','待核验']].map(([v,t])=>'<button class="btn '+(state===v?'primary':'')+'" data-action="inventory-state" data-value="'+v+'">'+t+'</button>').join('')+'</div>';
+ const rows=request.data?.rows||[];
+ if(request.status==='ready'){
+  const matches=rows.filter(row=>(state==='all'||state===row.state)&&(!query||row.id===query||String(row.code||'').toLowerCase().includes(query)));
+  html+='<p class="small muted">本页 '+num(rows.length)+' 个库位 · '+sourceText(request.data.source)+'</p>';
+  html+='<div class="row-list">'+(matches.length?matches.map(r=>locationButton(r)).join(''):'<p>本页没有符合条件的库位。</p>')+'</div>';
+  const next=request.data.nextCursor;
+  if(next!==cursors[page]){cursors.length=page;if(next)cursors.push(next);}
+ }else html+=liveStatus(request,'库位列表','');
+ html+='<div class="inventory-pager"><button class="btn" data-action="page" data-scope="inventory" data-value="'+(page-1)+'"'+(page===1?' disabled':'')+'>上一页</button><span>第 '+page+' 页</span><button class="btn" data-action="page" data-scope="inventory" data-value="'+(page+1)+'"'+(request.status!=='ready'||!request.data.nextCursor?' disabled':'')+'>下一页</button></div>';
+ if(query)html+='<p class="small muted">编码搜索覆盖本页与本地编码目录。可翻页查找新增编码，也可按库位 ID 直接查询。</p>'+liveCandidates(query,rows);
+ return html;
+}
+const api={filterPage,renderDetail,renderList,renderLocation,renderFloorZone,isFloorSelection,loadIndex,loadLocation,receive,hasLocation,subscribe:fn=>listeners.add(fn),revision:()=>revision,
+ setLiveClient,refreshSummary,summaryState:()=>liveState.summary,refreshList,renderSelection,revalidateVisible};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 else{root.TwinInventory=api;root.GHSInventoryPayload=receive;}
 })(typeof window!=='undefined'?window:globalThis);

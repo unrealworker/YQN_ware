@@ -308,6 +308,7 @@ struct FGHSTwinSceneData::FImpl
         mutable TSharedPtr<FJsonObject> CachedJson;
         mutable FTransform JsonTransform=FTransform::Identity;
         mutable bool bJsonHidden=false;
+        mutable EGHSInventoryState JsonInventoryState=EGHSInventoryState::Unknown;
     };
     struct FVisibility
     {
@@ -355,6 +356,7 @@ struct FGHSTwinSceneData::FImpl
     {
         FGHSTwinSearchResult Result;
         FString ParentId,Text;
+        const FGHSLocationInventory::FLocation* InventoryLocation=nullptr;
     };
     TArray<FSearchDocument> SearchDocuments;
     TMap<FString,int32> SearchDocumentById;
@@ -703,7 +705,12 @@ struct FGHSTwinSceneData::FImpl
     FBox SelectionBounds(const FRecord& Record) const
     {
         const auto* Location=InventoryLocation(Record);
-        return Location && Location->State==EGHSInventoryState::Empty?GHSLocationInventory::EmptyPickBounds(Record.LocalBounds):Record.LocalBounds;
+        return StateOf(Location)==EGHSInventoryState::Empty?GHSLocationInventory::EmptyPickBounds(Record.LocalBounds):Record.LocalBounds;
+    }
+    EGHSInventoryState StateOf(const FGHSLocationInventory::FLocation* Location) const
+    {
+        if(!Location) return EGHSInventoryState::Unknown;
+        return Capacity.IsValid()?Capacity->EffectiveInventoryState(*Location):Location->State;
     }
 
     const FRecord* Find(const FString& Id) const
@@ -759,7 +766,7 @@ struct FGHSTwinSceneData::FImpl
             if(const auto* Location=InventoryLocation(R,Slot))
             {
                 D.Result.Title=Location->Code;D.Result.Type=TEXT("真实库位");
-                D.Result.Status=Location->State==EGHSInventoryState::Empty?TEXT("空货位"):Location->State==EGHSInventoryState::Occupied?TEXT("已占用"):TEXT("状态待核验");
+                D.InventoryLocation=Location;
                 D.Text+=TEXT(" ")+Location->Code;
             }
             SearchDocuments.Add(MoveTemp(D));
@@ -865,7 +872,9 @@ struct FGHSTwinSceneData::FImpl
         CurrentTransform(Record,Transform);
         const bool Hidden=!Record.Actor.IsValid() || Record.Actor->IsHidden();
         const FString ActualMesh=Record.Component.IsValid() && Record.Component->GetStaticMesh()?Record.Component->GetStaticMesh()->GetName():FString();
-        if(Record.CachedJson.IsValid() && Record.JsonTransform.Equals(Transform,.0001) && Record.bJsonHidden==Hidden && ActualMesh==Record.MeshName)
+        const auto InventoryState=StateOf(InventoryLocation(Record));
+        if(Record.CachedJson.IsValid() && Record.JsonTransform.Equals(Transform,.0001) && Record.bJsonHidden==Hidden &&
+            Record.JsonInventoryState==InventoryState && ActualMesh==Record.MeshName)
             return Record.CachedJson.ToSharedRef();
         const auto Result=MakeShared<FJsonObject>();
         Result->SetStringField(TEXT("id"),Record.Id);
@@ -899,11 +908,10 @@ struct FGHSTwinSceneData::FImpl
         if (Record.Kind!=TEXT("device"))
         {
             const FString BusinessCad=Inventory && Inventory->MatchesTransform(ValidCad,ActualMesh,Transform)?ValidCad:FString();
-            const auto Business=Inventory?Inventory->Selection(BusinessCad,Record.Level,Record.Column):MakeShared<FJsonObject>();
+            const auto Business=Inventory?Inventory->SelectionReference(BusinessCad,Record.Level,Record.Column):MakeShared<FJsonObject>();
             FString Mapping;Business->TryGetStringField(TEXT("mappingStatus"),Mapping);
             Result->SetObjectField(TEXT("inventory"),Business);
             Result->SetBoolField(TEXT("businessBound"),Mapping==TEXT("mapped"));
-            Result->SetStringField(TEXT("businessNote"),Mapping==TEXT("mapped")?TEXT("已绑定库存导出快照；不代表实时或同一时点快照。"):TEXT("该场景库位尚未核验业务映射。"));
             if(const auto* Location=InventoryLocation(Record))
             {
                 Result->SetStringField(TEXT("title"),Location->Code);
@@ -915,7 +923,7 @@ struct FGHSTwinSceneData::FImpl
         const FBox Bounds=SelectionBounds(Record).TransformBy(Transform);
         SetVector(Result,TEXT("worldPosition"),Bounds.GetCenter());
         SetVector(Result,TEXT("extent"),Bounds.GetExtent());
-        Record.CachedJson=Result; Record.JsonTransform=Transform; Record.bJsonHidden=Hidden;
+        Record.CachedJson=Result; Record.JsonTransform=Transform; Record.bJsonHidden=Hidden; Record.JsonInventoryState=InventoryState;
         return Result;
     }
 };
@@ -1196,9 +1204,11 @@ bool FGHSTwinSceneData::PickRay(const FVector& Origin,const FVector& Direction,F
             {
                 double Hit=0;
                 const auto* Location=Impl->InventoryLocation(Record,&Slot);
-                const FBox HitBounds=Location && Location->State==EGHSInventoryState::Empty?GHSLocationInventory::EmptyPickBounds(Slot.Bounds):Slot.Bounds;
+                if(Location && Impl->Capacity.IsValid() && Impl->Capacity->IsReplayLocationHidden(*Location)) continue;
+                const auto State=Impl->StateOf(Location);
+                const FBox HitBounds=State==EGHSInventoryState::Empty?GHSLocationInventory::EmptyPickBounds(Slot.Bounds):Slot.Bounds;
                 if (GHSTwinSelection::IntersectBox(Origin,Direction,Transform,HitBounds,Hit) && Hit<SlotDistance
-                    && ((Location && Location->State!=EGHSInventoryState::Unknown) || !Impl->Capacity.IsValid() || Impl->Capacity->IsStorageHitVisible(Record.Component.Get(),Record.InstanceIndex,Transform.TransformPosition(Slot.Bounds.GetCenter()))))
+                    && (State!=EGHSInventoryState::Unknown || !Impl->Capacity.IsValid() || Impl->Capacity->IsStorageHitVisible(Record.Component.Get(),Record.InstanceIndex,Transform.TransformPosition(Slot.Bounds.GetCenter()))))
                 { SlotDistance=Hit; HitSlot=&Slot; }
             }
             if (HitSlot) Distance=SlotDistance;
@@ -1206,9 +1216,11 @@ bool FGHSTwinSceneData::PickRay(const FVector& Origin,const FVector& Direction,F
         }
         if(Record.Kind==TEXT("material"))
         {
-            if(const auto* Location=Impl->InventoryLocation(Record); Location && Location->State!=EGHSInventoryState::Unknown)
+            const auto* Location=Impl->InventoryLocation(Record);
+            if(Location && Impl->Capacity.IsValid() && Impl->Capacity->IsReplayLocationHidden(*Location)) return;
+            if(const auto State=Impl->StateOf(Location); State!=EGHSInventoryState::Unknown)
             {
-                if(Location->State==EGHSInventoryState::Empty && !GHSTwinSelection::IntersectBox(Origin,Direction,Transform,
+                if(State==EGHSInventoryState::Empty && !GHSTwinSelection::IntersectBox(Origin,Direction,Transform,
                     GHSLocationInventory::EmptyPickBounds(Record.LocalBounds),Distance)) return;
             }
             else if(Impl->Capacity.IsValid() && !Impl->Capacity->IsStorageHitVisible(Record.Component.Get(),Record.InstanceIndex,Transform.TransformPosition(Record.LocalBounds.GetCenter()))) return;
@@ -1294,6 +1306,11 @@ TArray<FGHSTwinSearchResult> FGHSTwinSceneData::Search(const FString& Query,int3
         else if(R.Status==TEXT("charging")) State=TEXT("充电中");
         else if(R.Status==TEXT("scene")) State=TEXT("场景");
         auto Row=D.Result;if(Row.Status.IsEmpty()) Row.Status=State;
+        if(D.InventoryLocation)
+        {
+            const auto Stock=Impl->StateOf(D.InventoryLocation);
+            Row.Status=Stock==EGHSInventoryState::Empty?TEXT("空货位"):Stock==EGHSInventoryState::Occupied?TEXT("已占用"):TEXT("状态待核验");
+        }
         if(R.Kind==TEXT("device")) Row.Location=R.LocationText;
         Results.Add(MoveTemp(Row));
     }
@@ -1332,7 +1349,9 @@ bool FGHSTwinSceneData::IsObjectVisible(const FString& Id) const
     if(!R || !R->Actor.IsValid() || R->Actor->IsHidden() || !R->Component.IsValid()
         || !R->Component->IsVisible() || R->Component->bHiddenInGame) return false;
     FTransform Transform;if(!FImpl::CurrentTransform(*R,Transform)) return false;
-    if(const auto* Location=Impl->InventoryLocation(*R); Location && Location->State!=EGHSInventoryState::Unknown)
+    const auto* Location=Impl->InventoryLocation(*R);
+    if(Location && Impl->Capacity.IsValid() && Impl->Capacity->IsReplayLocationHidden(*Location)) return false;
+    if(Impl->StateOf(Location)!=EGHSInventoryState::Unknown)
         return true; // A real empty location remains navigable without cargo.
     if(R->Kind==TEXT("material") && Impl->Capacity.IsValid())
         return Impl->Capacity->IsStorageHitVisible(R->Component.Get(),R->InstanceIndex,Transform.TransformPosition(R->LocalBounds.GetCenter()));

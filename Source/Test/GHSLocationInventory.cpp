@@ -1,4 +1,5 @@
 #include "GHSLocationInventory.h"
+#include "WarehouseJsonHttpClient.h"
 #include "Dom/JsonObject.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -11,11 +12,6 @@ THIRD_PARTY_INCLUDES_END
 
 namespace
 {
-TSharedPtr<FJsonObject> ParseInventory(const FString& Text)
-{
-    TSharedPtr<FJsonObject> Root;
-    return FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text),Root)?Root:nullptr;
-}
 bool VersionOne(const TSharedPtr<FJsonObject>& Root)
 {
     double Version=0;return Root && Root->TryGetNumberField(TEXT("schemaVersion"),Version) && Version==1;
@@ -88,6 +84,23 @@ FBox GHSLocationInventory::EmptyPickBounds(const FBox& CargoBounds)
     if(!CargoBounds.IsValid) return CargoBounds;
     FBox Result=CargoBounds;Result.Max.Z=FMath::Min(Result.Max.Z,Result.Min.Z+4.);return Result;
 }
+bool GHSLocationInventory::ReadLiveState(const FJsonObject& Stock, EGHSInventoryState& State)
+{
+    double Records=0;
+    if(!Stock.HasTypedField<EJson::Number>(TEXT("inventory_record_count"))
+        || !Stock.TryGetNumberField(TEXT("inventory_record_count"),Records)
+        || !FMath::IsFinite(Records) || Records<0 || FMath::FloorToDouble(Records)!=Records) return false;
+    if(Stock.HasTypedField<EJson::Null>(TEXT("quantity")))
+    {
+        State=Records==0 ? EGHSInventoryState::Empty : EGHSInventoryState::Unknown;
+        return true;
+    }
+    double Quantity=0;
+    if(!Stock.HasTypedField<EJson::Number>(TEXT("quantity")) || !Stock.TryGetNumberField(TEXT("quantity"),Quantity)
+        || !FMath::IsFinite(Quantity) || FMath::FloorToDouble(Quantity)!=Quantity || (Records==0 && Quantity!=0)) return false;
+    State=Quantity>0 ? EGHSInventoryState::Occupied : Quantity==0 ? EGHSInventoryState::Empty : EGHSInventoryState::Unknown;
+    return true;
+}
 FString FGHSLocationInventory::Key(const FString& CadId,int32 Level,int32 Column)
 { return CadId+FString::Printf(TEXT(":L%d:C%d"),Level,Column); }
 
@@ -109,7 +122,7 @@ bool FGHSLocationInventory::Initialize(const FString& IndexText,const FString& B
 {
     bReady=false;Locations.Reset();Bindings.Reset();BindingConfidence.Reset();ExpectedInstances.Reset();Shards.Reset();ShardLRU.Reset();FailedShards.Reset();
     SnapshotId.Empty();Source.Reset();Error.Empty();Directory=DataDirectory;
-    const auto Index=ParseInventory(IndexText),Mapping=ParseInventory(BindingText);
+    const auto Index=WarehouseJson::ParseObject(IndexText),Mapping=WarehouseJson::ParseObject(BindingText);
     const TArray<TSharedPtr<FJsonValue>>* Rows=nullptr;
     const TArray<TSharedPtr<FJsonValue>>* Maps=nullptr;
     const TSharedPtr<FJsonObject>* SourceObject=nullptr;
@@ -199,7 +212,7 @@ const FGHSLocationInventory::FLocation* FGHSLocationInventory::FindForTransform(
 bool FGHSLocationInventory::AcceptShard(const FString& Name,const FString& Text) const
 {
     if(!SafeShard(Name) || !bReady) return false;
-    const auto Root=ParseInventory(Text);FString Snapshot;const TSharedPtr<FJsonObject>* Data=nullptr;
+    const auto Root=WarehouseJson::ParseObject(Text);FString Snapshot;const TSharedPtr<FJsonObject>* Data=nullptr;
     if(!VersionOne(Root) || !Root->TryGetStringField(TEXT("snapshotId"),Snapshot) || Snapshot!=SnapshotId
         || !Root->TryGetObjectField(TEXT("locations"),Data) || !Data || !Data->IsValid())
     {FailedShards.Add(Name);Shards.Remove(Name);return false;}
@@ -238,6 +251,22 @@ const TSharedPtr<FJsonObject>* FGHSLocationInventory::Detail(const FLocation& Lo
     if(const auto* Shard=Shards.Find(Location.Shard)) {ShardLRU.Remove(Location.Shard);ShardLRU.Add(Location.Shard);return Shard->Find(Location.Id);}
     return nullptr;
 }
+TSharedRef<FJsonObject> FGHSLocationInventory::SelectionReference(const FString& CadId,int32 Level,int32 Column) const
+{
+    const auto Result=MakeShared<FJsonObject>();
+    const FLocation* Location=Find(CadId,Level,Column);
+    Result->SetStringField(TEXT("mappingStatus"),Location ? TEXT("mapped") : TEXT("unmapped"));
+    if(Location)
+    {
+        const auto Reference=MakeShared<FJsonObject>();
+        Reference->SetStringField(TEXT("id"),Location->Id);
+        Reference->SetStringField(TEXT("code"),Location->Code);
+        Result->SetObjectField(TEXT("location"),Reference);
+        Result->SetStringField(TEXT("mappingConfidence"),BindingConfidence.FindRef(Key(CadId,Level,Column)));
+    }
+    return Result;
+}
+
 TSharedRef<FJsonObject> FGHSLocationInventory::Selection(const FString& CadId,int32 Level,int32 Column) const
 {
     const auto Result=MakeShared<FJsonObject>();Result->SetStringField(TEXT("snapshotId"),SnapshotId);

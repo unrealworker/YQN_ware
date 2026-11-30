@@ -15,6 +15,7 @@ struct TEST_API FGHSInventoryMask
 namespace GHSLocationInventory
 {
     TEST_API FBox EmptyPickBounds(const FBox& CargoBounds);
+    TEST_API bool ReadLiveState(const FJsonObject& Stock, EGHSInventoryState& State);
 }
 
 /** Immutable snapshot index, explicitly qualified CAD bindings and bounded on-demand detail cache.
@@ -37,6 +38,8 @@ public:
     const FLocation* FindForTransform(const FString& CadId,int32 Level,int32 Column,const FString& Mesh,const FTransform& WorldTransform) const;
     /** Always returns an inventory envelope; missing/invalid mapping is explicitly unknown. */
     TSharedRef<FJsonObject> Selection(const FString& CadId,int32 Level,int32 Column) const;
+    /** The live UI reads quantities by this exact WMS identity. No shard access. */
+    TSharedRef<FJsonObject> SelectionReference(const FString& CadId,int32 Level,int32 Column) const;
     /** Validates a shard before caching; exposed for deterministic import and regression tests. */
     bool AcceptShard(const FString& Name,const FString& Text) const;
     const FString& GetSnapshotId() const { return SnapshotId; }

@@ -1,4 +1,5 @@
 #include "GHSTwinHUDWidget.h"
+#include "GHSInventoryApi.h"
 #include "GHSWarehousePlayerController.h"
 #include "GHSWarehouseCameraPawn.h"
 #include "GHSWarehouseRoofComponent.h"
@@ -190,6 +191,7 @@ TSharedRef<SWidget> UGHSTwinHUDWidget::RebuildWidget()
     WidgetTree->RootWidget=Root;
     if(bRoofInspectionOnly) return Super::RebuildWidget();
     Panel=WidgetTree->ConstructWidget<UGHSTwinBrowser>(UGHSTwinBrowser::StaticClass(),TEXT("BusinessPanel"));
+    Panel->Document += Panel->Document.Contains(TEXT("?")) ? TEXT("&liveInventory=1") : TEXT("?liveInventory=1");
     PanelSlot=Root->AddChildToCanvas(Panel);
     PanelSlot->SetPosition(FVector2D(1440,64)); PanelSlot->SetSize(FVector2D(480,1016));
     Panel->SetVisibility(ESlateVisibility::Hidden);
@@ -217,11 +219,33 @@ void UGHSTwinHUDWidget::NativeConstruct()
     if (ReplayOverlay) ReplayOverlay->Bind(this);
     bDiagnostics=FParse::Param(FCommandLine::Get(),TEXT("TwinDiagnostics"));
     if(bRoofInspectionOnly) return;
+    InventoryApi=MakeShared<FGHSInventoryApi>([Weak=TWeakObjectPtr<UGHSTwinHUDWidget>(this)]
+        (const FString& Operation, const TSharedRef<FJsonObject>& Envelope)
+    {
+        if(auto* HUD=Weak.Get()) HUD->ReceiveInventoryResponse(Operation,Envelope);
+    });
     SceneData.Refresh(GetWorld(),true);
     NextRefresh=GetWorld()->GetTimeSeconds()+2;
     UE_LOG(LogTemp,Display,TEXT("GHS_TWIN_UI_STARTED %s"),*GetWorld()->GetMapName());
 }
-void UGHSTwinHUDWidget::NativeDestruct() { SceneData.Refresh(nullptr); PreviousPositions.Empty(); LabelAges.Empty(); Labels.Empty(); VisibleLabels.Empty(); PreviousVisibleLabels.Empty(); Super::NativeDestruct(); }
+void UGHSTwinHUDWidget::NativeDestruct() { InventoryApi.Reset(); SceneData.Refresh(nullptr); PreviousPositions.Empty(); LabelAges.Empty(); Labels.Empty(); VisibleLabels.Empty(); PreviousVisibleLabels.Empty(); Super::NativeDestruct(); }
+
+void UGHSTwinHUDWidget::ReceiveInventoryResponse(const FString& Operation, const TSharedRef<FJsonObject>& Envelope)
+{
+    if (Envelope->GetBoolField(TEXT("ok")) && (Operation == TEXT("page") || Operation == TEXT("detail")))
+    {
+        if (auto* PC = Cast<AGHSWarehousePlayerController>(GetOwningPlayer()); PC && PC->StorageCapacity)
+        {
+            PC->StorageCapacity->ApplyLiveInventory(Operation, *Envelope->GetObjectField(TEXT("data")));
+        }
+    }
+    if (Panel)
+    {
+        FString Json;
+        FJsonSerializer::Serialize(Envelope, TJsonWriterFactory<TCHAR,TCondensedJsonPrintPolicy<TCHAR>>::Create(&Json));
+        Panel->Evaluate(TEXT("window.twinInventoryResponse && window.twinInventoryResponse(") + Json + TEXT(");"));
+    }
+}
 FString UGHSTwinHUDWidget::GetSnapshot() const
 {
     if(!bRoofInspectionOnly) return SceneData.SnapshotJson(SelectedId);
@@ -517,6 +541,11 @@ void UGHSTwinHUDWidget::Command(const FString& Json)
         else if(Action==TEXT("openWarehouse")) OpenWarehouse();
         else if(Action==TEXT("zoomIn") || Action==TEXT("zoomOut"))
             if(auto* Cam=Cast<AGHSWarehouseCameraPawn>(GetOwningPlayerPawn())) Cam->ZoomSteps(Action==TEXT("zoomIn")?1:-1);
+        return;
+    }
+    if(Action==TEXT("inventoryApi"))
+    {
+        if(InventoryApi) InventoryApi->Request(*Object);
         return;
     }
     if(Action.StartsWith(TEXT("replay"))) {HandleReplayCommand(Action,Object);return;}

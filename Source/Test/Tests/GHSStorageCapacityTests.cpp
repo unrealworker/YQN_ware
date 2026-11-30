@@ -180,6 +180,83 @@ bool FGHSStorageCapacityLODs::RunTest(const FString&)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGHSStorageCapacityRuntime,
     "GHS.StorageCapacity.RuntimePickingAndSliderDoNotMutateInstances",
     GHSAutomationTests::ApplicationContextMask | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGHSStorageCapacityLive,"GHS.StorageCapacity.LiveMatchedPalletState",
+    GHSAutomationTests::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FGHSStorageCapacityLive::RunTest(const FString&)
+{
+    const FString Cad=TEXT("CAD_24_3F8838");
+    const auto* Location=FGHSLocationInventory::Shared()->Find(Cad,1,1);
+    if(!TestNotNull(TEXT("CAD24 WALL01 first pallet binding"),Location)) return false;
+    UStaticMesh* Mesh=LoadObject<UStaticMesh>(nullptr,*RackMeshPath(TEXT("SM_GHS_V2Rack_CAD24_A1_Capacity")));
+    if(!TestNotNull(TEXT("CAD24 A1 mesh available"),Mesh) || !GEngine) return false;
+    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!TestNotNull(TEXT("Isolated live inventory world"),World)) return false;
+    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+    World->InitializeActorsForPlay(FURL());
+    AActor* Owner=World->SpawnActor<AActor>();
+    auto* Rack=NewObject<UHierarchicalInstancedStaticMeshComponent>(Owner);
+    Rack->ComponentTags.Add(TEXT("GHSStorageGroup:GHS_Rack_CAD24_A1"));
+    Rack->SetStaticMesh(Mesh);
+    Owner->AddInstanceComponent(Rack);Rack->RegisterComponent();
+    Rack->bAutoRebuildTreeOnInstanceChanges=false;
+    // Registry index zero is the west end of WALL01. The other 44 transforms
+    // intentionally have no CAD match and must retain their authored display.
+    const FTransform Transform(FVector(-22378.9195,-5919.8792,0));
+    Rack->AddInstance(Transform);
+    for(int32 I=1;I<45;++I) Rack->AddInstance(FTransform(FVector(I*500.,0,0)));
+    auto* Capacity=NewObject<UGHSStorageCapacityComponent>(Owner);
+    Owner->AddInstanceComponent(Capacity);Capacity->RegisterComponent();
+    TestTrue(TEXT("Initialize exact CAD instance"),Capacity->InitializeForWorld());
+
+    auto Send=[&](const FString& Operation,const FString& Code,int32 Quantity,int32 Second)
+    {
+        const auto Stock=MakeShared<FJsonObject>();
+        Stock->SetNumberField(TEXT("inventory_record_count"),1);Stock->SetNumberField(TEXT("quantity"),Quantity);
+        const auto Row=Operation==TEXT("detail")?Stock:MakeShared<FJsonObject>();
+        Row->SetStringField(TEXT("location_id"),Location->Id);Row->SetStringField(TEXT("location_code"),Code);
+        FJsonObject Data;
+        Data.SetStringField(TEXT("warehouse_id"),TEXT("108"));Data.SetStringField(TEXT("source_mode"),TEXT("adb"));
+        Data.SetStringField(TEXT("source_read_at_utc"),FString::Printf(TEXT("2026-11-30T10:00:%02dZ"),Second));
+        if(Operation==TEXT("detail")) Data.SetObjectField(TEXT("inventory"),Row);
+        else
+        {
+            Row->SetObjectField(TEXT("inventory"),Stock);
+            Data.SetArrayField(TEXT("locations"),{MakeShared<FJsonValueObject>(Row)});
+        }
+        Capacity->ApplyLiveInventory(Operation,Data);
+    };
+    int32 Slot=INDEX_NONE; FBox Bounds(ForceInit);
+    auto CanReplay=[&](){return Capacity->ResolveReplaySlot(Rack,0,Cad,1,1,Location->Id,Location->Code,Slot,Bounds);};
+    const FVector Pick=Transform.TransformPosition(FVector(-122.,0.,80.));
+    auto CanHit=[&](){return Capacity->IsStorageHitVisible(Rack,0,Pick);};
+    Send(TEXT("detail"),Location->Code,12,1);
+    TestTrue(TEXT("Occupied source can be replayed or selected"),CanReplay() && CanHit());
+    const auto Initial=Rack->PerInstanceSMCustomData;
+    Send(TEXT("page"),Location->Code.ToLower(),0,2);
+    TestTrue(TEXT("Mismatched spelling never changes the pallet"),Rack->PerInstanceSMCustomData==Initial);
+    Send(TEXT("page"),Location->Code,0,3);
+    TestFalse(TEXT("Empty source is unavailable to replay"),CanReplay());
+    TestFalse(TEXT("Cargo disappears from picking"),CanHit());
+    Send(TEXT("detail"),Location->Code,12,2);
+    TestFalse(TEXT("Older detail cannot overwrite a newer page"),CanReplay());
+    Capacity->VerifyInventoryInstance(Rack,0,Transform);
+    TestFalse(TEXT("Transform audit retains the live state"),CanHit());
+    Send(TEXT("detail"),Location->Code,12,4);
+    TestTrue(TEXT("Refilled source becomes available"),CanReplay());
+    TestTrue(TEXT("Replay can hide this exact cargo"),Capacity->SetReplaySlotHidden(Rack,0,Slot,true));
+    Send(TEXT("detail"),Location->Code,0,5);
+    Send(TEXT("page"),Location->Code,2,6);
+    TestFalse(TEXT("An intervening update cannot duplicate the replay pallet"),CanHit());
+    Capacity->SetReplaySlotHidden(Rack,0,Slot,false);
+    TestTrue(TEXT("Replay cleanup restores the current live material mask"),CanHit() && Rack->PerInstanceSMCustomData==Initial);
+    Send(TEXT("detail"),Location->Code,0,7);
+    TestEqual(TEXT("This world remembers the query before reset"),int32(Capacity->EffectiveInventoryState(*Location)),int32(EGHSInventoryState::Empty));
+    Capacity->ResetForWorld();
+    TestEqual(TEXT("Per-world overrides cleared"),int32(Capacity->EffectiveInventoryState(*Location)),int32(Location->State));
+    GEngine->DestroyWorldContext(World);World->DestroyWorld(false);
+    return true;
+}
+
 bool FGHSStorageCapacityRuntime::RunTest(const FString&)
 {
     auto Root=LoadCapacityFixture();

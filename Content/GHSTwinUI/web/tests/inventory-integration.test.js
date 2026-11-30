@@ -133,3 +133,25 @@ test('floor selection reads zone totals and SKU records through the snapshot sha
  select('unrelated-instance');
  assert.doesNotMatch(app.html(),/地堆区库存/);
 });
+
+test('GHS overview waits for the native bridge and updates quantities only from its live response',async()=>{
+ const app=boot({inventory:true,search:'?liveInventory=1'});
+ assert.doesNotMatch(app.html(),/361,661|337,783/);
+ assert.equal(app.commands.filter(c=>c.action==='inventoryApi').length,0);
+ app.window.twinReceive({equipment:[],facilities:[]});
+ await new Promise(resolve=>setImmediate(resolve));
+ const calls=app.commands.filter(c=>c.action==='inventoryApi');
+ assert.equal(calls.length,1);
+ assert.equal(calls[0].operation,'summary');
+ const inventory={location_count:3,stocked_location_count:1,empty_location_count:2,unverified_location_count:0,
+  inventory_record_count:1,sku_count:1,quantity:4321,available_quantity:4320,allocation_quantity:1,
+  freeze_quantity:0,wait_move_in_quantity:0,wait_move_out_quantity:0,inventory_updated_at_utc8:null};
+ app.window.twinInventoryResponse({requestId:calls[0].requestId,ok:true,status:200,data:{warehouse_id:'108',source_mode:'adb',
+  source_read_at_utc:'2026-11-30T08:55:00Z',complete_through_utc:null,freshness_status:'unverified',inventory}});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.match(app.html(),/4,321/);
+ assert.match(app.html(),/数据完整水位待核验/);
+ assert.doesNotMatch(app.html(),/演示|361,661|337,783/);
+ app.window.twinReceive({equipment:[],facilities:[]});
+ assert.equal(app.commands.filter(c=>c.action==='inventoryApi').length,1);
+});
