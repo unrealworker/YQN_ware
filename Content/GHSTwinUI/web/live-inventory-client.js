@@ -131,8 +131,9 @@ function parse(command, data) {
 function createClient({send, now=Date.now, setTimer=setTimeout, clearTimer=clearTimeout}) {
   const cache = new Map(), pending = new Map(), waiting = new Map();
   const spacing = 5000, ttl = 60000;
-  // Native order reads may run for 65s; allow the bridge another 10s to deliver their result.
-  const timeoutFor=op=>op==='order'||op==='orderLocations'?75000:20000;
+  // Allow the native 35s inventory and 65s order reads time to deliver their result.
+  const timeouts={summary:40000,page:40000,detail:40000,scenePage:40000,sceneSyncPlan:3000,order:75000,orderLocations:75000};
+  const timeoutFor=op=>timeouts[op]||20000;
   const prefix = 'inv-'+now().toString(36)+'-'+Math.random().toString(36).slice(2,8)+'-';
   const queue=[];
   let nextStart = 0, serial = 0;
@@ -174,7 +175,7 @@ function createClient({send, now=Date.now, setTimer=setTimeout, clearTimer=clear
         const status = Number.isInteger(response.status) ? response.status : 0;
         const code = response.data?.detail?.code || response.error;
         const retryAfter = Number.isFinite(response.retryAfter) ? Math.max(0,response.retryAfter) : 0;
-        if (status === 429 || (status===503 && retryAfter>0)) nextStart = Math.max(nextStart,now()+Math.max(spacing,retryAfter*1000));
+        if (status===429 || ([503,504].includes(status) && retryAfter>0)) nextStart = Math.max(nextStart,now()+Math.max(spacing,retryAfter*1000));
         finish(reject,failure(typeof code === 'string' && code ? code : 'inventory_request_failed',status,retryAfter));
       });
       try {
@@ -236,12 +237,27 @@ function createClient({send, now=Date.now, setTimer=setTimeout, clearTimer=clear
       return {id:row.location_id,code:row.location_code};
     });
   }
-  // The native scene applies the 500 rows before acknowledging the cursor.
-  // Only this compact progress record persists across pages and pause/resume.
-  const sync={running:false,inFlight:false,cursor:'0',rows:0,pages:0,rounds:0,lastCompleteAt:null,lastError:null};
-  let sceneTimer=null,sceneDue=0,failures=0;
+  // The native scene applies each page before acknowledging its count and cursor.
+  const firstBatch=20;
+  const sync={running:false,inFlight:false,phase:'planning',cursor:'0',limit:firstBatch,rows:0,pages:0,rounds:0,lastCompleteAt:null,lastError:null};
+  const sceneListeners=new Set();
+  const sceneSyncStatus=()=>({...sync,lastError:sync.lastError&&{...sync.lastError}});
+  function notifyScene(){for(const callback of sceneListeners)callback(sceneSyncStatus());}
+  function subscribeSceneSync(callback){sceneListeners.add(callback);return ()=>sceneListeners.delete(callback);}
+  let sceneTimer=null,sceneDue=0,failures=0,startCursor=null;
+  function beginRound(){
+    Object.assign(sync,{phase:startCursor==='0'?'full':'priority',cursor:startCursor,limit:firstBatch,rows:0,pages:0});
+  }
+  async function readScenePlan(){
+    sync.inFlight=true;
+    try{
+      const plan=await dispatch({operation:'sceneSyncPlan'});
+      startCursor=plan?.warehouse_id==='108'&&validId(plan.start_after_location_id,true)?plan.start_after_location_id:'0';
+    }catch{startCursor='0';}
+    sync.inFlight=false;beginRound();scheduleScene();notifyScene();
+  }
   function scheduleScene(){
-    if(!sync.running||sync.inFlight||sceneTimer!==null)return;
+    if(!sync.running||sync.inFlight||startCursor===null||sceneTimer!==null)return;
     const delay=Math.max(0,sceneDue-now(),nextStart-now());
     sceneTimer=setTimer(readScenePage,Math.min(delay,2147483647));
   }
@@ -253,34 +269,44 @@ function createClient({send, now=Date.now, setTimer=setTimeout, clearTimer=clear
       scheduleScene();return;
     }
     if(now()<Math.max(sceneDue,nextStart)){scheduleScene();return;}
-    if(sync.cursor==='0' && sync.lastCompleteAt!==null){sync.rows=0;sync.pages=0;}
+    if(sync.phase==='complete'){beginRound();notifyScene();}
     sync.inFlight=true;
     nextStart=now()+spacing;
     try{
-      const page=await dispatch({operation:'scenePage',cursor:sync.cursor,limit:500});
+      const command={operation:'scenePage',cursor:sync.cursor,limit:sync.limit};
+      if(sync.phase==='prefix')command.endCursor=startCursor;
+      const page=await dispatch(command);
       const next=page?.next_after_location_id;
-      if(page?.warehouse_id!=='108'||!count(page.row_count)||page.row_count>500||
-          !(next===null||(page.row_count>0&&validId(next)&&larger(next,sync.cursor))))throw failure('invalid_scene_page');
+      if(page?.warehouse_id!=='108'||!count(page.row_count)||page.row_count>sync.limit||
+          !(next===null||(page.row_count>0&&validId(next)&&larger(next,sync.cursor)&&
+            (!command.endCursor||larger(command.endCursor,next)))))throw failure('invalid_scene_page');
       sync.rows+=page.row_count;sync.pages++;
-      sync.cursor=next??'0';sync.lastError=null;failures=0;
-      if(next===null){sync.rounds++;sync.lastCompleteAt=now();sceneDue=now()+60000;}
+      sync.lastError=null;failures=0;sync.limit=Math.min(500,sync.limit*2);
+      if(next!==null)sync.cursor=next;
+      else if(sync.phase==='priority'){sync.phase='prefix';sync.cursor='0';}
+      else{sync.phase='complete';sync.rounds++;sync.lastCompleteAt=now();sceneDue=now()+60000;}
     }catch(error){
       sync.lastError={code:error.code||'scene_read_failed',status:error.status||0};
+      if(error.status===504||/timeout|timed_out|deadline/.test(sync.lastError.code)){
+        sync.limit=Math.max(firstBatch,Math.floor(sync.limit/2));
+      }
       failures=Math.min(failures+1,7);
       sceneDue=now()+Math.max((error.retryAfter||0)*1000,Math.min(300000,spacing*2**(failures-1)));
-    }finally{sync.inFlight=false;scheduleScene();}
+    }finally{sync.inFlight=false;scheduleScene();notifyScene();}
   }
   function startSceneSync(){
     if(sync.running)return;
-    sync.running=true;sceneDue=Math.max(sceneDue,now()+250);scheduleScene();
+    sync.running=true;sceneDue=Math.max(sceneDue,now()+250);
+    if(startCursor===null&&!sync.inFlight)readScenePlan();else scheduleScene();
+    notifyScene();
   }
   function stopSceneSync(){
+    if(!sync.running)return;
     sync.running=false;
     if(sceneTimer!==null)clearTimer(sceneTimer);
-    sceneTimer=null;
+    sceneTimer=null;notifyScene();
   }
-  const sceneSyncStatus=()=>({...sync,lastError:sync.lastError&&{...sync.lastError}});
-  return {summary:options=>request({operation:'summary'},options),page,detail,receive,business,lookupLocations,startSceneSync,stopSceneSync,sceneSyncStatus};
+  return {summary:options=>request({operation:'summary'},options),page,detail,receive,business,lookupLocations,startSceneSync,stopSceneSync,sceneSyncStatus,subscribeSceneSync};
 }
 if (typeof module !== 'undefined' && module.exports) module.exports = {createClient,parse};
 else {

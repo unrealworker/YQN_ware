@@ -105,10 +105,22 @@ test('uses shared rate limit for pages and detail and waits for Retry-After befo
 test('timeout clears the pending request and late responses cannot replace a subsequent read',async()=>{
   const {client,sent,advance,reply}=harness();
   const first=client.summary(), stale=sent[0];
-  await advance(20000);await assert.rejects(first,/inventory_timeout/);
+  await advance(40000);await assert.rejects(first,/inventory_timeout/);
   const next=client.summary();reply(summary,stale);
   client.receive({requestId:sent.at(-1).requestId,status:503,ok:false,data:{detail:{code:'source_query_failed'}}});
   await assert.rejects(next,e=>e.status===503&&e.code==='source_query_failed');
+});
+
+test('summary, page and detail accept a native result at 35 seconds',async()=>{
+  for(const [read,data] of [
+    [c=>c.summary(),summary],
+    [c=>c.page(),{...common,locations:[],next_after_location_id:null}],
+    [c=>c.detail(row.location_id),response()],
+  ]){
+    const {client,advance,reply}=harness();
+    const result=read(client);await advance(35000);reply(data);
+    assert.equal((await result).source.sourceMode,'adb');
+  }
 });
 
 test('business responses enforce warehouse, order, dataset and job identity',async()=>{
@@ -167,55 +179,104 @@ test('inventory and business reads share their request order and minimum spacing
  await advance(5000);assert.equal(sent[2].operation,'job');reply({warehouse_id:'108',job_id:'J',state:'running'});await third;
 });
 
-test('bulk scene sync yields each slot to foreground work, reads 500 at a time and restarts after one minute',async()=>{
+test('bulk scene sync yields to foreground work, reads the rack range first and fills the prefix once per round',async()=>{
  const {client,sent,advance,reply}=harness();
  client.startSceneSync();client.startSceneSync();
+ assert.deepEqual(sent.map(c=>c.operation),['sceneSyncPlan']);
+ reply({warehouse_id:'108',start_after_location_id:'600'});
  const summaryRead=client.summary(),orderRead=client.business('healthReady');
  reply(summary);await summaryRead;
- await advance(5000);assert.deepEqual(sent.map(c=>c.operation),['summary','healthReady']);
+ await advance(5000);assert.deepEqual(sent.map(c=>c.operation),['sceneSyncPlan','summary','healthReady']);
  reply({status:'ok'});await orderRead;
- await advance(5000);assert.deepEqual([sent.at(-1).operation,sent.at(-1).cursor,sent.at(-1).limit],['scenePage','0',500]);
- reply({warehouse_id:'108',row_count:500,next_after_location_id:'991'});await advance(1);
+ await advance(5000);assert.deepEqual([sent.at(-1).operation,sent.at(-1).cursor,sent.at(-1).limit],['scenePage','600',20]);
+ reply({warehouse_id:'108',row_count:20,next_after_location_id:'991'});await advance(1);
  const foreground=client.detail(row.location_id);
  await advance(4999);assert.equal(sent.at(-1).operation,'detail');reply(response());await foreground;
- await advance(5000);assert.equal(sent.at(-1).cursor,'991');
+ await advance(5000);assert.equal(sent.at(-1).cursor,'991');assert.equal(sent.at(-1).limit,40);
  reply({warehouse_id:'108',row_count:15,next_after_location_id:null});await advance(0);
- assert.equal(client.sceneSyncStatus().rows,515);assert.equal(client.sceneSyncStatus().rounds,1);
+ assert.equal(client.sceneSyncStatus().rounds,0);await advance(5000);
+ assert.deepEqual([sent.at(-1).cursor,sent.at(-1).endCursor],['0','600']);
+ reply({warehouse_id:'108',row_count:5,next_after_location_id:'500'});await advance(5000);
+ assert.deepEqual([sent.at(-1).cursor,sent.at(-1).endCursor],['500','600']);
+ reply({warehouse_id:'108',row_count:1,next_after_location_id:null});await advance(0);
+ assert.equal(client.sceneSyncStatus().rows,41);assert.equal(client.sceneSyncStatus().rounds,1);
  const after=sent.length;await advance(59999);assert.equal(sent.length,after);
- await advance(1);assert.equal(sent.at(-1).cursor,'0');client.stopSceneSync();
+ await advance(1);assert.equal(sent.at(-1).cursor,'600');assert.equal(sent.at(-1).limit,20);
+ assert.equal(sent.filter(c=>c.operation==='sceneSyncPlan').length,1);client.stopSceneSync();
 });
 test('failed background page retries its last confirmed cursor, respects 503 Retry-After and pause',async()=>{
  const {client,sent,advance,reply}=harness();
- client.startSceneSync();await advance(250);
- reply({warehouse_id:'108',row_count:500,next_after_location_id:'998'});await advance(5000);
+ client.startSceneSync();reply({warehouse_id:'109',start_after_location_id:'70'});await advance(250);
+ assert.equal(sent.at(-1).cursor,'0');
+ reply({warehouse_id:'108',row_count:20,next_after_location_id:'998'});await advance(5000);
  assert.equal(sent.at(-1).cursor,'998');
  client.receive({requestId:sent.at(-1).requestId,status:503,ok:false,retryAfter:48,data:{detail:{code:'source_not_ready'}}});
  await advance(0);assert.equal(client.sceneSyncStatus().lastError.code,'source_not_ready');
  client.stopSceneSync();client.startSceneSync();
- await advance(47999);assert.equal(sent.length,2);
+ await advance(47999);assert.equal(sent.length,3);
  await advance(1);assert.equal(sent.at(-1).cursor,'998');
  reply({warehouse_id:'108',row_count:500,next_after_location_id:'998'});await advance(0);
  assert.equal(client.sceneSyncStatus().lastError.code,'invalid_scene_page');
- assert.equal(client.sceneSyncStatus().rows,500);
- client.stopSceneSync();await advance(100000);assert.equal(sent.length,3);
+ assert.equal(client.sceneSyncStatus().rows,20);
+ client.stopSceneSync();await advance(100000);assert.equal(sent.length,4);
 });
 test('91,106 rows complete one round without reading detail and 429 resumes at the same integer-string cursor',async()=>{
  const {client,sent,advance,reply}=harness();
- client.startSceneSync();await advance(250);
+ client.startSceneSync();reply({warehouse_id:'108',start_after_location_id:'0'});await advance(250);
  let consumed=0;
  while(consumed<91106){
   const command=sent.at(-1);assert.equal(command.operation,'scenePage');assert.equal(command.cursor,String(consumed));
-  if(consumed===500){
+  if(consumed===20){
    const before=sent.length;
    client.receive({requestId:command.requestId,status:429,ok:false,retryAfter:8});
    await advance(7999);assert.equal(sent.length,before);await advance(1);
    assert.equal(sent.at(-1).cursor,command.cursor);
   }
-  const count=Math.min(500,91106-consumed);consumed+=count;
+  const count=Math.min(command.limit,91106-consumed);consumed+=count;
   reply({warehouse_id:'108',row_count:count,next_after_location_id:consumed===91106?null:String(consumed)});
   await advance(5000);
  }
  const progress=client.sceneSyncStatus();
- assert.deepEqual([progress.rows,progress.pages,progress.rounds,progress.lastError],[91106,183,1,null]);
- assert.equal(sent.length,184);client.stopSceneSync();
+ assert.deepEqual([progress.rows,progress.pages,progress.rounds,progress.lastError],[91106,186,1,null]);
+ assert.equal(sent.length,188);client.stopSceneSync();
+});
+
+test('scene retries gateway deadlines and native timeouts at smaller page sizes from the same cursor',async()=>{
+ const {client,sent,advance,reply}=harness();
+ client.startSceneSync();reply({warehouse_id:'108',start_after_location_id:'88'});await advance(250);
+ reply({warehouse_id:'108',row_count:20,next_after_location_id:'109'});await advance(5000);
+ assert.equal(sent.at(-1).limit,40);
+ await advance(20570);
+ client.receive({requestId:sent.at(-1).requestId,status:504,ok:false,retryAfter:27,data:{detail:{code:'source_query_deadline_exceeded'}}});
+ await advance(26999);assert.equal(sent.length,3);await advance(1);
+ assert.deepEqual([sent.at(-1).cursor,sent.at(-1).limit],['109',20]);
+ await advance(40000);assert.equal(client.sceneSyncStatus().lastError.code,'inventory_timeout');
+ await advance(9999);assert.equal(sent.length,4);await advance(1);
+ assert.deepEqual([sent.at(-1).cursor,sent.at(-1).limit],['109',20]);
+ reply({warehouse_id:'108',row_count:20,next_after_location_id:'451'});await advance(5000);
+ assert.deepEqual([sent.at(-1).cursor,sent.at(-1).limit],['451',40]);client.stopSceneSync();
+});
+
+test('a missing plan falls back to cursor zero and ignores a late plan response',async()=>{
+ const {client,sent,advance,reply}=harness();
+ client.startSceneSync();await advance(3000);
+ assert.equal(sent[1].cursor,'0');
+ reply({warehouse_id:'108',start_after_location_id:'180'},sent[0]);
+ await advance(35000);
+ reply({warehouse_id:'108',row_count:0,next_after_location_id:null});
+ await advance(0);
+ assert.equal(client.sceneSyncStatus().rounds,1);
+ assert.equal(client.sceneSyncStatus().lastError,null);client.stopSceneSync();
+});
+
+test('prefix acknowledgement crossing the planned boundary is rejected without increasing progress',async()=>{
+ const {client,sent,advance,reply}=harness();
+ client.startSceneSync();reply({warehouse_id:'108',start_after_location_id:'9007199254740992'});await advance(250);
+ reply({warehouse_id:'108',row_count:1,next_after_location_id:null});await advance(5000);
+ assert.equal(sent.at(-1).endCursor,'9007199254740992');
+ reply({warehouse_id:'108',row_count:7,next_after_location_id:'9007199254740993'});await advance(5000);
+ assert.equal(client.sceneSyncStatus().lastError.code,'invalid_scene_page');
+ assert.equal(client.sceneSyncStatus().rows,1);assert.equal(sent.at(-1).cursor,'0');
+ reply({warehouse_id:'108',row_count:6,next_after_location_id:null});await advance(0);
+ assert.equal(client.sceneSyncStatus().rounds,1);assert.equal(client.sceneSyncStatus().rows,7);client.stopSceneSync();
 });

@@ -161,17 +161,36 @@ test('GHS overview waits for the native bridge and updates quantities only from 
  app.window.twinReceive({equipment:[],facilities:[]});
  await new Promise(resolve=>setImmediate(resolve));
  const calls=app.commands.filter(c=>c.action==='inventoryApi');
- assert.equal(calls.length,1);
- assert.equal(calls[0].operation,'summary');
+ assert.deepEqual(calls.map(c=>c.operation).sort(),['sceneSyncPlan','summary']);
  const inventory={location_count:3,stocked_location_count:1,empty_location_count:2,unverified_location_count:0,
   inventory_record_count:1,sku_count:1,quantity:4321,available_quantity:4320,allocation_quantity:1,
   freeze_quantity:0,wait_move_in_quantity:0,wait_move_out_quantity:0,inventory_updated_at_utc8:null};
- app.window.twinInventoryResponse({requestId:calls[0].requestId,ok:true,status:200,data:{warehouse_id:'108',source_mode:'adb',
+ app.window.twinInventoryResponse({requestId:calls.find(c=>c.operation==='summary').requestId,ok:true,status:200,data:{warehouse_id:'108',source_mode:'adb',
   source_read_at_utc:'2026-11-30T08:55:00Z',complete_through_utc:null,freshness_status:'unverified',inventory}});
  await new Promise(resolve=>setImmediate(resolve));
  assert.match(app.html(),/4,321/);
  assert.match(app.html(),/数据完整水位待核验/);
  assert.doesNotMatch(app.html(),/演示|361,661|337,783/);
  app.window.twinReceive({equipment:[],facilities:[]});
- assert.equal(app.commands.filter(c=>c.action==='inventoryApi').length,1);
+ assert.equal(app.commands.filter(c=>c.action==='inventoryApi').length,2);
+});
+
+test('a collapsed GHS panel starts rack sync on native ready before its first snapshot and shows current progress on reopening',async()=>{
+ const app=boot({productionEntry:true,clockEpoch:Date.UTC(2026,11,1)});
+ const reply=(cmd,data)=>app.window.twinInventoryResponse({requestId:cmd.requestId,ok:true,status:200,data});
+ app.window.twinSetVisibility(false);
+ const plans=app.commands.filter(c=>c.operation==='sceneSyncPlan');assert.equal(plans.length,1);
+ reply(plans[0],{warehouse_id:'108',start_after_location_id:'490'});await new Promise(resolve=>setImmediate(resolve));
+ app.advance(260);const first=app.commands.find(c=>c.operation==='scenePage');assert.ok(first);
+ assert.equal(first.cursor,'490');assert.equal(first.limit,20);
+ app.window.twinNavigate('scene');app.window.twinSetVisibility(true);
+ assert.match(app.html(),/从已绑定货架开始读取/);
+ const before=app.window.twinGetPerformance().domWrites;
+ reply(first,{warehouse_id:'108',row_count:18,next_after_location_id:null});await new Promise(resolve=>setImmediate(resolve));
+ assert.match(app.elements['scene-inventory-progress'].textContent,/补读其余库位 · 本轮已读取 18 个库位/);
+ assert.equal(app.window.twinGetPerformance().domWrites,before);
+ app.window.twinReceive({equipment:[],facilities:[]});
+ assert.equal(app.commands.filter(c=>c.operation==='sceneSyncPlan').length,1);
+ app.windowListeners.pagehide();assert.match(app.elements['scene-inventory-progress'].textContent,/已暂停/);
+ app.windowListeners.pageshow();assert.match(app.elements['scene-inventory-progress'].textContent,/本轮已读取 18 个库位/);
 });

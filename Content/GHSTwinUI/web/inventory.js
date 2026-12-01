@@ -113,8 +113,18 @@ function renderFloorZone(detail){
  if(liveClient){
   if(!zone||data.schemaVersion!==1||!pallet.zoneCode||!Number.isInteger(zone.palletCount)||zone.palletCount<1){liveState.detail=idle();return html+'<p role="status">地堆区绑定未通过校验。</p>';}
   html+=section('选中托位',kv('本托序号',pallet.sequence)+kv('区内托位数',zone.palletCount)+kv('库存范围','全区合计，单托明细未提供'));
-  if(!zone.locationId){liveState.detail=idle();return html+'<p role="status">该地堆区未绑定库存库位。</p>';}
-  return html+liveLocation(zone.locationId,pallet.zoneCode,{area:true});
+  let areaId=zone.locationId;
+  if(!areaId){
+   if(!liveClient.lookupLocations)return html+'<p role="status">该地堆区未绑定库存库位。</p>';
+   const match=findLiveFloorZone(pallet.zoneCode);
+   if(match.status!=='ready'||!match.data){
+    liveState.detail=idle();
+    const message=match.pending?'正在核对地堆区编码…':match.status==='error'?'地堆区编码查询失败，等待重试。':'当前已同步的档案中没有唯一匹配的地堆区。';
+    return html+'<p role="status">'+message+'</p>';
+   }
+   areaId=match.data;
+  }else liveState.floorZone=idle();
+  return html+liveLocation(areaId,pallet.zoneCode,{area:true});
  }
  if(data.schemaVersion!==1||!root.GHSInventorySummary||data.snapshotId!==root.GHSInventorySummary.snapshotId||!zone)
   return html+'<p role="status">地堆区索引与库存快照未通过校验。</p>';
@@ -142,7 +152,7 @@ function renderFloorZone(detail){
 }
 const idle=()=>({status:'idle',data:null,error:null});
 const maxBrowsedCodes=2000;
-const newLiveState=()=>({summary:idle(),page:idle(),detail:idle(),detailTransport:null,cursors:['0'],codes:new Map(),lookup:null});
+const newLiveState=()=>({summary:idle(),page:idle(),detail:idle(),floorZone:idle(),detailTransport:null,cursors:['0'],codes:new Map(),lookup:null});
 let liveClient=null,liveState=newLiveState();
 function setLiveClient(client){
  if(liveClient===client)return;
@@ -200,23 +210,36 @@ function ensureLiveDetail(id,refresh=false,background=false){
  const client=liveClient;
  return requestState('detail',id,()=>client.detail(id,{refresh}),refresh,background);
 }
+function findLiveFloorZone(code,refresh=false){
+ const client=liveClient;
+ return requestState('floorZone',code,async()=>{
+  const rows=await client.lookupLocations(code);
+  const exact=rows.filter(row=>row.code===code);
+  return exact.length===1?exact[0].id:null;
+ },refresh,true);
+}
 function revalidateVisible(view){
  if(!liveClient||liveState.summary.pending||liveState.page.pending||liveState.detail.pending)return;
  if(view==='overview'||view==='list')ensureSummary(true,true);
  if(view==='list'&&liveState.page.key)livePage(liveState.page.key,true,true);
- if(view==='detail'&&liveState.detail.key)ensureLiveDetail(liveState.detail.key,true,true);
+ if(view==='floor'&&liveState.floorZone.key&&!liveState.floorZone.data)findLiveFloorZone(liveState.floorZone.key,true);
+ if((view==='detail'||view==='floor')&&liveState.detail.key)ensureLiveDetail(liveState.detail.key,true,true);
 }
 function sourceText(source){
  const read=source.readAt||source.exportedAt;
  return '接口读取 '+esc(read||'时间未知')+' · '+(source.completeThrough && source.freshnessStatus!=='unverified'?'完整至 '+esc(source.completeThrough):'数据完整水位待核验');
 }
+function errorText(description,error={}){
+ if(error.status===404)return '接口未找到该库位。';
+ if(error.status===429)return '库存接口请求频繁，请'+(error.retryAfter?'在 '+error.retryAfter+' 秒后':'稍后')+'重试。';
+ if(error.code==='source_query_deadline_exceeded'||error.status===504)return description+'查询超时（HTTP 504）。';
+ if(error.status===503)return '库存服务暂不可用（HTTP 503）。';
+ if(error.code==='inventory_timeout'||error.code==='timeout')return description+'请求超时。';
+ return description+'读取失败。';
+}
 function liveStatus(request,description,retry){
  if(request.status!=='error')return '<p role="status">正在读取'+description+'…</p>';
- const error=request.error||{};
- let message=description+'读取失败。';
- if(error.status===404)message='接口未找到该库位。';
- if(error.status===429)message='库存接口请求频繁，请'+(error.retryAfter?'在 '+esc(error.retryAfter)+' 秒后':'稍后')+'重试。';
- return '<p role="status">'+message+'</p>'+retry;
+ return '<p role="status">'+esc(errorText(description,request.error))+'</p>'+retry;
 }
 function liveLocation(id,expectedCode,options={}){
  if(typeof id!=='string'||!/^[1-9]\d*$/.test(id)){liveState.detail=idle();return '<p role="status">缺少有效的库位 ID。</p>';}
@@ -315,7 +338,7 @@ function renderLiveList(filters={}){
  return html;
 }
 const api={filterPage,renderDetail,renderList,renderLocation,renderFloorZone,isFloorSelection,loadIndex,loadLocation,receive,hasLocation,subscribe:fn=>listeners.add(fn),revision:()=>revision,
- setLiveClient,refreshSummary,summaryState:()=>liveState.summary,refreshList,renderSelection,revalidateVisible};
+ setLiveClient,refreshSummary,summaryState:()=>liveState.summary,refreshList,renderSelection,revalidateVisible,errorText};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 else{root.TwinInventory=api;root.GHSInventoryPayload=receive;}
 })(typeof window!=='undefined'?window:globalThis);

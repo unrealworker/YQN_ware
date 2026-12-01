@@ -109,6 +109,26 @@ test('background refresh keeps the current detail visible, coalesces ticks and c
  assert.match(inventory.renderLocation('91','A'),/读取失败/);
  assert.doesNotMatch(inventory.renderLocation('91','A'),/>599</);
 });
+test('a CAD floor area without an initial ID can resolve after a live directory sync',async()=>{
+ const zoneCode='GHS-G01-29',selected={kind:'material',cadId:'p'};
+ const floor={schemaVersion:1,instances:{p:{zoneCode,sequence:'01'}},zones:{[zoneCode]:{locationId:null,palletCount:6}}};
+ let matches=[{id:'11',code:zoneCode+'0'}];
+ const calls=[];
+ const inventory=view({lookupLocations:async code=>{assert.equal(code,zoneCode);return matches;},
+  detail:async id=>{calls.push(id);return detail(id,zoneCode,678,'513');}},{GHSFloorZones:floor});
+ inventory.renderFloorZone(selected);await finish();
+ assert.match(inventory.renderFloorZone(selected),/没有唯一匹配/);
+ matches=[{id:'12',code:zoneCode},{id:'13',code:zoneCode}];
+ inventory.revalidateVisible('floor');await finish();
+ assert.match(inventory.renderFloorZone(selected),/没有唯一匹配/);
+ assert.deepEqual(calls,[]);
+ matches=[{id:'12',code:zoneCode}];
+ inventory.revalidateVisible('floor');await finish();
+ inventory.renderFloorZone(selected);await finish();
+ assert.match(inventory.renderFloorZone(selected),/全区库存详情/);
+ assert.match(inventory.renderFloorZone(selected),/>678</);
+ assert.deepEqual(calls,['12']);
+});
 test('rapid detail selection coalesces waiting requests to the final location',async()=>{
  const first=pending(),calls=[];
  const inventory=view({detail:id=>{

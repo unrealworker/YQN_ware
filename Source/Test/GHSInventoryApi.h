@@ -22,6 +22,7 @@ private:
     TMap<FString,TSet<FString>> ManifestChunks;
     struct FCode { FString Text; FDateTime ReadAt; };
     TMap<FString,FCode> LocationCodes;
+    int64 FirstBoundLocationId = 0;
     TSharedRef<FJsonObject> LookupLocations(const FString& Query) const;
     FOnResponse OnResponse;
     TSharedRef<FWarehouseJsonHttpClient> Http;

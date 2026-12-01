@@ -31,6 +31,7 @@ struct FInventoryQuery
     FString Operation;
     FString LocationId;
     FString Cursor = TEXT("0");
+    FString EndCursor;
     int32 Limit = 100;
     FString DatasetId, ChunkId, JobId, OrderCode;
     FWarehouseJsonRequest Http;
@@ -39,6 +40,7 @@ struct FInventoryQuery
 FString InventoryPath(const FJsonObject& Command, FInventoryQuery& Query)
 {
     const FString Base = TEXT("/v1/warehouses/108/");
+    Query.Http.TimeoutSeconds = 35.f;
     Command.TryGetStringField(TEXT("operation"), Query.Operation);
     if (Query.Operation == TEXT("summary")) return Base + TEXT("inventory-summary");
     if (Query.Operation == TEXT("detail"))
@@ -55,10 +57,13 @@ FString InventoryPath(const FJsonObject& Command, FInventoryQuery& Query)
         (!Command.HasTypedField<EJson::Number>(TEXT("limit")) || !Command.TryGetNumberField(TEXT("limit"), Limit) ||
          !FMath::IsFinite(Limit) || Limit < 1 || Limit > 500 || int32(Limit) != Limit)) return {};
 
-    if (bScene && Limit!=500) return {};
     Query.Limit = int32(Limit);
     if (Command.HasField(TEXT("cursor")) &&
         (!Command.HasTypedField<EJson::String>(TEXT("cursor")) || !Command.TryGetStringField(TEXT("cursor"), Query.Cursor))) return {};
+    if (Command.HasField(TEXT("endCursor")) &&
+        (!bScene || !Command.HasTypedField<EJson::String>(TEXT("endCursor")) ||
+         !Command.TryGetStringField(TEXT("endCursor"),Query.EndCursor) || !ValidLocationId(Query.EndCursor) ||
+         (Query.Cursor!=TEXT("0") && !ValidLocationId(Query.Cursor)) || FCString::Atoi64(*Query.EndCursor)<=FCString::Atoi64(*Query.Cursor))) return {};
     FString Path = Base + FString::Printf(TEXT("locations?include_inventory=true&limit=%d"), Query.Limit);
     if (Query.Cursor == TEXT("0")) return Path;
     return ValidLocationId(Query.Cursor) ? Path + TEXT("&after_location_id=") + Query.Cursor : FString();
@@ -347,7 +352,27 @@ TSharedRef<FJsonObject> ReadResponse(const FString& Id, const FInventoryQuery& Q
     if (!Query.DatasetId.IsEmpty() && Op!=TEXT("quality") && !IsString(TEXT("dataset_id"),Query.DatasetId))
         return Envelope(Id,Status,TEXT("invalid_dataset_response"));
     if (Op==TEXT("manifest") && !Data->HasTypedField<EJson::Array>(TEXT("chunks"))) return Envelope(Id,Status,TEXT("invalid_manifest"));
-    if ((Op==TEXT("page") || Op==TEXT("scenePage")) && !MatchesPage(Query,*Data)) return Envelope(Id,Status,TEXT("invalid_locations_response"));
+    if (Op==TEXT("page") || Op==TEXT("scenePage"))
+    {
+        if (!MatchesPage(Query,*Data)) return Envelope(Id,Status,TEXT("invalid_locations_response"));
+        // The service supports a lower cursor only. On wraparound keep just the previously unread prefix.
+        if (!Query.EndCursor.IsEmpty())
+        {
+            const int64 End=FCString::Atoi64(*Query.EndCursor);
+            const auto& Rows=Data->GetArrayField(TEXT("locations"));
+            if (!Rows.IsEmpty() && FCString::Atoi64(*Rows.Last()->AsObject()->GetStringField(TEXT("location_id")))>=End)
+            {
+                TArray<TSharedPtr<FJsonValue>> Prefix;
+                for (const auto& Row:Rows)
+                {
+                    if (FCString::Atoi64(*Row->AsObject()->GetStringField(TEXT("location_id")))>End) break;
+                    Prefix.Add(Row);
+                }
+                Data->SetArrayField(TEXT("locations"),MoveTemp(Prefix));
+                Data->SetField(TEXT("next_after_location_id"),MakeShared<FJsonValueNull>());
+            }
+        }
+    }
     if (Op==TEXT("summary") || Op==TEXT("detail"))
     {
         const TSharedPtr<FJsonObject>* Inventory = nullptr;
@@ -375,6 +400,11 @@ FGHSInventoryApi::FGHSInventoryApi(FOnResponse InOnResponse)
     FGHSLocationInventory::Shared()->VisitBoundLocations([this](const FString& Id,const FString& Code)
     {
         LocationCodes.FindOrAdd(Id).Text=Code;
+        if (ValidLocationId(Id))
+        {
+            const int64 NumericId=FCString::Atoi64(*Id);
+            if (FirstBoundLocationId==0 || NumericId<FirstBoundLocationId) FirstBoundLocationId=NumericId;
+        }
     });
 }
 
@@ -448,7 +478,16 @@ void FGHSInventoryApi::Request(const FJsonObject& Command)
         !Command.TryGetStringField(TEXT("requestId"), Id) || Id.IsEmpty() || Id.Len() > 128) return;
     FInventoryQuery Query;
     FString Operation;
-    if (Command.TryGetStringField(TEXT("operation"),Operation) && Operation==TEXT("lookupLocations"))
+    Command.TryGetStringField(TEXT("operation"),Operation);
+    if (Operation==TEXT("sceneSyncPlan"))
+    {
+        const auto Plan=MakeShared<FJsonObject>();
+        Plan->SetStringField(TEXT("warehouse_id"),TEXT("108"));
+        Plan->SetStringField(TEXT("start_after_location_id"),LexToString(FMath::Max<int64>(0,FirstBoundLocationId-1)));
+        OnResponse(Operation,Envelope(Id,200,FString(),Plan));
+        return;
+    }
+    if (Operation==TEXT("lookupLocations"))
     {
         FString Search;
         const bool bText=TextField(Command,TEXT("query"),Search,256);
@@ -549,6 +588,22 @@ bool FGHSInventoryApiTest::RunTest(const FString&)
     auto Unavailable = ReadResponse(TEXT("test"),Query,Failure);
     TestFalse(TEXT("HTTP 503 never masquerades as zero inventory"), Unavailable->GetBoolField(TEXT("ok")));
     TestTrue(TEXT("Missing business data stays null"), Unavailable->HasTypedField<EJson::Null>(TEXT("data")));
+    FJsonObject PrefixCommand;
+    PrefixCommand.SetStringField(TEXT("operation"),TEXT("scenePage"));
+    PrefixCommand.SetStringField(TEXT("cursor"),TEXT("9007199254740991"));
+    PrefixCommand.SetStringField(TEXT("endCursor"),TEXT("9007199254740993"));
+    PrefixCommand.SetNumberField(TEXT("limit"),20);
+    FInventoryQuery PrefixQuery;
+    TestTrue(TEXT("Warmup batch uses the documented lower bound only"),RelativePath(PrefixCommand,PrefixQuery).EndsWith(TEXT("?include_inventory=true&limit=20&after_location_id=9007199254740991")));
+    TestTrue(TEXT("Client waits past the source query deadline"),PrefixQuery.Http.TimeoutSeconds>=30);
+    FWarehouseJsonHttpResult Wire;
+    Wire.Status=200;
+    Wire.Data=WarehouseJson::ParseObject(TEXT("{\"warehouse_id\":\"108\",\"locations\":[{\"location_id\":\"9007199254740992\"},{\"location_id\":\"9007199254740994\"}],\"next_after_location_id\":\"9007199254740994\"}"));
+    const auto Prefix=ReadResponse(TEXT("bounded"),PrefixQuery,Wire)->GetObjectField(TEXT("data"));
+    TestEqual(TEXT("Wrap skips IDs already scanned, including a missing boundary ID"),Prefix->GetArrayField(TEXT("locations")).Num(),1);
+    TestTrue(TEXT("Wrap stops at the cut"),Prefix->HasTypedField<EJson::Null>(TEXT("next_after_location_id")));
+    PrefixCommand.SetStringField(TEXT("cursor"),PrefixQuery.EndCursor);
+    TestTrue(TEXT("Inverted or empty prefix cannot start"),RelativePath(PrefixCommand,PrefixQuery).IsEmpty());
     return true;
 }
 

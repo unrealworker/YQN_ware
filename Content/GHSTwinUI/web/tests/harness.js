@@ -3,7 +3,7 @@ const path=require('node:path');
 const vm=require('node:vm');
 // Exercise the actual page/bridge controller without a browser dependency. Geometry is
 // verified separately in UE's embedded Chromium using the emitted report payloads.
-function boot({reducedMotion=true,search="",startup,inventory=false,productionEntry=false}={}){
+function boot({reducedMotion=true,search="",startup,inventory=false,productionEntry=false,clockEpoch}={}){
   const commands=[],elements={},listeners={},windowListeners={},handlers={},windowHandlers={};
   const decode=value=>value.replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');
   const dataKey=name=>name.slice(5).replace(/-([a-z])/g,(_,letter)=>letter.toUpperCase());
@@ -33,6 +33,10 @@ function boot({reducedMotion=true,search="",startup,inventory=false,productionEn
   const motion={matches:reducedMotion,addEventListener(event,fn){motionListener=fn;}};
   function advance(ms){const until=now+ms;for(;;){queue.sort((a,b)=>a.at-b.at);const next=queue[0];if(!next||next.at>until)break;queue.shift();now=next.at;next.fn();}now=until;}
   const context={location:{search},document,innerWidth:480,innerHeight:1016,console,Event:class{constructor(type,options={}){this.type=type;Object.assign(this,options)}},addEventListener(name,handler){listen(windowHandlers,windowListeners,name,handler)},performance:{now:()=>now},getComputedStyle:()=>({opacity:'1'}),matchMedia:()=>motion,requestAnimationFrame:fn=>fn(),setTimeout:(fn,delay=0)=>{const id=++timerId;queue.push({id,at:now+delay,fn});return id;},clearTimeout:id=>{queue=queue.filter(t=>t.id!==id);},setInterval(){return 1},clearInterval(){},ue:{twin:{command:json=>commands.push(JSON.parse(json))}}};
+  if(clockEpoch!==undefined)context.Date=class extends Date{
+    constructor(...args){super(...(args.length?args:[clockEpoch+now]));}
+    static now(){return clockEpoch+now;}
+  };
   context.window=context;context.globalThis=context;if(startup)context.TwinStartup=startup;vm.createContext(context);
   const files=productionEntry
     ? Array.from(fs.readFileSync(path.join(__dirname,'../index.html'),'utf8').matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["']/gi),m=>m[1]).filter(f=>!['startup.js','motion.js'].includes(f))

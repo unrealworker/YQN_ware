@@ -103,7 +103,7 @@ function liveOverview(){
  const cards=[['库存总量 / 件','quantity'],['可用数量 / 件','availableQuantity'],['有货库位','occupiedCount'],['SKU 编码数','skuCount']];
  const metrics=cards.map(([label,key])=>metricCard(label,summary?.[key], '', 'inventory')).join('');
  const caption=summary?'接口读取 '+esc(state.data.source.readAt)+' · '+(state.data.source.completeThrough?'库存完整至 '+esc(state.data.source.completeThrough):'数据完整水位待核验'):
-  state?.status==='error'?'整仓库存读取失败':'正在读取整仓库存…';
+  state?.status==='error'?esc(Inventory.errorText('整仓库存',state.error)):'正在读取整仓库存…';
  const buckets=summary?[{label:'有货',value:summary.occupiedCount,color:'#356bfa'},{label:'无库存',value:summary.emptyCount,color:'#dce6ff'},{label:'待核验',value:summary.unknownCount,color:'#aebccc'}]:[];
  const occupancy=summary?section('库位占用','<div class="chart-split">'+ring(buckets,pct(summary.occupiedCount,summary.locationCount)+'%','有货占比')+legend(buckets.map(p=>({...p,value:fmt(p.value)})))+'</div>',link('查看库位 →','nav',attr('page','inventory'))):'';
  return header('仓库运营总览','','verified')+'<div class="kpis verified-kpis">'+metrics+'</div><div class="flex-between"><p class="small muted" role="status">'+caption+'</p>'+link('刷新库存','inventory-summary-refresh')+'</div>'+occupancy+
@@ -125,11 +125,28 @@ function trace(){
   '<button role="tab" aria-selected="'+(traceSource===key)+'" data-action="trace-source" data-value="'+key+'">'+label+'</button>').join('')+'</div>';
  return selectors+(traceSource==='local'?replay.render():business?.render('trace')||header('接口记录','业务接口未连接'));
 }
+function sceneInventoryText(){
+ const sync=window.GHSLiveInventory?.sceneSyncStatus();
+ if(!sync||!liveConnected)return '等待连接仓库';
+ const progress='本轮已读取 '+sync.rows.toLocaleString('zh-CN')+' 个库位';
+ if(!sync.running)return '同步已暂停 · '+progress;
+ if(sync.lastError)return '读取失败，将自动重试 · '+progress;
+ if(sync.phase==='complete')return '整仓同步完成 · '+progress;
+ if(sync.phase==='planning')return '正在定位已绑定货架';
+ if(sync.phase==='priority')return '正在从已绑定货架开始读取 · '+progress;
+ return (sync.phase==='prefix'?'正在补读其余库位':'正在读取整仓库位')+' · '+progress;
+}
+function updateSceneInventoryText(){
+ if(!panelVisible||S.page!=='scene'||S.detail)return;
+ const label=document.getElementById('scene-inventory-progress');
+ const message=sceneInventoryText();
+ if(label&&label.textContent!==message)label.textContent=message;
+}
 function settings(){
  const t=S.settings,presets=[['overview','全仓','warehouse-overview'],['top','俯视','warehouse-top'],['racks','货架区域','warehouse-racks'],['floor','地堆区域','warehouse-storage']];
  const slider=(key,label)=>'<div class="capacity-slider"><div class="flex-between"><label for="'+key+'">'+label+'</label><output id="'+key+'-value">'+Math.round(t[key]*100)+'<small>%</small></output></div><input id="'+key+'" aria-label="'+label+'" class="capacity-range" type="range" min="0" max="100" step="1" value="'+Math.round(t[key]*100)+'" data-capacity="'+key+'" style="--fill:'+Math.round(t[key]*100)+'%"'+(!t.racks?' disabled':'')+'><div class="capacity-ends"><span>0%</span><span>100%</span></div></div>';
  return header('场景设置','',!!snapshot)+section('常用视角','<div class="preset-grid">'+presets.map(([id,label,img])=>'<button class="preset '+(t.preset===id?'active':'')+'" data-action="preset" data-value="'+id+'"><div class="preset-illustration '+id+'"><img src="assets/presets/'+img+'.webp" decoding="async" alt="'+label+'场景参考"></div><span>'+label+'</span>'+(t.preset===id?'<span class="preset-check">'+icon('check')+'</span>':'')+'</button>').join('')+'</div>')+
- section('图层显示',[['building','建筑外壳'],['racks','货架与货物'],['equipment','作业设备'],['pois','POI 标签']].map(([key,label])=>'<div class="setting-row"><div><h3>'+label+'</h3></div><button role="switch" aria-label="'+label+'" aria-checked="'+t[key]+'" class="switch" data-action="toggle" data-key="'+key+'"></button></div>').join(''))+
+ section('图层显示',[['building','建筑外壳'],['racks','货架与货物'],['equipment','作业设备'],['pois','POI 标签']].map(([key,label])=>'<div class="setting-row"><div><h3>'+label+'</h3>'+(key==='racks'&&liveWarehouse?'<p id="scene-inventory-progress" class="small muted">'+esc(sceneInventoryText())+'</p>':'')+'</div><button role="switch" aria-label="'+label+'" aria-checked="'+t[key]+'" class="switch" data-action="toggle" data-key="'+key+'"></button></div>').join(''))+
  section(liveWarehouse?'屋顶':t.inventoryMode?'未匹配货位展示比例':'场景货物展示比例',(liveWarehouse?'':'<div class="capacity-body '+(!t.racks?'disabled':'')+'">'+slider('rackCapacity','货架货物')+slider('floorCapacity','地堆货物')+'</div>')+'<div class="capacity-roof"><span>'+ (t.roofOpening?'屋顶正在打开…':t.roofClosing?'屋顶正在恢复…':t.roofClosed?'屋顶已关闭':'屋顶已打开')+'</span>'+(!t.roofOpening&&!t.roofClosing&&t.roofClosed?link('打开屋顶','open-warehouse'):'')+'</div>')+
  section('标签密度',tabs('settings.density',t.density,[['minimal','精简'],['auto','标准'],['all','全部']]))+'<div class="actions">'+button('恢复默认','settings-reset')+'</div>';
 }
@@ -337,15 +354,18 @@ function updateSceneDetailRecords(selection){
   if(matches(S.detail))S.detail=Object.assign({},selection);
   S.stack.forEach(frame=>{if(matches(frame.detail))frame.detail=Object.assign({},selection);});
 }
+function connectLiveInventory(){
+ if(!liveWarehouse||liveConnected||!Inventory||!window.GHSLiveInventory)return;
+ liveConnected=true;
+ Inventory.setLiveClient(window.GHSLiveInventory);
+ window.GHSLiveInventory.subscribeSceneSync(updateSceneInventoryText);
+ window.GHSLiveInventory.startSceneSync();
+}
 function receiveSnapshot(value){
   let next=value;if(typeof next==='string'){try{next=JSON.parse(next);}catch(e){return;}}
   if(!next||typeof next!=='object')return;
   ++performanceCounts.receivedSnapshots;snapshot=next;snapshotDirty=true;
-  if(liveWarehouse&&!liveConnected&&Inventory&&window.GHSLiveInventory){
-    liveConnected=true;
-    Inventory.setLiveClient(window.GHSLiveInventory);
-    window.GHSLiveInventory.startSceneSync();
-  }
+  connectLiveInventory();
   if(panelVisible)normalizePendingSnapshot();else ++performanceCounts.hiddenSnapshots;
   const selection=replay.isActive()?null:next.selection;
   updateSceneDetailRecords(selection);
@@ -366,7 +386,8 @@ window.twinReceive=receiveSnapshot;
 function refreshVisibleInventory(){
  if(!liveConnected||!panelVisible||document.hidden)return;
  if(S.detail){
-  if(S.detail.kind==='inventory-location'||S.detail.inventory?.mappingStatus==='mapped'||Inventory.isFloorSelection(S.detail))
+  if(Inventory.isFloorSelection(S.detail))Inventory.revalidateVisible('floor');
+  else if(S.detail.kind==='inventory-location'||S.detail.inventory?.mappingStatus==='mapped')
    Inventory.revalidateVisible('detail');
  }else if(S.page==='overview')Inventory.revalidateVisible('overview');
  else if(S.page==='inventory')Inventory.revalidateVisible('list');
@@ -387,18 +408,18 @@ function refreshAfterControlBlur(){if(!pendingFocusRefresh)return;setTimeout(()=
 document.addEventListener('focusout',refreshAfterControlBlur);
 document.addEventListener('twin-dropdown-close',refreshAfterControlBlur);
 window.twinSetVisibility=function(value){
-  const visible=!!value;if(visible===panelVisible)return;
+  const visible=!!value;if(visible===panelVisible){connectLiveInventory();return;}
   if(window.TwinMotion)window.TwinMotion.setVisibility(visible);
   if(!visible){
     saveScroll();Dropdown.close(false);hiddenRestore=transitionPhase==='out'?restoreNext:false;panelVisible=false;
     clearTimeout(transitionTimer);clearTimeout(reportTimer);++transitionSerial;
     transitionPhase='idle';deferredRender=false;main.removeAttribute('aria-busy');
     if(window.TwinMotion)window.TwinMotion.setTransitioning(false);
-    page.classList.remove('page-leave','page-enter-start','page-enter');return;
+    page.classList.remove('page-leave','page-enter-start','page-enter');connectLiveInventory();return;
   }
-  panelVisible=true;normalizePendingSnapshot();pendingFocusRefresh=false;
+  panelVisible=true;connectLiveInventory();normalizePendingSnapshot();pendingFocusRefresh=false;
   const restore=hiddenRestore||displayedKey!==viewKey();hiddenRestore=false;
-  render(false,restore);recordTransitionPhase();
+  render(false,restore);updateSceneInventoryText();recordTransitionPhase();
 };
 window.twinSetDiagnostics=function(value){
   const enabled=!!value;if(enabled===diagnosticsEnabled)return;
