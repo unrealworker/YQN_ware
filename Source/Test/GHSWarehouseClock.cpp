@@ -3,10 +3,9 @@
 #include "Internationalization/Internationalization.h"
 #include "Internationalization/Text.h"
 
-FGHSWarehouseClock FGHSWarehouseClock::Format(const FDateTime& Utc)
+FGHSWarehouseClock FGHSWarehouseClock::Format(const FDateTime& Utc,const FString& TimeZone)
 {
     const FCulturePtr Culture = FInternationalization::Get().GetCulture(TEXT("en-US"));
-    const FString TimeZone(TEXT("America/Los_Angeles"));
     const auto Part = [&Utc, &Culture, &TimeZone](const TCHAR* Pattern) -> FString
     {
         return FText::AsDateTime(Utc, Pattern, TimeZone, Culture).ToString();
@@ -27,13 +26,13 @@ FGHSWarehouseClock FGHSWarehouseClock::Format(const FDateTime& Utc)
     return Result;
 }
 
-bool FGHSWarehouseClock::Refresh(const FDateTime& Utc)
+bool FGHSWarehouseClock::Refresh(const FDateTime& Utc,const FString& TimeZone)
 {
     if (CachedUtcSecond == Utc.GetTicks() / ETimespan::TicksPerSecond)
     {
         return false;
     }
 
-    *this = Format(Utc);
+    *this = Format(Utc,TimeZone);
     return true;
 }

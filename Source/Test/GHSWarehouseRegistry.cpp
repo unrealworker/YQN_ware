@@ -40,19 +40,25 @@ bool GHSGlobe::ParseCatalog(const FString& Json,TArray<FGHSGlobeWarehouse>& Out,
         // These case-sensitive prefixes belong to native/browser aggregate markers.
         if(W.Id.StartsWith(TEXT("cluster-"),ESearchCase::CaseSensitive)||W.Id.StartsWith(TEXT("cluster:"),ESearchCase::CaseSensitive))
         {Error=TEXT("仓库 id 不能使用保留前缀 cluster- 或 cluster:（区分大小写）");return false;}
-        if(!O->TryGetStringField(TEXT("runtimeProfile"),W.RuntimeProfile)||(W.RuntimeProfile!=TEXT("ghs")&&W.RuntimeProfile!=TEXT("generic")))
-        {Error=TEXT("仓库 runtimeProfile 必须明确为 ghs 或 generic");return false;}
+        if(!O->TryGetStringField(TEXT("runtimeProfile"),W.RuntimeProfile)||(W.RuntimeProfile!=TEXT("ghs")&&W.RuntimeProfile!=TEXT("generic")&&W.RuntimeProfile!=TEXT("mpr")))
+        {Error=TEXT("仓库 runtimeProfile 必须明确为 ghs、mpr 或 generic");return false;}
+        O->TryGetStringField(TEXT("warehouseId"),W.WarehouseId);
+        if((W.RuntimeProfile==TEXT("mpr") && (W.WarehouseId!=TEXT("66") || W.Id!=TEXT("mpr-nj")))
+            || (W.RuntimeProfile==TEXT("ghs") && ((!W.WarehouseId.IsEmpty() && W.WarehouseId!=TEXT("108")) || W.Id!=TEXT("ghs-ca")))
+            || (W.RuntimeProfile==TEXT("generic") && !W.WarehouseId.IsEmpty()))
+        {Error=TEXT("仓库标识与库存接口编号不匹配");return false;}
+        if(W.RuntimeProfile==TEXT("ghs")) W.WarehouseId=TEXT("108");
         const TArray<TSharedPtr<FJsonValue>>* Features=nullptr;
         if(!O->TryGetArrayField(TEXT("features"),Features)){Error=TEXT("仓库缺少 features 数组");return false;}
         for(const auto& F:*Features)
         {
             FString Feature;
-            if(!F->TryGetString(Feature)||(W.RuntimeProfile==TEXT("generic")?Feature!=TEXT("roof-inspection"):(Feature!=TEXT("warehouse-ui")&&Feature!=TEXT("traffic")))||W.Features.Contains(Feature))
+            if(!F->TryGetString(Feature)||(W.RuntimeProfile==TEXT("generic")?Feature!=TEXT("roof-inspection"):(Feature!=TEXT("warehouse-ui")&&Feature!=TEXT("traffic")))||W.Features.Contains(Feature) || (W.RuntimeProfile==TEXT("mpr") && Feature!=TEXT("warehouse-ui")))
             {Error=TEXT("仓库 features 包含未实现、不兼容或重复的能力");return false;}
             W.Features.Add(Feature);
         }
-        if(W.RuntimeProfile==TEXT("ghs")&&!W.Features.Contains(TEXT("warehouse-ui")))
-        {Error=TEXT("ghs profile 需要 warehouse-ui 能力");return false;}
+        if(W.RuntimeProfile!=TEXT("generic")&&!W.Features.Contains(TEXT("warehouse-ui")))
+        {Error=TEXT("业务仓库需要 warehouse-ui 能力");return false;}
         O->TryGetStringField(TEXT("city"),W.City);O->TryGetStringField(TEXT("address"),W.Address);O->TryGetStringField(TEXT("thumbnail"),W.Thumbnail);
         if(!O->TryGetStringField(TEXT("cityShort"),W.CityShort)||W.CityShort.IsEmpty())W.CityShort=W.City;
         O->TryGetStringField(TEXT("region"),W.Region);O->TryGetStringField(TEXT("country"),W.Country);
@@ -65,7 +71,7 @@ bool GHSGlobe::ParseCatalog(const FString& Json,TArray<FGHSGlobeWarehouse>& Out,
             {Error=TEXT("entryCamera 参数无效");return false;}
             W.EntryPivot=FVector(X,Y,Z);W.EntryDistance=float(Distance);W.EntryRotation=FRotator(Pitch,Yaw,0);
         }
-        else if(W.RuntimeProfile==TEXT("generic")){Error=TEXT("generic profile 必须提供地图专属 entryCamera");return false;}
+        else if(W.RuntimeProfile!=TEXT("ghs")){Error=TEXT("generic profile 必须提供地图专属 entryCamera");return false;}
         W.UnitPosition=ToSphere(W.Latitude,W.Longitude,1);
         Ids.Add(W.Id);Parsed.Add(MoveTemp(W));
     }
@@ -81,7 +87,7 @@ bool FGHSWarehouseRegistry::Load(const FString& Json,FString& Error)
         O->SetStringField(TEXT("id"),W.Id);O->SetStringField(TEXT("name"),W.Name);O->SetStringField(TEXT("city"),W.City);O->SetStringField(TEXT("address"),W.Address);
         O->SetStringField(TEXT("cityShort"),W.CityShort);
         O->SetStringField(TEXT("region"),W.Region);O->SetStringField(TEXT("country"),W.Country);O->SetStringField(TEXT("map"),W.Map);O->SetStringField(TEXT("thumbnail"),W.Thumbnail);
-        O->SetStringField(TEXT("runtimeProfile"),W.RuntimeProfile);O->SetNumberField(TEXT("latitude"),W.Latitude);O->SetNumberField(TEXT("longitude"),W.Longitude);
+        O->SetStringField(TEXT("runtimeProfile"),W.RuntimeProfile);if(!W.WarehouseId.IsEmpty()) O->SetStringField(TEXT("warehouseId"),W.WarehouseId);O->SetNumberField(TEXT("latitude"),W.Latitude);O->SetNumberField(TEXT("longitude"),W.Longitude);
         TArray<TSharedPtr<FJsonValue>> Features;for(const auto& F:W.Features)Features.Add(MakeShared<FJsonValueString>(F));O->SetArrayField(TEXT("features"),Features);
         O->SetField(TEXT("inventory"),MakeShared<FJsonValueNull>());O->SetField(TEXT("occupancy"),MakeShared<FJsonValueNull>());Rows.Add(MakeShared<FJsonValueObject>(O));
     }

@@ -42,6 +42,9 @@ bool FGHSWarehouseClockLocalDate::RunTest(const FString& Parameters)
         { TEXT("Local winter midnight"), FDateTime(2026, 1, 15, 8, 0, 0), TEXT("00:00:00"), TEXT("2026.01.15 · PST (UTC−08:00)") },
         { TEXT("Local summer midnight"), FDateTime(2026, 7, 15, 7, 0, 0), TEXT("00:00:00"), TEXT("2026.07.15 · PDT (UTC−07:00)") }
     });
+    const auto East=FGHSWarehouseClock::Format(FDateTime(2026,12,1,5,30,0),TEXT("America/New_York"));
+    TestEqual(TEXT("MPR uses New Jersey local midnight"),East.TimeText,FString(TEXT("00:30:00")));
+    TestTrue(TEXT("MPR date and DST metadata use the east coast"),East.DateText.Contains(TEXT("2026.12.01")) && East.DateText.Contains(TEXT("EST")));
     return true;
 }
 

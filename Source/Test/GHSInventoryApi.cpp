@@ -28,6 +28,7 @@ bool ValidLocationId(const FString& Id)
 
 struct FInventoryQuery
 {
+    FString WarehouseId = TEXT("108");
     FString Operation;
     FString LocationId;
     FString Cursor = TEXT("0");
@@ -39,7 +40,7 @@ struct FInventoryQuery
 
 FString InventoryPath(const FJsonObject& Command, FInventoryQuery& Query)
 {
-    const FString Base = TEXT("/v1/warehouses/108/");
+    const FString Base = TEXT("/v1/warehouses/") + Query.WarehouseId + TEXT("/");
     Query.Http.TimeoutSeconds = 35.f;
     Command.TryGetStringField(TEXT("operation"), Query.Operation);
     if (Query.Operation == TEXT("summary")) return Base + TEXT("inventory-summary");
@@ -190,7 +191,7 @@ FString DatasetPath(const FJsonObject& Cmd,FInventoryQuery& Q)
             return TextField(Cmd,TEXT("chunkId"),Q.ChunkId,256) && Identifier(Q.ChunkId) ? Path+TEXT("/")+Q.ChunkId : FString();
         if (Q.Operation==TEXT("manifest") || Q.Operation==TEXT("quality")) return Path;
     }
-    else Param(Path,TEXT("warehouse_id"),TEXT("108"));
+    else Param(Path,TEXT("warehouse_id"),Q.WarehouseId);
     if (!PageParams(Cmd,Q,Path)) return {};
     if (Q.Operation==TEXT("datasets") || Q.Operation==TEXT("orderActions"))
     {
@@ -229,7 +230,7 @@ FString RelativePath(const FJsonObject& Cmd,FInventoryQuery& Q)
 {
     if (!TextField(Cmd,TEXT("operation"),Q.Operation,32)) return {};
     const FString& Op=Q.Operation;
-    const FString Base=TEXT("/v1/warehouses/108");
+    const FString Base=TEXT("/v1/warehouses/") + Q.WarehouseId;
     FString Path;
     if (Op==TEXT("healthLive")) return TEXT("/health/live");
     if (Op==TEXT("healthReady")) return TEXT("/health/ready");
@@ -321,7 +322,7 @@ TSharedRef<FJsonObject> ReadResponse(const FString& Id, const FInventoryQuery& Q
     // Catalogs and job acknowledgements have different top-level scopes; quality has no warehouse identifier.
     const bool bScoped=Op!=TEXT("warehouses") && Op!=TEXT("datasets") && Op!=TEXT("quality") &&
         Op!=TEXT("cancelJob") && Op!=TEXT("createJob") && Op!=TEXT("healthLive") && Op!=TEXT("healthReady");
-    if (bScoped && !IsString(TEXT("warehouse_id"),TEXT("108"))) return Envelope(Id,Status,TEXT("invalid_warehouse_response"));
+    if (bScoped && !IsString(TEXT("warehouse_id"),Query.WarehouseId)) return Envelope(Id,Status,TEXT("invalid_warehouse_response"));
     if (Op==TEXT("warehouses") && !Data->HasTypedField<EJson::Array>(TEXT("warehouses"))) return Envelope(Id,Status,TEXT("invalid_directory_response"));
     if (Op==TEXT("warehouse") && !Data->HasTypedField<EJson::Object>(TEXT("warehouse"))) return Envelope(Id,Status,TEXT("invalid_profile_response"));
     if (Op==TEXT("integrity") && !Data->HasTypedField<EJson::Object>(TEXT("counts"))) return Envelope(Id,Status,TEXT("invalid_integrity_response"));
@@ -336,7 +337,7 @@ TSharedRef<FJsonObject> ReadResponse(const FString& Id, const FInventoryQuery& Q
             const TSharedPtr<FJsonObject>* Entry=nullptr;
             FString Warehouse,Dataset;
             if (!Row || !Row->TryGetObject(Entry) || !Entry || !Entry->IsValid() ||
-                !(*Entry)->TryGetStringField(TEXT("warehouse_id"),Warehouse) || Warehouse!=TEXT("108") ||
+                !(*Entry)->TryGetStringField(TEXT("warehouse_id"),Warehouse) || Warehouse!=Query.WarehouseId ||
                 !(*Entry)->TryGetStringField(TEXT("dataset_id"),Dataset) || !Identifier(Dataset))
                 return Envelope(Id,Status,TEXT("invalid_dataset_index"));
         }
@@ -387,8 +388,8 @@ TSharedRef<FJsonObject> ReadResponse(const FString& Id, const FInventoryQuery& Q
 }
 }
 
-FGHSInventoryApi::FGHSInventoryApi(FOnResponse InOnResponse)
-    : Origin(TEXT("https://pro-22122.iyunquna.com")), OnResponse(MoveTemp(InOnResponse)), Http(MakeShared<FWarehouseJsonHttpClient>())
+FGHSInventoryApi::FGHSInventoryApi(FOnResponse InOnResponse, FString InWarehouseId)
+    : WarehouseId(MoveTemp(InWarehouseId)), Origin(TEXT("https://pro-22122.iyunquna.com")), OnResponse(MoveTemp(InOnResponse)), Http(MakeShared<FWarehouseJsonHttpClient>())
 {
     FString Configured;
     if (GConfig && GConfig->GetString(TEXT("GHS.Inventory"), TEXT("BaseUrl"), Configured, GGameIni))
@@ -397,6 +398,7 @@ FGHSInventoryApi::FGHSInventoryApi(FOnResponse InOnResponse)
         Origin.RemoveFromEnd(TEXT("/"));
     }
     GatewayBearerToken=FPlatformMisc::GetEnvironmentVariable(TEXT("GHS_GATEWAY_BEARER_TOKEN"));
+    if (WarehouseId != TEXT("108")) return;
     FGHSLocationInventory::Shared()->VisitBoundLocations([this](const FString& Id,const FString& Code)
     {
         LocationCodes.FindOrAdd(Id).Text=Code;
@@ -466,7 +468,7 @@ TSharedRef<FJsonObject> FGHSInventoryApi::LookupLocations(const FString& Query) 
         Rows.Add(MakeShared<FJsonValueObject>(Row));
     }
     auto Result=MakeShared<FJsonObject>();
-    Result->SetStringField(TEXT("warehouse_id"),TEXT("108"));
+    Result->SetStringField(TEXT("warehouse_id"),WarehouseId);
     Result->SetArrayField(TEXT("locations"),MoveTemp(Rows));
     return Result;
 }
@@ -479,10 +481,19 @@ void FGHSInventoryApi::Request(const FJsonObject& Command)
     FInventoryQuery Query;
     FString Operation;
     Command.TryGetStringField(TEXT("operation"),Operation);
+    Query.WarehouseId=WarehouseId;
+    FString RequestedWarehouse;
+    if ((WarehouseId!=TEXT("108") && WarehouseId!=TEXT("66")) ||
+        (Command.HasField(TEXT("warehouseId")) &&
+        (!Command.HasTypedField<EJson::String>(TEXT("warehouseId")) || !Command.TryGetStringField(TEXT("warehouseId"),RequestedWarehouse) || RequestedWarehouse!=WarehouseId)))
+    {
+        OnResponse(Operation,Envelope(Id,400,TEXT("invalid_warehouse_request")));
+        return;
+    }
     if (Operation==TEXT("sceneSyncPlan"))
     {
         const auto Plan=MakeShared<FJsonObject>();
-        Plan->SetStringField(TEXT("warehouse_id"),TEXT("108"));
+        Plan->SetStringField(TEXT("warehouse_id"),WarehouseId);
         Plan->SetStringField(TEXT("start_after_location_id"),LexToString(FMath::Max<int64>(0,FirstBoundLocationId-1)));
         OnResponse(Operation,Envelope(Id,200,FString(),Plan));
         return;
@@ -574,6 +585,15 @@ bool FGHSInventoryApiTest::RunTest(const FString&)
     TestTrue(TEXT("Only location identifiers are accepted"), RelativePath(Command, Query).IsEmpty());
     Command.SetStringField(TEXT("locationId"), TEXT("3862165"));
     TestEqual(TEXT("Detail targets warehouse 108"), RelativePath(Command, Query), FString(TEXT("/v1/warehouses/108/locations/3862165/inventory")));
+    FInventoryQuery MprQuery;
+    MprQuery.WarehouseId=TEXT("66");
+    TestEqual(TEXT("MPR detail uses its own warehouse endpoint"), RelativePath(Command,MprQuery),
+        FString(TEXT("/v1/warehouses/66/locations/3862165/inventory")));
+    FWarehouseJsonHttpResult OtherWarehouse;
+    OtherWarehouse.Status=200;
+    OtherWarehouse.Data=WarehouseJson::ParseObject(TEXT("{\"warehouse_id\":\"108\",\"inventory\":{\"location_id\":\"3862165\"}}"));
+    TestFalse(TEXT("MPR detail rejects a matching location ID from GHS"),
+        ReadResponse(TEXT("test"),MprQuery,OtherWarehouse)->GetBoolField(TEXT("ok")));
     TSharedPtr<FJsonObject> Page;
     const FString Body = TEXT("{\"locations\":[{\"location_id\":\"9007199254740994\"}],\"next_after_location_id\":\"9007199254740994\"}");
     if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Body), Page)) return false;

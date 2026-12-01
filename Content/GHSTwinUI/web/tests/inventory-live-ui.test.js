@@ -21,6 +21,32 @@ function pending(){
  const promise = new Promise((yes,no)=>{resolve=yes;reject=no;});
  return {promise,resolve,reject};
 }
+test('overview derives stock shares from the active warehouse and shows a count inside the ring',()=>{
+ const ui=view(null), calls=[];
+ const chart={ring:(parts,center,label)=>{calls.push([center,label]);return '';}};
+ const draw=(s)=>ui.renderOverview({data:{source,summary:s}},chart);
+ const html=draw({quantity:355701,availableQuantity:355433,locationCount:91106,occupiedCount:22771,emptyCount:68335,unknownCount:0});
+ assert.deepEqual(calls[0],['91,106','库位总数']);assert.match(html,/占总量 99\.92%/);assert.match(html,/25\.0%/);assert.match(html,/75\.0%/);assert.match(html,/>0%<\/td>/);
+ assert.doesNotMatch(draw({quantity:0,availableQuantity:0,locationCount:0,emptyCount:0,occupiedCount:0,unknownCount:0}),/NaN|Infinity|100%/);
+});
+test('MPR only accepts its WMS directory, live details and overview metrics, including before connection',async()=>{
+ const extra={location:{search:'?liveInventory=1&warehouseId=66'},GHSFloorZones:{schemaVersion:1,instances:{old:{zoneCode:'GHS-F'}},zones:{'GHS-F':{locationId:'70',palletCount:3}}}};
+ const ui=view(null,extra);
+ ui.loadIndex();assert.equal(ui.isFloorSelection({kind:'material',cadId:'old'}),false);
+ assert.match(ui.renderList({}),/尚未连接/);
+ const record=detail('90','MPR-A',91);Object.assign(record.location,{warehouseId:'66',warehouseCode:'MPR_NJ_US'});
+ const client={warehouseId:'66',summary:async()=>summary,page:async()=>({rows:[{id:'90',code:'MPR-A',state:'occupied',quantity:91}],nextCursor:null,source}),detail:async()=>record};
+ ui.setLiveClient(client);ui.renderList({});await finish();
+ assert.equal(ui.hasLocation('GHS-F'),false);assert.equal(ui.hasLocation('MPR-A'),true);
+ assert.match(ui.renderList({query:'mpr'}),/已浏览的接口库位/);
+ assert.match(ui.renderSelection({mappingStatus:'mapped',locationId:'70',locationCode:'GHS-F'}),/尚无场景库位绑定/);
+ ui.renderLocation('90','MPR-A');await finish();assert.match(ui.renderLocation('90','MPR-A'),/MPR_NJ_US/);
+ const chart={ring:()=>'',legend:()=>''};
+ assert.match(ui.renderOverview(ui.summaryState(),chart),/仓库 66/);
+ const directory={data:{total:2,warehouses:[{warehouse_id:'108',warehouse_code:'GHS_CA_US'},{warehouse_id:'66',warehouse_code:'MPR_NJ_US'}]}};
+ assert.match(ui.renderWarehouseInfo('warehouses',directory),/MPR_NJ_US/);assert.doesNotMatch(ui.renderWarehouseInfo('warehouses',directory),/GHS_CA_US/);
+ ui.setLiveClient({...client,warehouseId:'108'});assert.match(ui.renderList({}),/尚未连接/);
+});
 test('cursor pages use live rows and preserve null codes; filters describe only the displayed page',async()=>{
  const cursors=[];
  const inventory=view({summary:async()=>summary,page:async(cursor,limit)=>{
@@ -94,7 +120,7 @@ test('floor selections check both area ID and code before rendering area totals'
  area='513';inventory.loadLocation('91',true);await finish();
  const result=inventory.renderFloorZone(selected);
  assert.match(result,/全区合计，单托明细未提供/);assert.match(result,/各托位都显示货箱/);
- assert.match(result,/全区库存详情/);assert.match(result,/>527</);
+ assert.match(result,/全区库存（件）/);assert.match(result,/>527</);
 });
 test('background refresh keeps the current detail visible, coalesces ticks and clears failed quantities',async()=>{
  const update=pending(),calls=[];
@@ -126,7 +152,7 @@ test('a CAD floor area without an initial ID can resolve after a live directory 
  matches=[{id:'12',code:zoneCode}];
  inventory.revalidateVisible('floor');await finish();
  inventory.renderFloorZone(selected);await finish();
- assert.match(inventory.renderFloorZone(selected),/全区库存详情/);
+ assert.match(inventory.renderFloorZone(selected),/全区库存（件）/);
  assert.match(inventory.renderFloorZone(selected),/>678</);
  assert.deepEqual(calls,['12']);
 });
@@ -151,7 +177,7 @@ test('an unbound floor area excludes IDs reserved for other areas and rechecks c
  const inventory=view({
   lookupLocations:async code=>{lookups.push(code);return (query?await query.promise:matches).map(id=>({id,code}));},
   detail:async id=>{reads.push(id);return detail(id,'B',731,'513');}
- },{GHSFloorZones:floor},{now:()=>now});
+ },{GHSFloorZones:floor},class extends Date{static now(){return now;}});
  const draw=()=>inventory.renderFloorZone(selected);
  draw();await finish();assert.match(draw(),/没有唯一匹配/);assert.deepEqual(reads,[]);
  matches=['41','42'];inventory.revalidateVisible('floor');await finish();

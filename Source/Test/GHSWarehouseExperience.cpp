@@ -69,14 +69,14 @@ public:
         if(UsesWarehouseHUD())
         {
             FString Brand=Definition.Name;Definition.Name.Split(TEXT(" · "),&Brand,nullptr);
-            C.InitializeWarehouseExperience(false,true,Brand+TEXT(" · 主仓储"));
+            C.InitializeWarehouseExperience(false,Definition.RuntimeProfile==TEXT("generic"),Brand+TEXT(" · 主仓库"),&Definition);
         }
     }
     bool IsReady(const AGHSWarehousePlayerController& C)const override{return !UsesWarehouseHUD()||(C.TwinHUDWidget&&C.TwinHUDWidget->IsInitialViewReady());}
     void BeginArrival(AGHSWarehousePlayerController& C,bool Reduced)override{Arrival.Begin(C,Reduced);}
     bool TickArrival(AGHSWarehousePlayerController& C,float Dt)override{return Arrival.Tick(C,Dt);}
     void Exit(AGHSWarehousePlayerController& C)override{if(UsesWarehouseHUD())C.ShutdownWarehouseExperience();}
-    bool UsesWarehouseHUD()const override{return Definition.Features.Contains(TEXT("roof-inspection"));}
+    bool UsesWarehouseHUD()const override{return Definition.Features.Contains(TEXT("roof-inspection")) || Definition.Features.Contains(TEXT("warehouse-ui"));}
 private:
     FGHSGlobeWarehouse Definition;
     FArrival Arrival;
@@ -112,6 +112,7 @@ private:
 }
 TUniquePtr<IGHSWarehouseExperience> IGHSWarehouseExperience::Create(const FGHSGlobeWarehouse& W)
 {
+    if(W.RuntimeProfile==TEXT("mpr") && W.WarehouseId==TEXT("66") && W.Features.Contains(TEXT("warehouse-ui")))return MakeUnique<FGenericExperience>(W);
     if(W.RuntimeProfile==TEXT("generic")&&(W.Features.IsEmpty()||(W.Features.Num()==1&&W.Features.Contains(TEXT("roof-inspection")))))return MakeUnique<FGenericExperience>(W);
     if(W.RuntimeProfile==TEXT("ghs")&&W.Features.Contains(TEXT("warehouse-ui")))return MakeUnique<FGHSExperience>(W.Features.Contains(TEXT("traffic")));
     return nullptr;

@@ -17,8 +17,8 @@ bool FGHSGlobeOverlayGeometryTest::RunTest(const FString&)
     for (const FVector2D Point : {FVector2D(300, 350), FVector2D(800, 600), FVector2D(20, 90), FVector2D(1390, 1050)})
     {
         const auto Layout = FGHSGlobePOIGeometry::Make(Point, Scene);
-        TestTrue(TEXT("Card has a constant physical pixel size"), Layout.CardSize.Equals(FVector2D(248, 48)));
-        TestTrue(TEXT("Leader begins exactly on the fixed-size point rim"), FMath::IsNearlyEqual((Layout.LineStart - Point).Size(), 10., .0001));
+        TestTrue(TEXT("Card has a constant physical pixel size"), Layout.CardSize.Equals(FVector2D(124, 40)));
+        TestTrue(TEXT("Leader begins exactly on the fixed-size point rim"), FMath::IsNearlyEqual((Layout.LineStart - Point).Size(), 6., .0001));
         const double Bottom = Layout.CardPosition.Y + Layout.CardSize.Y;
         TestTrue(TEXT("Leader is connected to a card edge"), FMath::IsNearlyEqual(Layout.LineEnd.Y, Layout.CardPosition.Y, .0001) || FMath::IsNearlyEqual(Layout.LineEnd.Y, Bottom, .0001));
         TestTrue(TEXT("Card stays within the globe scene"), Layout.CardPosition.X >= Scene.Left && Layout.CardPosition.Y >= Scene.Top
@@ -29,16 +29,16 @@ bool FGHSGlobeOverlayGeometryTest::RunTest(const FString&)
     const auto Next = FGHSGlobePOIGeometry::Make(Point + Delta, Scene);
     TestTrue(TEXT("Card and leader translate together with the same projected anchor"),
         (Next.CardPosition - First.CardPosition).Equals(Delta) && (Next.LineStart - First.LineStart).Equals(Delta) && (Next.LineEnd - First.LineEnd).Equals(Delta));
-    TestEqual(TEXT("Fixed point diameter independent of world/camera units"), FGHSGlobePOIGeometry::PointDiameter, 20.f);
+    TestEqual(TEXT("Fixed point diameter independent of world/camera units"), FGHSGlobePOIGeometry::PointDiameter, 12.f);
     const auto Left = FGHSGlobePOIGeometry::Make(FVector2D(650, 500), Scene);
     const TArray<FSlateRect> Occupied{FSlateRect(Left.CardPosition.X, Left.CardPosition.Y,
         Left.CardPosition.X + Left.CardSize.X, Left.CardPosition.Y + Left.CardSize.Y)};
-    const FVector2D RightPoint(800, 500);
+    const FVector2D RightPoint(750, 500);
     const auto Right = FGHSGlobePOIGeometry::AvoidOverlaps(RightPoint, Scene, Occupied);
     TestTrue(TEXT("Nearby but unclustered warehouses use opposite label rows"), Right.CardPosition.Y > RightPoint.Y);
     TestTrue(TEXT("Resolved cards retain clearance"), Right.CardPosition.Y >= Occupied[0].Bottom + 8);
     TestTrue(TEXT("Resolved leader still joins its own point rim and card edge"),
-        FMath::IsNearlyEqual((Right.LineStart - RightPoint).Size(), 10., .0001)
+        FMath::IsNearlyEqual((Right.LineStart - RightPoint).Size(), 6., .0001)
         && FMath::IsNearlyEqual(Right.LineEnd.Y, Right.CardPosition.Y, .0001));
     const auto Repeat = FGHSGlobePOIGeometry::AvoidOverlaps(RightPoint, Scene, Occupied);
     TestTrue(TEXT("Unchanged inputs do not swap label sides between frames"), Repeat.CardPosition.Equals(Right.CardPosition));
@@ -78,8 +78,8 @@ bool FGHSGlobeOverlaySubpixelTest::RunTest(const FString&)
             {
                 const FVector2f Size = Circle.GetLocalSize();
                 const float Diameter = Size.X * Circle.GetScale();
-                const int32 Index = FMath::IsNearlyEqual(Diameter, 20.f, .001f) ? 0 :
-                    (FMath::IsNearlyEqual(Diameter, 15.f, .001f) ? 1 : INDEX_NONE);
+                const int32 Index = FMath::IsNearlyEqual(Diameter, 12.f, .001f) ? 0 :
+                    (FMath::IsNearlyEqual(Diameter, 8.f, .001f) ? 1 : INDEX_NONE);
                 if (Index == INDEX_NONE || !FMath::IsNearlyEqual(Size.X, Size.Y, .001f)) continue;
                 // Use the actual emitted transform and the same vertex creation
                 // path as Slate's box batcher, including its chosen rounding.
@@ -92,7 +92,7 @@ bool FGHSGlobeOverlaySubpixelTest::RunTest(const FString&)
                 const FVector2f TopLeft = Vertex(FVector2f::ZeroVector), BottomRight = Vertex(Size);
                 Centers[Index] = (TopLeft + BottomRight) * .5f; Found[Index] = true;
                 MaxAnchorError = FMath::Max(MaxAnchorError, (Centers[Index] - FVector2f(Marker.PointPixels)).Size());
-                MaxSizeError = FMath::Max(MaxSizeError, (BottomRight - TopLeft - FVector2f(Index == 0 ? 20.f : 15.f)).Size());
+                MaxSizeError = FMath::Max(MaxSizeError, (BottomRight - TopLeft - FVector2f(Index == 0 ? 12.f : 8.f)).Size());
                 if (bHavePrevious)
                     MaxStepError = FMath::Max(MaxStepError,
                         (Centers[Index] - PreviousCenters[Index] - FVector2f(Offset - PreviousOffset)).Size());
@@ -142,7 +142,7 @@ bool FGHSGlobeOverlayInteractionTest::RunTest(const FString&)
         // Exercise the actual SButton down/up event path without creating a
         // native window or changing focus/capture in the user's editor.
         const FKeyEvent Accept(Key, FModifierKeysState(), 0, false, 0, 0);
-        const FGeometry Geometry = FGeometry::MakeRoot(FVector2D(248, 48), FSlateLayoutTransform());
+        const FGeometry Geometry = FGeometry::MakeRoot(FVector2D(124, 40), FSlateLayoutTransform());
         TestTrue(TEXT("Enter key down is handled by SButton"), Button->OnKeyDown(Geometry, Accept).IsEventHandled());
         TestTrue(TEXT("Enter key up is handled by SButton"), Button->OnKeyUp(Geometry, Accept).IsEventHandled());
     };
@@ -162,7 +162,7 @@ bool FGHSGlobeOverlayInteractionTest::RunTest(const FString&)
     TestEqual(TEXT("Space activation is also keyboard"), SelectionSources.Last(), FString(TEXT("keyboard")));
     // MouseDown click mode exercises real pointer dispatch without OS capture.
     Buttons[0]->SetClickMethod(EButtonClickMethod::MouseDown);
-    const FGeometry ClickGeometry = FGeometry::MakeRoot(FVector2D(248, 48), FSlateLayoutTransform());
+    const FGeometry ClickGeometry = FGeometry::MakeRoot(FVector2D(124, 40), FSlateLayoutTransform());
     const FPointerEvent Pointer(0, FVector2D(20, 20), FVector2D(20, 20),
         TSet<FKey>{EKeys::LeftMouseButton}, EKeys::LeftMouseButton, 0.f, FModifierKeysState());
     TestTrue(TEXT("Pointer press reaches the native button"), Buttons[0]->OnMouseButtonDown(ClickGeometry, Pointer).IsEventHandled());

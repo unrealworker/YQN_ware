@@ -279,7 +279,7 @@ def discover():
         value = state()
         if value['error']:
             raise AssertionError(value['error'])
-        return bool(value['ready'] and value['panel_attached'] and pawn and roof and roof.has_roof())
+        return bool(value['ready'] and not value['panel_attached'] and pawn and roof and roof.has_roof())
     return False
 
 
@@ -835,7 +835,6 @@ def run():
                     'Slate.bAllowThrottling 0', 'csv.CompressionMode 0', 'r.GPUCsvStatsEnabled 1'):
         console(command)
     sim.set_automatic_advance_for_diagnostics(False)
-    sim.set_panel_visible(True)
     value = verify_state(state())
     bind_instances(value)
     report['actor_count_before'] = len(u.GameplayStatics.get_all_actors_of_class(world, u.Actor))

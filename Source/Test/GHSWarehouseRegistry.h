@@ -4,7 +4,7 @@
 /** Stable warehouse identity and capabilities; no UE world or UI dependencies. */
 struct FGHSGlobeWarehouse
 {
-    FString Id,Name,City,CityShort,Address,Map,Thumbnail,Region,Country,RuntimeProfile;
+    FString Id,Name,City,CityShort,Address,Map,Thumbnail,Region,Country,RuntimeProfile,WarehouseId;
     TArray<FString> Features;
     double Latitude=0,Longitude=0;
     FVector EntryPivot=FVector(-646.665,833.981,0);

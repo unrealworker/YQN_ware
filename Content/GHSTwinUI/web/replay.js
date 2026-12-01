@@ -21,14 +21,14 @@ function renderPanel(ui){
  const s=ui.state,q=ui.query;
  if(s.active||s.preparing)return renderActive(ui);
  const valid=C.validateRange(q.start,q.end,q.startOffset,q.endOffset);
- let html='<div class="replay-panel"><header class="replay-head"><h1>订单追溯</h1>'+flag+'</header><div class="replay-zone">'+icon('clock')+'<span>仓库时区 · America/Los_Angeles</span></div>';
- html+='<section class="replay-card"><div class="replay-section-title"><h2>选择时间段</h2><span>至少 1 小时</span></div>'+rangeField('start','开始时间',q,ui.errors)+rangeField('end','结束时间',q,ui.errors);
+ let html='<div class="replay-panel"><header class="replay-head"><h1>订单追溯</h1>'+flag+'</header>';
+ html+='<section class="replay-card"><div class="replay-section-title"><h2>选择时间段</h2><span>至少 1 小时</span></div><div class="replay-zone">'+icon('clock')+'<span>America/Los_Angeles</span></div>'+rangeField('start','开始时间',q,ui.errors)+rangeField('end','结束时间',q,ui.errors);
  html+='<div class="replay-quick" aria-label="快捷时长">'+[1,2,4].map(h=>button(h+' 小时','duration','data-hours="'+h+'" aria-pressed="'+(valid.ok&&valid.duration===h*3600)+'"')).join('')+'</div>'+button('索引订单','query','',true)+'</section>';
  if(s.error)html+='<div role="alert" class="replay-error-box">'+esc(s.error)+'</div>';
  if(ui.notice)html+='<p role="status" class="replay-notice">'+esc(ui.notice)+'</p>';
  if(ui.queried){
   const orders=C.orders();
-  html+='<section class="replay-card"><div class="replay-section-title"><h2>订单 · '+orders.length+'</h2><span>全部设备回放</span></div><div class="replay-order-list">';
+  html+='<section class="replay-card"><div class="replay-section-title"><h2>测试订单</h2><span>'+orders.length+' 个</span></div><div class="replay-order-list">';
   html+=orders.map(o=>'<div class="replay-order"><strong>'+esc(o.id)+'</strong>'+button(ui.pendingOrder===o.id?'正在准备…':'开始回放','start','data-id="'+esc(o.id)+'"'+(ui.pendingOrder?' disabled':''))+'</div>').join('');
   html+='</div></section>';
  }
@@ -36,7 +36,35 @@ function renderPanel(ui){
 }
 function eventWindow(s){const w=s.eventsWindow;if(!w)return '';return '<section class="replay-window"><div class="replay-section-title"><strong>'+Number(w.total||0).toLocaleString()+' 个事件</strong>'+button('返回当前时段','events-reset')+'</div><p>'+C.dateText(s.startUtc,w.start)+'<br>至 '+C.dateText(s.startUtc,w.end)+'</p><small>当前显示 '+s.events.length+' 项</small></section>';}
 function eventWindowMore(s){const w=s.eventsWindow,last=s.events[s.events.length-1];return w&&last&&s.events.length>=100&&w.total>s.events.length&&last.time<w.end?button('查看后续','events-next'):'';}
-function renderActive(ui){const s=ui.state,events=ui.tab==='events';return '<div class="replay-panel"><header class="replay-head"><div><h1>订单追溯</h1><p>'+esc(s.preparing?'正在准备回放场景':s.completed?'回放完成':s.playing?'正在回放':'已暂停')+'</p></div>'+button('结束追溯','end','',false)+'</header><section class="replay-session"><div class="replay-section-title"><strong>'+esc(s.orderId||ui.pendingOrder||'测试订单')+'</strong>'+flag+'</div><div class="replay-date-range"><span>'+C.dateText(s.startUtc)+'</span><span>至 '+C.dateText(s.endUtc)+'</span><small>'+esc(C.offsetLabel(s.startUtc))+(C.offsetLabel(s.startUtc)!==C.offsetLabel(s.endUtc)?' → '+esc(C.offsetLabel(s.endUtc)):'')+'</small></div>'+button('重新选择时段','range')+'</section>'+(s.preparing?'<div class="replay-preparing" role="status"><span class="replay-spinner"></span><h2>正在加载设备</h2></div>':'')+(s.error?'<div class="replay-error-box" role="alert">'+esc(s.error)+'</div>':'')+(s.completed?'<div class="replay-complete">'+icon('check')+'<strong>已到达时段终点</strong>'+button('从头回放','restart')+'</div>':'')+'<div class="replay-tabs" role="tablist" aria-label="回放信息"><button role="tab" aria-selected="'+(!events)+'" data-replay-action="tab" data-tab="devices">设备 <span>'+s.devices.length+'</span></button><button role="tab" aria-selected="'+events+'" data-replay-action="tab" data-tab="events">关键事件</button></div>'+(events?eventWindow(s)+'<div class="replay-event-legend"><span><i class="event-dot"></i>作业完成</span><span><i class="event-dot wait"></i>等待</span><span><i class="event-dot fault"></i>故障</span></div><div class="replay-event-list">'+(s.events.length?s.events.map(e=>'<button class="replay-event '+esc(e.type)+'" data-replay-action="event" data-id="'+esc(e.id)+'"><span class="event-dot '+esc(e.type)+'"></span><span><time>'+C.dateText(s.startUtc,e.time)+'</time><strong>'+esc(e.title)+'</strong><small>'+esc(e.deviceId)+'</small></span><span class="replay-event-jump">定位</span></button>').join(''):'<p class="replay-no-events">该时段暂无关键事件。</p>')+'</div>'+eventWindowMore(s):'<div class="replay-device-list">'+s.devices.map(d=>'<article class="replay-device'+(s.selectedId===d.id?' selected':'')+'"><button class="replay-device-pick" data-replay-action="select" data-id="'+esc(d.id)+'" aria-label="选择 '+esc(d.id)+'"><span class="replay-device-icon">'+icon(kind(d.type))+trailDot(d)+'</span><span><strong>'+esc(d.id)+'</strong><small>'+esc(d.title||(kind(d.type)==='truck'?'装卸卡车':'人工叉车'))+'</small></span><span class="replay-device-state '+deviceTone(d)+'">'+esc(deviceState(d))+'</span></button><div class="replay-device-bottom"><span>'+esc(kind(d.type)==='truck'?('已装 '+(d.load||0)+' / '+(d.capacity||0)+' 托'):(d.loaded?'载有托盘':'空载'))+(d.trip?' · 第 '+esc(d.trip)+' 趟':'')+'</span>'+button(s.followId===d.id?'取消跟随':'跟随视角','follow','data-id="'+esc(s.followId===d.id?'':d.id)+'"'+(d.visible===false&&s.followId!==d.id?' disabled':''))+'</div></article>').join('')+'</div>')+'</div>';}
+function deviceRow(d,s){
+ const type=kind(d.type),selected=s.selectedId===d.id,following=s.followId===d.id;
+ const label=d.title||(type==='truck'?'装卸卡车':'人工叉车');
+ const cargo=type==='truck'?'已装 '+(d.load||0)+' / '+(d.capacity||0)+' 托':d.loaded?'载有托盘':'空载';
+ const follow=button(following?'取消跟随':'跟随视角','follow','data-id="'+esc(following?'':d.id)+'"'+(d.visible===false&&!following?' disabled':''));
+ return '<article class="replay-device'+(selected?' selected':'')+'"><button class="replay-device-pick" data-replay-action="select" data-id="'+esc(d.id)+'" aria-label="选择 '+esc(d.id)+'"><span class="replay-device-icon">'+icon(type)+trailDot(d)+'</span><span><strong>'+esc(label)+'</strong><small>'+esc(d.id)+'</small></span><span class="replay-device-state '+deviceTone(d)+'">'+esc(deviceState(d))+'</span></button><div class="replay-device-bottom"><span>'+esc(cargo)+(d.trip?' · 第 '+esc(d.trip)+' 趟':'')+'</span>'+follow+'</div></article>';
+}
+function eventList(s){
+ const events=s.events.map(e=>{
+  const vehicle=s.devices.find(d=>d.id===e.deviceId);
+  return '<button class="replay-event '+esc(e.type)+'" data-replay-action="event" data-id="'+esc(e.id)+'"><span class="event-dot '+esc(e.type)+'"></span><span><time>'+C.dateText(s.startUtc,e.time)+'</time><strong>'+esc(e.title)+'</strong><small>'+esc(vehicle?.title||e.deviceId)+'</small></span><span class="replay-event-jump">定位 ›</span></button>';
+ }).join('');
+ return eventWindow(s)+'<div class="replay-event-list">'+(events||'<p class="replay-no-events">该时段暂无关键事件。</p>')+'</div>'+eventWindowMore(s);
+}
+function renderActive(ui){
+ const s=ui.state,events=ui.tab==='events';
+ const status=s.preparing?'正在准备回放场景':s.completed?'回放完成':s.playing?'正在回放':'已暂停';
+ const offset=C.offsetLabel(s.startUtc),endOffset=C.offsetLabel(s.endUtc);
+ const dates='<div class="replay-date-range"><span>'+C.dateText(s.startUtc)+'</span><span>至 '+C.dateText(s.endUtc)+'</span><small>'+esc(offset)+(offset!==endOffset?' → '+esc(endOffset):'')+'</small></div>';
+ const header='<header class="replay-head"><h1>订单追溯</h1>'+flag+'</header>';
+ const session='<section class="replay-session"><div class="replay-section-title"><strong>'+esc(s.orderId||ui.pendingOrder||'测试订单')+'</strong><span>'+status+'</span></div>'+dates+'</section>';
+ const preparing=s.preparing?'<div class="replay-preparing" role="status"><span class="replay-spinner"></span><h2>正在加载设备</h2></div>':'';
+ const error=s.error?'<div class="replay-error-box" role="alert">'+esc(s.error)+'</div>':'';
+ const complete=s.completed?'<section class="replay-complete">'+icon('check')+'<div><strong>已到达时段终点</strong><p>'+C.dateText(s.endUtc)+'</p></div>'+button('从头回放','restart')+'</section>':'';
+ const tabs='<div class="replay-tabs" role="tablist" aria-label="回放信息"><button role="tab" aria-selected="'+(!events)+'" data-replay-action="tab" data-tab="devices">设备 <span>'+s.devices.length+'</span></button><button role="tab" aria-selected="'+events+'" data-replay-action="tab" data-tab="events">关键事件</button></div>';
+ const list=events?eventList(s):'<div class="replay-device-list">'+s.devices.map(d=>deviceRow(d,s)).join('')+'</div>';
+ const actions='<footer class="replay-footer">'+button('重新选择时段','range')+button('结束追溯','end')+'</footer>';
+ return '<div class="replay-panel">'+header+session+preparing+error+complete+'<section class="replay-info">'+tabs+list+'</section>'+actions+'</div>';
+}
 function install(options){
  let state=C.normalizeState({active:false}),query=C.defaultRange(),errors={},queried=false,pendingOrder='',tab='devices',notice='',lastKey='',modalKey='',previousModalFocus=null;
  const changed=()=>options.onChange&&options.onChange();

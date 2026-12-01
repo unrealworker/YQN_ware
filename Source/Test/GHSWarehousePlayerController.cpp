@@ -40,6 +40,7 @@ AGHSWarehousePlayerController::AGHSWarehousePlayerController()
     SearchStreamingInput=CreateDefaultSubobject<UGHSStreamingInputComponent>(TEXT("SceneSearchStreamingInput"));
     WarehouseRoof=CreateDefaultSubobject<UGHSWarehouseRoofComponent>(TEXT("WarehouseRoof"));
     StorageCapacity=CreateDefaultSubobject<UGHSStorageCapacityComponent>(TEXT("StorageCapacity"));
+    StorageCapacity->bDeferWorldInitialization=true;
     OrderReplay=CreateDefaultSubobject<UGHSOrderReplaySession>(TEXT("OrderReplay"));
 }
 
@@ -59,8 +60,7 @@ void AGHSWarehousePlayerController::BeginPlay()
             if (TruckHUDWidget) TruckHUDWidget->AddToViewport(20);
         }
     }
-    bMPRExperiencePending=IsLocalController() && GetWorld()->GetMapName().Contains(TEXT("MPR_CAD_Warehouse_B50B57"))
-        && !FParse::Param(FCommandLine::Get(),TEXT("MPRProfile"));
+    bMPRExperiencePending=IsLocalController() && GetWorld()->GetMapName().Contains(TEXT("MPR_CAD_Warehouse_B50B57"));
     FInputModeGameAndUI Mode;
     Mode.SetHideCursorDuringCapture(true);
     Mode.SetLockMouseToViewportBehavior(EMouseLockMode::LockOnCapture);
@@ -82,13 +82,14 @@ void AGHSWarehousePlayerController::EndPlay(const EEndPlayReason::Type EndPlayRe
     Super::EndPlay(EndPlayReason);
 }
 
-void AGHSWarehousePlayerController::InitializeWarehouseExperience(bool bEnableTraffic,bool bRoofInspectionOnly,const FString& WarehouseTitle)
+void AGHSWarehousePlayerController::InitializeWarehouseExperience(bool bEnableTraffic,bool bRoofInspectionOnly,const FString& WarehouseTitle,const FGHSGlobeWarehouse* Definition)
 {
     if(!IsLocalController()||TwinHUDWidget)return;
     if(WarehouseRoof){WarehouseRoof->ResetForWorld();WarehouseRoof->InitializeRoof();}
-    if(StorageCapacity){StorageCapacity->ResetForWorld();if(!bRoofInspectionOnly)StorageCapacity->InitializeForWorld();}
+    if(StorageCapacity){StorageCapacity->ResetForWorld();if(!bRoofInspectionOnly && (!Definition || Definition->WarehouseId==TEXT("108")))StorageCapacity->InitializeForWorld();}
     if(bEnableTraffic && !bRoofInspectionOnly)CampusTraffic=GetWorld()->SpawnActor<AGHSCampusTrafficActor>();
     TwinHUDWidget=CreateWidget<UGHSTwinHUDWidget>(this);
+    if(TwinHUDWidget && Definition) TwinHUDWidget->ConfigureWarehouse(*Definition,WarehouseTitle);
     if(TwinHUDWidget && bRoofInspectionOnly) TwinHUDWidget->ConfigureRoofInspection(WarehouseTitle);
     if(TwinHUDWidget&&GetWorld()->GetGameViewport())
     {

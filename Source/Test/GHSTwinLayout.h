@@ -28,7 +28,7 @@ struct FGHSTwinLayout
         }
         else
         {
-            const double Width = FMath::Clamp(Viewport.X * .25, 380., 560.);
+            const double Width = FMath::Clamp(Viewport.X * (588. / 1920.), 388., 588.);
             L.PanelPosition = FVector2D(Viewport.X-Width, L.HeaderHeight);
             L.PanelSize = FVector2D(Width, Viewport.Y-L.HeaderHeight);
             L.SceneSize = FVector2D(Viewport.X-Width, Viewport.Y-L.HeaderHeight);
@@ -50,16 +50,14 @@ struct FGHSTwinLayout
 /** Shared geometry for the non-interactive scene heading and native type filters. */
 struct FGHSTwinSceneChrome
 {
-    static constexpr float CornerRadius=12.f;
+    static constexpr float CornerRadius=15.f;
     static FVector2D FilterPosition(double HeaderHeight,int32 Index)
-    { return FVector2D(32+Index*104,HeaderHeight+147); }
-    static FVector2D FilterSize() { return FVector2D(96,40); }
+    { return FVector2D(20+Index*94,HeaderHeight+16); }
+    static FVector2D FilterSize() { return FVector2D(88,36); }
     static bool Contains(FVector2D P,FVector2D At,FVector2D Size)
     { return P.X>=At.X && P.Y>=At.Y && P.X<At.X+Size.X && P.Y<At.Y+Size.Y; }
-    static bool IsHeadingPoint(FVector2D P,double HeaderHeight)
-    { return Contains(P,FVector2D(24,HeaderHeight+16),FVector2D(256,84)); }
     static bool FiltersVisible(const FGHSTwinLayout& Layout)
-    { return Layout.SceneSize.X>660 && Layout.SceneSize.Y>=195; }
+    { return Layout.SceneSize.X>=760 && Layout.SceneSize.Y>=104; }
     static int32 FilterAt(FVector2D P,const FGHSTwinLayout& Layout)
     {
         if(FiltersVisible(Layout))
@@ -70,8 +68,7 @@ struct FGHSTwinSceneChrome
     {
         auto Intersects=[&](FVector2D P,FVector2D S)
         { return At.X<P.X+S.X && At.X+Size.X>P.X && At.Y<P.Y+S.Y && At.Y+Size.Y>P.Y; };
-        if(Intersects(FVector2D(24,Layout.HeaderHeight+16),FVector2D(256,84))) return true;
-        return FiltersVisible(Layout) && Intersects(FVector2D(24,Layout.HeaderHeight+108),FVector2D(424,87));
+        return FiltersVisible(Layout) && Intersects(FilterPosition(Layout.HeaderHeight,0),FVector2D(370,36));
     }
 };
 
@@ -107,7 +104,7 @@ struct FGHSTwinPanelMotion
     {
         const auto Expanded=FGHSTwinLayout::Calculate(Viewport);
         const double Right=Viewport.X<900?Viewport.X:Position(Expanded).X;
-        return FVector2D(FMath::Max(140.,Right-384),Expanded.HeaderHeight+16);
+        return FVector2D(FMath::Max(140.,Right-356),Expanded.HeaderHeight+16);
     }
     FVector2D ReplayTransportSize(FVector2D Viewport) const
     {

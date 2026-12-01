@@ -48,7 +48,7 @@ bool FGHSGlobeCatalogTest::RunTest(const FString&)
         TestFalse(TEXT("Warehouse identity cannot collide with aggregate marker identifiers"),GHSGlobe::ParseCatalog(TEXT("{\"schemaVersion\":2,\"warehouses\":[")+Reserved+TEXT("]}"),Entries,Error));
         TestTrue(TEXT("Reserved identity rejects the whole catalog"),Entries.IsEmpty());
     }
-    TestTrue(TEXT("Reserved marker prefixes are case-sensitive"),GHSGlobe::ParseCatalog(TEXT("{\"schemaVersion\":2,\"warehouses\":[")+Entry.Replace(TEXT("ghs-ca"),TEXT("Cluster-west"))+TEXT("]}"),Entries,Error));
+    TestTrue(TEXT("Reserved marker prefixes are case-sensitive"),GHSGlobe::ParseCatalog(TEXT("{\"schemaVersion\":2,\"warehouses\":[")+Entry.Replace(TEXT("ghs-ca"),TEXT("Cluster-west")).Replace(TEXT("\"runtimeProfile\":\"ghs\",\"features\":[\"warehouse-ui\",\"traffic\"]"),TEXT("\"runtimeProfile\":\"generic\",\"features\":[],\"entryCamera\":{\"x\":0,\"y\":0,\"z\":0,\"distance\":10000,\"pitch\":-35,\"yaw\":40}"))+TEXT("]}"),Entries,Error));
     TestFalse(TEXT("External map URLs rejected"),GHSGlobe::IsAllowedMap(TEXT("https://example.com/Map")));
     TestFalse(TEXT("Path traversal rejected"),GHSGlobe::IsAllowedMap(TEXT("/Game/Maps/../Unsafe")));
     return true;
@@ -81,6 +81,16 @@ bool FGHSGlobeRegistryIsolationTest::RunTest(const FString&)
         TestTrue(TEXT("Inspection adapter owns the shared roof HUD lifecycle"),InspectionAdapter&&InspectionAdapter->UsesWarehouseHUD());
         TestFalse(TEXT("Inspection cannot silently enable campus traffic"),InspectionDefinition->Features.Contains(TEXT("traffic")));
     }
+    const FString MPR=Generic.Replace(TEXT("future-warehouse"),TEXT("mpr-nj"))
+        .Replace(TEXT("\"runtimeProfile\":\"generic\""),TEXT("\"runtimeProfile\":\"mpr\",\"warehouseId\":\"66\""))
+        .Replace(TEXT("\"features\":[]"),TEXT("\"features\":[\"warehouse-ui\"]"));
+    if(TestTrue(TEXT("MPR accepts its own operational interface"),Registry.Load(MPR,Error)))
+    {
+        const auto* Def=Registry.Find(TEXT("mpr-nj"));
+        TestTrue(TEXT("WMS identity is exported and the MPR adapter owns the operational HUD"),Def && Def->WarehouseId==TEXT("66")
+            && Registry.GetCatalogJson().Contains(TEXT("66")) && IGHSWarehouseExperience::Create(*Def)->UsesWarehouseHUD());
+    }
+    TestFalse(TEXT("MPR cannot bind the California WMS"),Registry.Load(MPR.Replace(TEXT("\"66\""),TEXT("\"108\"")),Error));
     TestFalse(TEXT("Generic cannot request operational warehouse UI"),Registry.Load(Generic.Replace(TEXT("\"features\":[]"),TEXT("\"features\":[\"warehouse-ui\"]")),Error));
     TestFalse(TEXT("Duplicate inspection capability is rejected"),Registry.Load(Inspection.Replace(TEXT("[\"roof-inspection\"]"),TEXT("[\"roof-inspection\",\"roof-inspection\"]")),Error));
     return true;
@@ -236,8 +246,13 @@ bool FGHSPortalCommandsTest::RunTest(const FString&)
     TestTrue(TEXT("Portal GHS operational HUD uses the header return slot"),State()->GetBoolField(TEXT("returnInHeader")));
     Controller->bPortalEntry=false;
     TestFalse(TEXT("Legacy globe keeps its original return placement"),State()->GetBoolField(TEXT("returnInHeader")));
-    Controller->bPortalEntry=true;Controller->TwinHUDWidget->ConfigureRoofInspection(TEXT("MPR"));
-    TestFalse(TEXT("MPR inspection HUD keeps its original return placement"),State()->GetBoolField(TEXT("returnInHeader")));
+    Controller->bPortalEntry=true;
+    FGHSGlobeWarehouse MPR;MPR.RuntimeProfile=TEXT("mpr");MPR.WarehouseId=TEXT("66");MPR.Address=TEXT("1001 W Middlesex Ave, Port Reading, NJ 07064, USA");
+    Controller->TwinHUDWidget->ConfigureWarehouse(MPR,TEXT("MPR · 主仓库"));
+    TestTrue(TEXT("New Jersey operational HUD uses the header return and its own WMS identity"),
+        State()->GetBoolField(TEXT("returnInHeader")) && !Controller->TwinHUDWidget->UsesGHSScene() && Controller->TwinHUDWidget->GetSnapshot().Contains(TEXT("66")));
+    Controller->TwinHUDWidget->ConfigureRoofInspection(TEXT("Future"));
+    TestFalse(TEXT("Generic roof-only HUD keeps its original return placement"),State()->GetBoolField(TEXT("returnInHeader")));
     Controller->TwinHUDWidget=nullptr;
     TestTrue(TEXT("No globe POIs or country projections in an empty portal world"),Initial->GetArrayField(TEXT("pois")).IsEmpty()&&Initial->GetArrayField(TEXT("countries")).IsEmpty());
     const FRotator BeforeRotation=Camera->DesiredRotation;const float BeforeZoom=Camera->DesiredZoom;

@@ -199,7 +199,7 @@ bool FGHSTwinSearchFreshSlots::RunTest(const FString&)
     World->InitializeActorsForPlay(FURL());
     auto* Host=World->SpawnActor<AActor>();auto* Racks=NewObject<UInstancedStaticMeshComponent>(Host);
     Host->SetRootComponent(Racks);Host->AddInstanceComponent(Racks);
-    auto* Mesh=LoadObject<UStaticMesh>(nullptr,TEXT("/Game/GHSRefinementV2/Meshes/SM_GHS_V2Rack_A.SM_GHS_V2Rack_A"));
+    auto* Mesh=LoadObject<UStaticMesh>(nullptr,TEXT("/Game/GHSZcoolSmartFactory/StorageCapacity/Meshes/SM_GHS_V2Rack_CAD24_A1_Capacity.SM_GHS_V2Rack_CAD24_A1_Capacity"));
     Racks->SetStaticMesh(Mesh);Racks->SetMobility(EComponentMobility::Movable);Racks->RegisterComponent();
     for(int32 I=0;I<6;++I) Racks->AddInstance(FTransform(FVector(I*600,0,0)));
     FGHSTwinSceneData Scene;Scene.Refresh(World);

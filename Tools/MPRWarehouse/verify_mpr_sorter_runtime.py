@@ -164,7 +164,7 @@ def discover():
         hud, pawn, roof = pc.twin_hud_widget, pc.get_controlled_pawn(), pc.warehouse_roof
         components = {c.get_name(): c for c in sim.get_components_by_class(u.InstancedStaticMeshComponent)}
         current = state()
-        return bool(current['ready'] and current['panel_attached'] and pawn and roof and roof.has_roof())
+        return bool(current['ready'] and not current['panel_attached'] and pawn and roof and roof.has_roof())
     return False
 
 
@@ -459,7 +459,6 @@ def run():
     report['engine_version'] = u.SystemLibrary.get_engine_version()
     report['actor_count_before'] = len(u.GameplayStatics.get_all_actors_of_class(world, u.Actor))
     sim.set_automatic_advance_for_diagnostics(False)
-    sim.set_panel_visible(True)
     initial = verify_state(state())
     verify_rendered_carriers(initial)
     record('native_fixture_22_machines_88_carriers_1632_cells',

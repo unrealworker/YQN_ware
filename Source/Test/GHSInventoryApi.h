@@ -11,11 +11,12 @@ class FGHSInventoryApi : public TSharedFromThis<FGHSInventoryApi>
 public:
     using FOnResponse = TFunction<void(const FString& Operation, const TSharedRef<FJsonObject>& Envelope)>;
 
-    explicit FGHSInventoryApi(FOnResponse InOnResponse);
+    explicit FGHSInventoryApi(FOnResponse InOnResponse, FString InWarehouseId = TEXT("108"));
     void Request(const FJsonObject& Command);
     void RememberLocations(const FString& Operation,const FJsonObject& Data);
 
 private:
+    const FString WarehouseId;
     FString Origin;
     FString GatewayBearerToken;
     TSet<FString> WarehouseJobs;

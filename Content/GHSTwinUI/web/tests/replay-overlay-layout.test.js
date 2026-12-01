@@ -90,6 +90,19 @@ test('visible overlay width controls compact layout independently of its larger 
  assert.equal(w.TwinViewport.getState().width,1500);
 });
 
+test('local timeline lists and seeks only events in its four-minute window, including the final instant',()=>{
+ const a=overlay(),w=a.window,lane=w.document.getElementById('replay-local-events');
+ const events=[{id:'first',time:80,title:'叉车到达'},{id:'next',time:240,title:'下一段'},{id:'end',time:3600,title:'完成'}];
+ const titles=()=>lane.children.filter(n=>n.tagName==='BUTTON').map(n=>n.textContent);
+ const update=time=>w.twinReplayReceive({...a.state,time,events});
+ update(80);
+ assert.deepEqual(titles(),['叉车到达']);
+ a.listeners.click({target:{closest:selector=>selector==='[data-local-event]'?{dataset:{localEvent:'0'}}:null}});
+ assert.deepEqual(a.commands,[{action:'replayPause'},{action:'replaySeek',time:80}]);
+ update(240);assert.deepEqual(titles(),['下一段']);
+ update(3590);assert.deepEqual(titles(),['完成']);
+});
+
 test('standalone overlay follows its real viewport until a native content width is supplied',()=>{
  const a=overlay(),w=a.window;
  assert.equal(a.card.style.width,'1492px');

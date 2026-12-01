@@ -12,6 +12,7 @@ class UGHSWarehouseRoofComponent;
 class AGHSCampusTrafficActor;
 class UGHSStorageCapacityComponent;
 class UGHSOrderReplaySession;
+struct FGHSGlobeWarehouse;
 
 UENUM(BlueprintType)
 enum class EGHSWarehouseDragMode : uint8 { None, Orbit, Pan };
@@ -57,7 +58,7 @@ public:
     TObjectPtr<UGHSOrderReplaySession> OrderReplay;
     void SendSearchResponse(const FString& Json);
     /** Also used when a warehouse becomes visible as a streamed destination. */
-    void InitializeWarehouseExperience(bool bEnableTraffic=true,bool bRoofInspectionOnly=false,const FString& WarehouseTitle=TEXT("GHS · 主仓库"));
+    void InitializeWarehouseExperience(bool bEnableTraffic=true,bool bRoofInspectionOnly=false,const FString& WarehouseTitle=TEXT("GHS · 主仓库"),const FGHSGlobeWarehouse* Definition=nullptr);
     void ShutdownWarehouseExperience();
 protected:
     virtual void BeginPlay() override;

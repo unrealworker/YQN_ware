@@ -1,5 +1,8 @@
 #include "GHSTwinHUDWidget.h"
 #include "GHSInventoryApi.h"
+#include "GHSWarehouseRegistry.h"
+#include "GHSGlobeNavigation.h"
+#include "Kismet/GameplayStatics.h"
 #include "GHSWarehousePlayerController.h"
 #include "GHSWarehouseCameraPawn.h"
 #include "GHSWarehouseRoofComponent.h"
@@ -44,8 +47,8 @@ namespace
 {
 FLinearColor C(const TCHAR* Hex) { return FLinearColor::FromSRGBColor(FColor::FromHex(Hex)); }
 bool Inside(FVector2D P, FVector2D At, FVector2D Size) { return P.X>=At.X && P.Y>=At.Y && P.X<At.X+Size.X && P.Y<At.Y+Size.Y; }
-const FVector2D WarehousePOISize(228,56);
-const FVector2D WarehouseMenuSize(320,144);
+const FVector2D WarehousePOISize(200,58);
+const FVector2D WarehouseMenuSize(178,132);
 const FSlateFontInfo& Font(int32 Size)
 {
     static const FString Path=FPaths::ProjectContentDir()/TEXT("GHSNormalWarehouse/HUD/Fonts/DroidSansFallback.ttf");
@@ -135,7 +138,7 @@ bool FGHSTwinSearchIMELayout::RunTest(const FString&)
 
 TSharedRef<SWidget> UGHSTwinSearchInput::RebuildWidget()
 {
-    static const FSlateRoundedBoxBrush Background(FLinearColor::White,12.f,C(TEXT("D9E3F1")),1.f);
+    static const FSlateRoundedBoxBrush Background(FLinearColor::White,16.f,C(TEXT("DADDE3")),1.f);
     static const FButtonStyle ClearStyle=FButtonStyle().SetNormal(FSlateNoResource()).SetHovered(FSlateNoResource()).SetPressed(FSlateNoResource()).SetDisabled(FSlateNoResource());
     SAssignNew(Editor,SGHSTwinEditableText)
         .Font(Font(13)).ColorAndOpacity(C(TEXT("25364B")))
@@ -182,6 +185,14 @@ void UGHSTwinBrowser::Bind(UObject* Target) { if(Browser) Browser->BindUObject(T
 void UGHSTwinBrowser::Evaluate(const FString& Script) { if(Browser) Browser->ExecuteJavascript(Script); }
 void UGHSTwinBrowser::ReleaseSlateResources(bool bChildren) { if(Browser) Browser->UnbindInputMethodSystem();Super::ReleaseSlateResources(bChildren); Browser.Reset(); }
 
+void UGHSTwinHUDWidget::ConfigureWarehouse(const FGHSGlobeWarehouse& Definition,const FString& Title)
+{
+    ActiveWarehouseId=Definition.WarehouseId; WarehouseTitle=Title;
+    if(!Title.Split(TEXT(" · "),&WarehouseBrand,nullptr)) WarehouseBrand=Title;
+    if(!Definition.Address.Split(TEXT(", "),&WarehouseStreet,&WarehouseCity)) {WarehouseStreet=Definition.Address;WarehouseCity=Definition.City;}
+    WarehouseCity.RemoveFromEnd(TEXT(", USA"));
+    WarehouseTimeZone=Definition.RuntimeProfile==TEXT("mpr")?TEXT("America/New_York"):TEXT("America/Los_Angeles");
+}
 TSharedRef<SWidget> UGHSTwinHUDWidget::RebuildWidget()
 {
     if (!WidgetTree) WidgetTree=NewObject<UWidgetTree>(this,TEXT("TwinWidgetTree"));
@@ -192,9 +203,11 @@ TSharedRef<SWidget> UGHSTwinHUDWidget::RebuildWidget()
     if(bRoofInspectionOnly) return Super::RebuildWidget();
     Panel=WidgetTree->ConstructWidget<UGHSTwinBrowser>(UGHSTwinBrowser::StaticClass(),TEXT("BusinessPanel"));
     Panel->Document += Panel->Document.Contains(TEXT("?")) ? TEXT("&liveInventory=1") : TEXT("?liveInventory=1");
+    Panel->Document+=TEXT("&warehouseId=")+ActiveWarehouseId;
     PanelSlot=Root->AddChildToCanvas(Panel);
-    PanelSlot->SetPosition(FVector2D(1440,64)); PanelSlot->SetSize(FVector2D(480,1016));
+    PanelSlot->SetPosition(FVector2D(1332,68)); PanelSlot->SetSize(FVector2D(588,1012));
     Panel->SetVisibility(ESlateVisibility::Hidden);
+    if(!UsesGHSScene()) return Super::RebuildWidget();
     ReplayOverlay=WidgetTree->ConstructWidget<UGHSTwinBrowser>(UGHSTwinBrowser::StaticClass(),TEXT("ReplayTransport"));
     ReplayOverlay->Document=TEXT("replay-overlay.html");ReplayOverlay->bTransparent=true;
     ReplayOverlayClip=WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(),TEXT("ReplayTransportClip"));
@@ -223,8 +236,8 @@ void UGHSTwinHUDWidget::NativeConstruct()
         (const FString& Operation, const TSharedRef<FJsonObject>& Envelope)
     {
         if(auto* HUD=Weak.Get()) HUD->ReceiveInventoryResponse(Operation,Envelope);
-    });
-    SceneData.Refresh(GetWorld(),true);
+    },ActiveWarehouseId);
+    if(UsesGHSScene()) SceneData.Refresh(GetWorld(),true);
     NextRefresh=GetWorld()->GetTimeSeconds()+2;
     UE_LOG(LogTemp,Display,TEXT("GHS_TWIN_UI_STARTED %s"),*GetWorld()->GetMapName());
 }
@@ -237,8 +250,8 @@ void UGHSTwinHUDWidget::ReceiveInventoryResponse(const FString& Operation, const
     {
         const auto Data=Envelope->GetObjectField(TEXT("data"));
         auto* PC=Cast<AGHSWarehousePlayerController>(GetOwningPlayer());
-        const bool bApplied=PC && PC->StorageCapacity && PC->StorageCapacity->ApplyLiveInventory(bScenePage?TEXT("page"):Operation,*Data);
-        if (bApplied && InventoryApi) InventoryApi->RememberLocations(Operation,*Data);
+        const bool bApplied=UsesGHSScene() && PC && PC->StorageCapacity && PC->StorageCapacity->ApplyLiveInventory(bScenePage?TEXT("page"):Operation,*Data);
+        if ((bApplied || !UsesGHSScene()) && InventoryApi) InventoryApi->RememberLocations(Operation,*Data);
         if (bScenePage)
         {
             if (bApplied)
@@ -266,7 +279,15 @@ void UGHSTwinHUDWidget::ReceiveInventoryResponse(const FString& Operation, const
 }
 FString UGHSTwinHUDWidget::GetSnapshot() const
 {
-    if(!bRoofInspectionOnly) return SceneData.SnapshotJson(SelectedId);
+    if(UsesGHSScene()) return SceneData.SnapshotJson(SelectedId);
+    if(!bRoofInspectionOnly)
+    {
+        auto Data=MakeShared<FJsonObject>();Data->SetBoolField(TEXT("connected"),GetWorld()!=nullptr);
+        Data->SetStringField(TEXT("warehouseId"),ActiveWarehouseId);Data->SetStringField(TEXT("warehouse"),WarehouseBrand);
+        Data->SetStringField(TEXT("mapName"),GetWorld()?GetWorld()->GetMapName():FString());
+        Data->SetArrayField(TEXT("equipment"),{});Data->SetArrayField(TEXT("facilities"),{});
+        FString Json;FJsonSerializer::Serialize(Data,TJsonWriterFactory<>::Create(&Json));return Json;
+    }
     auto Snapshot=MakeShared<FJsonObject>();Snapshot->SetStringField(TEXT("mode"),TEXT("roof-inspection"));
     Snapshot->SetStringField(TEXT("warehouse"),WarehouseTitle);
     FString Json;FJsonSerializer::Serialize(Snapshot,TJsonWriterFactory<>::Create(&Json));return Json;
@@ -285,6 +306,8 @@ FString UGHSTwinHUDWidget::GetSceneControlsState() const
     Json->SetStringField(TEXT("density"),Density);Json->SetNumberField(TEXT("sequence"),double(SettingsSequence));
     if(!bRoofInspectionOnly)
     {
+        Json->SetStringField(TEXT("warehouseId"),ActiveWarehouseId);
+        Json->SetBoolField(TEXT("sceneBindings"),UsesGHSScene());
         Json->SetBoolField(TEXT("inventoryMode"),true);
     }
     Json->SetBoolField(TEXT("roofClosed"),R && R->IsRoofClosed());Json->SetBoolField(TEXT("roofOpening"),R && R->IsOpening());
@@ -306,6 +329,7 @@ void UGHSTwinHUDWidget::PushSceneControls(const FString& Notice,bool bForce)
 }
 void UGHSTwinHUDWidget::ApplySceneLayers()
 {
+    if(!UsesGHSScene()) return;
     SceneData.ApplyLayers(bEquipment,bRacks);
     if(auto* PC=Cast<AGHSWarehousePlayerController>(GetOwningPlayer());PC && PC->StorageCapacity) PC->StorageCapacity->SetStorageVisible(bRacks);
     if(!SelectedId.IsEmpty() && !SceneData.IsObjectVisible(SelectedId)) ClearSelection();
@@ -326,6 +350,11 @@ void UGHSTwinHUDWidget::PushSnapshot(bool bExplicitSelection,bool bForce)
     TRACE_CPUPROFILER_EVENT_SCOPE(GHSTwinHUD_PushSnapshot);
     if(!Panel || !bBrowserReady || !bBrowserActive) return;
     FString Json;
+    if(!UsesGHSScene())
+    {
+        if(bForce) Panel->Evaluate(TEXT("window.twinReceive && window.twinReceive(")+GetSnapshot()+TEXT(");"));
+        return;
+    }
     if(SceneData.BuildSnapshotIfChanged(SelectedId,Json,bForce || bExplicitSelection))
         Panel->Evaluate(FString(bExplicitSelection?TEXT("window.twinSelect && window.twinSelect("):TEXT("window.twinReceive && window.twinReceive("))+Json+TEXT(");"));
 }
@@ -386,14 +415,14 @@ bool UGHSTwinHUDWidget::IsScenePoint(FVector2D Position) const
 {
     if(bInitialLayoutPending) return false;
     Position=Viewport.ToLogical(Position);
-    if(bRoofInspectionOnly) return Layout.IsScenePoint(Position) && !Inside(Position,ViewSize-FVector2D(60,156),FVector2D(40,132));
+    if(bRoofInspectionOnly) return Layout.IsScenePoint(Position) && !Inside(Position,ViewSize-FVector2D(72,198),FVector2D(52,174));
     if(IsReplayActive() && ReplayOverlaySlot && Inside(Position,ReplayOverlaySlot->GetPosition(),ReplayOverlaySlot->GetSize())) return false;
     if(auto* Replay=ReplaySession();Replay && Replay->IsExitPending()) return false;
     if(!Inside(Position,FVector2D(0,Layout.HeaderHeight),FVector2D(ViewSize.X,ViewSize.Y-Layout.HeaderHeight))) return false;
     if(IsSceneSearchVisible() && Inside(Position,GetSceneSearchPosition(),GetSceneSearchSize())) return false;
     if(bSearchOpen && !bSearchIsRemote && IsSceneSearchVisible() && Inside(Position,SearchLayout().Position,SearchLayout().Size)) return false;
-    if(bWarehouseMenuOpen && Inside(Position,FVector2D(24,Layout.HeaderHeight+110),WarehouseMenuSize)) return false;
-    if(FGHSTwinSceneChrome::IsHeadingPoint(Position,Layout.HeaderHeight)) return false;
+    if(bWarehouseMenuOpen && Inside(Position,FGHSTwinHeaderLayout::Calculate(ViewSize.X).RegionMenuPosition(),WarehouseMenuSize)) return false;
+    if(FGHSTwinHeaderLayout::Calculate(ViewSize.X).IsRegionButton(Position)) return false;
     // Input follows the visible moving panel, not the area it occupied when open.
     return PanelVisibilityProgress<=0 || !Inside(Position,GetPanelVisualPosition(),GetPanelVisualSize());
 }
@@ -416,7 +445,7 @@ void UGHSTwinHUDWidget::SearchChanged(const FText& Text)
 { PendingSearchText=Text.ToString().Left(128); bSearchPending=!bStreamSearchApplying; }
 void UGHSTwinHUDWidget::SetSearchOpen(bool bOpen)
 {
-    if(bRoofInspectionOnly) return;
+    if(!UsesGHSScene()) return;
     bSearchOpen=bOpen;bSearchStateDirty=true;if(!bStreamSearchApplying) {SearchRequestId=0;SearchClientId.Empty();}
     if(bOpen) {bSearchIsRemote=bStreamSearchApplying;bWarehouseMenuOpen=false;RefreshSearch();}
     PushSearchState(true);
@@ -465,6 +494,7 @@ bool UGHSTwinHUDWidget::HandleSearchKey(FKey Key)
 }
 bool UGHSTwinHUDWidget::SelectSearchResult(const FString& Id)
 {
+    if(!UsesGHSScene()) return false;
     if(!SceneData.MatchesSearch(SearchQuery,Id)) return false;
     if(!SelectObject(Id)) {RefreshSearch();PushSearchState(true);return false;}
     SetSearchOpen(false);return true;
@@ -504,7 +534,7 @@ void UGHSTwinHUDWidget::PushSearchState(bool bForce)
 }
 void UGHSTwinHUDWidget::HandleStreamSearch(const FString& Json)
 {
-    if(bRoofInspectionOnly) return;
+    if(!UsesGHSScene()) return;
     if(Json.Len()>4096) return;
     // The UE 5.4 browser frontend can reserve UTF-8-sized space while writing
     // UTF-16 code units. Chinese payloads consequently arrive with raw NUL
@@ -563,12 +593,17 @@ void UGHSTwinHUDWidget::Command(const FString& Json)
         if(InventoryApi) InventoryApi->Request(*Object);
         return;
     }
-    if(Action.StartsWith(TEXT("replay"))) {HandleReplayCommand(Action,Object);return;}
+    if(Action.StartsWith(TEXT("replay"))) {if(UsesGHSScene()) HandleReplayCommand(Action,Object);return;}
     if(IsReplayActive() && Action!=TEXT("report") && Action!=TEXT("ready") && Action!=TEXT("zoomIn") && Action!=TEXT("zoomOut") && Action!=TEXT("clear"))
         if(GuardReplayOperation(Json)) return;
     double Sequence=0;if(Object->TryGetNumberField(TEXT("sequence"),Sequence) && FMath::IsFinite(Sequence)) SettingsSequence=FMath::Max(SettingsSequence,int64(Sequence));
     if(Action!=TEXT("report") && Action!=TEXT("ready")) if(auto* PC=Cast<AGHSWarehousePlayerController>(GetOwningPlayer())) PC->CancelCameraDrag();
-    if(Action==TEXT("ready"))
+    if(Action==TEXT("returnWarehouseSelection"))
+    {
+        if(!Cast<AGHSGlobePlayerController>(GetOwningPlayer()))
+            UGameplayStatics::OpenLevel(this,TEXT("/Game/Maps/GHS_WarehousePortal"));
+    }
+    else if(Action==TEXT("ready"))
     {
         bBrowserReady=true;
         UpdateBrowserViewport(true);
@@ -680,7 +715,7 @@ void UGHSTwinHUDWidget::UpdateWarehousePOI()
     Anchor=Viewport.ToLogical(Anchor);
     if(!Layout.IsScenePoint(Anchor)) return;
     const FVector2D Size=WarehousePOISize;
-    FVector2D At=Anchor-FVector2D(Size.X*.5,104);
+    FVector2D At=Anchor-FVector2D(Size.X*.5,108);
     At.X=FMath::Clamp(At.X,Layout.ScenePosition.X+12,FMath::Max(Layout.ScenePosition.X+12,Layout.ScenePosition.X+Layout.SceneSize.X-Size.X-12));
     At.Y=FMath::Max(At.Y,bRoofInspectionOnly?12.:Layout.HeaderHeight+112.);
     if(!Layout.IsScenePoint(At+Size)) return;
@@ -730,6 +765,7 @@ void UGHSTwinHUDWidget::Focus(const FString& Id)
 void UGHSTwinHUDWidget::FocusRegion(const FString& Region)
 {
     if(IsReplayActive()) {auto Intent=MakeShared<FJsonObject>();Intent->SetStringField(TEXT("action"),TEXT("preset"));Intent->SetStringField(TEXT("value"),Region);FString Json;FJsonSerializer::Serialize(Intent,TJsonWriterFactory<>::Create(&Json));GuardReplayOperation(Json);return;}
+    if(!UsesGHSScene()) return;
     FVector Center,Extent; if(!SceneData.RegionBounds(Region,Center,Extent)) return;
     if(!bRacks) {bRacks=true;ApplySceneLayers();PushSceneControls(TEXT("已显示货架与货物"));}
     if(!IsInteriorAvailable()) {QueueInteriorAction(TEXT("region"),Region);return;}
@@ -750,8 +786,8 @@ bool UGHSTwinHUDWidget::HandleChromeClick(FVector2D Position)
     Position=Viewport.ToLogical(Position);
     if(bRoofInspectionOnly)
     {
-        const FVector2D At=ViewSize-FVector2D(60,156);
-        for(int32 I=0;I<3;++I) if(Inside(Position,At+FVector2D(0,I*46),FVector2D(40,40)))
+        const FVector2D At=ViewSize-FVector2D(72,198);
+        for(int32 I=0;I<3;++I) if(Inside(Position,At+FVector2D(0,I*61),FVector2D(52,52)))
         {
             if(I==0) Overview();
             else if(auto* Cam=Cast<AGHSWarehouseCameraPawn>(GetOwningPlayerPawn())) Cam->ZoomSteps(I==1?1:-1);
@@ -765,17 +801,29 @@ bool UGHSTwinHUDWidget::HandleChromeClick(FVector2D Position)
         if(SearchResults.IsValidIndex(Index)) SelectSearchResult(SearchResults[Index].Id);
         return true;
     }
-    if(FGHSTwinSceneChrome::IsHeadingPoint(Position,Layout.HeaderHeight))
+    const auto Header=FGHSTwinHeaderLayout::Calculate(ViewSize.X);
+    if(!Cast<AGHSGlobePlayerController>(GetOwningPlayer()) && Inside(Position,Header.ReturnButtonPosition,Header.ReturnButtonSize))
+    {
+        Command(TEXT("{\"action\":\"returnWarehouseSelection\"}"));return true;
+    }
+    if(UsesGHSScene() && FGHSTwinHeaderLayout::Calculate(ViewSize.X).IsRegionButton(Position))
     { bWarehouseMenuOpen=!bWarehouseMenuOpen;SetSearchOpen(false);return true; }
     if(bWarehouseMenuOpen)
     {
-        const bool bInside=Inside(Position,FVector2D(24,Layout.HeaderHeight+110),WarehouseMenuSize);
-        bWarehouseMenuOpen=false;if(bInside) return true;
+        const FVector2D Menu=FGHSTwinHeaderLayout::Calculate(ViewSize.X).RegionMenuPosition();
+        bWarehouseMenuOpen=false;
+        if(Inside(Position,Menu,WarehouseMenuSize))
+        {
+            const int32 Row=FMath::FloorToInt((Position.Y-Menu.Y-6)/40);
+            if(Row==0) Command(TEXT("{\"action\":\"overview\"}"));
+            if(Row==1 || Row==2) FocusRegion(Row==1?TEXT("racks"):TEXT("floor"));
+            return true;
+        }
     }
     if(bSearchOpen && !Inside(Position,GetSceneSearchPosition(),GetSceneSearchSize())) SetSearchOpen(false);
     if(FGHSTwinHeaderLayout::Calculate(ViewSize.X).IsPanelButton(Position))
     { SetPanelCollapsed(!bPanelCollapsed); return true; }
-    const int32 TypeIndex=IsInteriorAvailable() && !IsReplayActive()?FGHSTwinSceneChrome::FilterAt(Position,Layout):INDEX_NONE;
+    const int32 TypeIndex=UsesGHSScene() && IsInteriorAvailable() && !IsReplayActive()?FGHSTwinSceneChrome::FilterAt(Position,Layout):INDEX_NONE;
     if(TypeIndex!=INDEX_NONE)
     {
         PointFilter=TypeIndex==1?TEXT("rack"):TypeIndex==2?TEXT("truck"):TypeIndex==3?TEXT("charger"):TEXT("all");
@@ -811,6 +859,7 @@ bool UGHSTwinHUDWidget::HandleSceneClick(FVector2D Position)
         // Bounds-based equipment picking must never run through an opaque or dissolving roof.
         return true;
     }
+    if(!UsesGHSScene()) return true;
     for(int32 I=VisibleLabels.Num()-1; I>=0; --I) if(Inside(LogicalPosition,Labels[VisibleLabels[I]].Position,Labels[VisibleLabels[I]].Size))
     {
         const auto& Label=Labels[VisibleLabels[I]];
@@ -833,7 +882,7 @@ void UGHSTwinHUDWidget::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
     Super::NativeTick(Geometry,DeltaSeconds);
     // Wall time must continue while scene simulation is paused, and must never
     // inherit the viewer's or deployment server's local time zone.
-    WarehouseClock.Refresh(FDateTime::UtcNow());
+    WarehouseClock.Refresh(FDateTime::UtcNow(),WarehouseTimeZone);
     const FVector2D AllocatedSize=Geometry.GetLocalSize();
     if(AllocatedSize.X<1 || AllocatedSize.Y<1) return;
     FVector2D Pixels=AllocatedSize;
@@ -923,12 +972,12 @@ void UGHSTwinHUDWidget::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
     // Search uses the same eased edge as the scene controls. Keep its dimensions
     // and responsive visibility stable while the drawer moves so it cannot snap
     // or suddenly appear at the final frame of the animation.
-    if(SearchSlot) { SearchSlot->SetPosition(PanelMotion.SceneSearchPosition(ViewSize)); SearchSlot->SetSize(FVector2D(FMath::Max(0.,FMath::Min(360.,Expanded.SceneSize.X-160)),48)); }
+    if(SearchSlot) { SearchSlot->SetPosition(PanelMotion.SceneSearchPosition(ViewSize)); SearchSlot->SetSize(FVector2D(FMath::Max(0.,FMath::Min(332.,Expanded.SceneSize.X-160)),46)); }
     if(SearchBox) SearchBox->SetVisibility(Expanded.SceneSize.X>=720 ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     const double Now=GetWorld()->GetTimeSeconds();
     {
         TRACE_CPUPROFILER_EVENT_SCOPE(GHSTwinHUD_SceneRefresh);
-        if(!IsReplayActive())
+        if(UsesGHSScene() && !IsReplayActive())
         {
             SceneData.MaintainCache(128);
             if(Now>=NextRefresh) { SceneData.Refresh(GetWorld(),true); PushSnapshot(); NextRefresh=Now+2; }
@@ -967,6 +1016,7 @@ void UGHSTwinHUDWidget::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
     }
     if(bReplayPOIs) ClearReplayPOIs();
     UpdateWarehousePOI();
+    if(!UsesGHSScene()) return;
     UpdateSelectedScreenBounds();
     if(!bInterior || !bShowPOIs || !GetOwningPlayer())
     { VisibleLabels.Reset();PreviousVisibleLabels.Reset();PreviousPositions.Reset();LabelAges.Reset();return; }
@@ -1007,10 +1057,9 @@ void UGHSTwinHUDWidget::UpdateReplayPOIs(float DeltaSeconds)
     TArray<FBox2D> Blocked,Occupied;
     Blocked.Reserve(14);Occupied.Reserve(GHSReplay::DeviceCount);
     auto Block=[&](FVector2D At,FVector2D Size){if(Size.X>0 && Size.Y>0) Blocked.Add(FBox2D(At,At+Size));};
-    Block(FVector2D(24,Layout.HeaderHeight+16),FVector2D(256,84));
     if(IsSceneSearchVisible()) Block(GetSceneSearchPosition(),GetSceneSearchSize());
     if(bSearchOpen && !bSearchIsRemote && IsSceneSearchVisible()) Block(SearchLayout().Position,SearchLayout().Size);
-    if(bWarehouseMenuOpen) Block(FVector2D(24,Layout.HeaderHeight+110),WarehouseMenuSize);
+    if(bWarehouseMenuOpen) Block(FGHSTwinHeaderLayout::Calculate(ViewSize.X).RegionMenuPosition(),WarehouseMenuSize);
     if(PanelVisibilityProgress>0) Block(GetPanelVisualPosition(),GetPanelVisualSize());
     Block(GetSceneControlsPosition(),FVector2D(48,132));
     FVector2D Anchors[GHSReplay::DeviceCount];bool Projected[GHSReplay::DeviceCount]={};
@@ -1027,8 +1076,8 @@ void UGHSTwinHUDWidget::UpdateReplayPOIs(float DeltaSeconds)
             L.bAlert=Kind==GHSReplayPOI::EStatus::Fault;
             L.Accent=C(Kind==GHSReplayPOI::EStatus::Fault?TEXT("B53743"):Kind==GHSReplayPOI::EStatus::Waiting?TEXT("92580D"):Kind==GHSReplayPOI::EStatus::Idle?TEXT("64748B"):TEXT("087B68"));
             L.TitleMetrics=GHSTwinTypography::Measure(L.DisplayTitle,Font(14));L.StateMetrics=GHSTwinTypography::Measure(L.State,Font(12));
-            L.BadgeWidth=FMath::Max(40.,L.StateMetrics.Size.X+16.);
-            L.Size=FVector2D(FMath::Max(220.,40+L.TitleMetrics.Size.X+16+L.BadgeWidth+12),42);
+            L.BadgeWidth=FMath::Max(60.,L.StateMetrics.Size.X+24.);
+            L.Size=FVector2D(FMath::Max(200.,55+L.TitleMetrics.Size.X+12+L.BadgeWidth+8),45);
         }
         L.bSelected=L.Id==Session->GetSelectedId();L.bFollowing=L.Id==Session->GetFollowId();
         if(!P.Visible) continue;
@@ -1088,7 +1137,7 @@ void UGHSTwinHUDWidget::RebuildPOICandidates(bool bAggregate)
     {
         FLabel L;L.Id=P.Id;L.Text=P.Title;L.Kind=P.Kind;L.Status=P.Status;L.WorldLocation=P.Location;L.bAlert=P.bAlert;
         L.bRegion=P.Id.StartsWith(TEXT("REGION:"));L.bGroup=P.Id.StartsWith(TEXT("GROUP:"));
-        L.Size=FVector2D(L.bRegion?176:L.bGroup?246:236,42);
+
         L.DisplayTitle=L.bRegion || L.bGroup?L.Text:L.Id.Len()<22?L.Id:TEXT("货架物料");
         L.State=TEXT("待接入");L.Accent=C(TEXT("8490A2"));
         if(L.Status==TEXT("running") || L.Status==TEXT("charging")) {L.State=L.Status==TEXT("charging")?TEXT("充电中"):TEXT("运行");L.Accent=C(TEXT("087B68"));}
@@ -1099,7 +1148,8 @@ void UGHSTwinHUDWidget::RebuildPOICandidates(bool bAggregate)
         else if(L.Status==TEXT("scene")) {L.State=TEXT("场景");L.Accent=C(TEXT("356BFA"));}
         if(L.bGroup && !L.bAlert) L.State=TEXT("设备");
         L.TitleMetrics=GHSTwinTypography::Measure(L.DisplayTitle,Font(14));L.StateMetrics=GHSTwinTypography::Measure(L.State,Font(12));
-        L.BadgeWidth=FMath::Max(40.,L.StateMetrics.Size.X+16.);
+        L.BadgeWidth=FMath::Max(60.,L.StateMetrics.Size.X+24.);
+        L.Size=FVector2D(L.bRegion?174.:FMath::Max(L.bGroup?232.:200.,55+L.TitleMetrics.Size.X+12+L.BadgeWidth+8),45);
         Labels.Add(MoveTemp(L));
     }
 }
@@ -1148,11 +1198,11 @@ void UGHSTwinHUDWidget::UpdateVisiblePOIs(float DeltaSeconds,bool bRelayout)
         FVector2D At=Screen-FVector2D(Size.X*.5,Size.Y+28);
         if(!Layout.IsScenePoint(At-FVector2D(4,4)) || !Layout.IsScenePoint(At+Size+FVector2D(4,4)) || At.Y<Layout.HeaderHeight+64) continue;
         bool Overlap=false;const FVector2D Original=At;
-        const int32 Attempts=L.bGroup || L.bRegion?7:1;
+        const int32 Attempts=Selected || L.bGroup || L.bRegion?7:1;
         for(int32 Attempt=0;Attempt<Attempts;++Attempt)
         {
             At=Original+FVector2D(0,Attempt==0?0:((Attempt+1)/2)*60*(Attempt%2?-1:1));
-            Overlap=!Layout.IsScenePoint(At) || !Layout.IsScenePoint(At+Size) || At.Y<Layout.HeaderHeight+110;
+            Overlap=!Layout.IsScenePoint(At) || !Layout.IsScenePoint(At+Size) || At.Y<Layout.HeaderHeight+66;
             Overlap|=FGHSTwinSceneChrome::Overlaps(At,Size,Layout);
             if(Inside(Screen,At-FVector2D(14,14),Size+FVector2D(28,28))) Overlap=true;
             if(!Selected && bSelectedScreenBoundsValid && At.X<SelectedMax.X && At.X+Size.X>SelectedMin.X && At.Y<SelectedMax.Y && At.Y+Size.Y>SelectedMin.Y) Overlap=true;
@@ -1164,10 +1214,17 @@ void UGHSTwinHUDWidget::UpdateVisiblePOIs(float DeltaSeconds,bool bRelayout)
             if(!Overlap) break;
         }
         if(Overlap && !Selected) continue;
-        // Scene headings and filters always win, including over selected labels.
+        // Check the final smoothed point against the same view and UI constraints as placement.
         if(FGHSTwinSceneChrome::Overlaps(At,Size,Layout)) continue;
         if(auto* Previous=PreviousPositions.Find(L.Id)) At=GHSHUDMotion::FollowPosition(*Previous,At,DeltaSeconds);
-        if(FGHSTwinSceneChrome::Overlaps(At,Size,Layout)) continue;
+        if(FGHSTwinSceneChrome::Overlaps(At,Size,Layout) || !Layout.IsScenePoint(At) || !Layout.IsScenePoint(At+Size)) continue;
+        bool bCovered=false;
+        for(const int32 ExistingIndex:VisibleLabels)
+        {
+            const auto& E=Labels[ExistingIndex];
+            if(FBox2D(At,At+Size).Intersect(FBox2D(E.Position-FVector2D(4),E.Position+E.Size+FVector2D(4)))) {bCovered=true;break;}
+        }
+        if(bCovered) continue;
         PreviousPositions.Add(L.Id,At);Current.Add(L.Id);
         float& Age=LabelAges.FindOrAdd(L.Id);Age+=DeltaSeconds;
         L.Position=At;L.Anchor=Screen;L.bSelected=Selected;L.bHovered=bCursor && Inside(LogicalCursor,At,Size);
@@ -1181,7 +1238,7 @@ FString UGHSTwinHUDWidget::GetPOIReport() const
     TArray<TSharedPtr<FJsonValue>> Items;
     if(ShouldDrawWarehousePOI())
     {
-        auto Item=MakeShared<FJsonObject>();Item->SetStringField(TEXT("id"),bRoofInspectionOnly?TEXT("WAREHOUSE:MPR"):TEXT("WAREHOUSE:GHS"));
+        auto Item=MakeShared<FJsonObject>();Item->SetStringField(TEXT("id"),TEXT("WAREHOUSE:")+WarehouseBrand);
         Item->SetStringField(TEXT("title"),WarehouseTitle);
         Item->SetStringField(TEXT("icon"),TEXT("warehouse"));Item->SetNumberField(TEXT("x"),WarehousePOIPosition.X);Item->SetNumberField(TEXT("y"),WarehousePOIPosition.Y);
         Item->SetNumberField(TEXT("width"),WarehousePOISize.X);Item->SetNumberField(TEXT("height"),WarehousePOISize.Y);Items.Add(MakeShared<FJsonValueObject>(Item));
@@ -1208,7 +1265,7 @@ FString UGHSTwinHUDWidget::GetPOIReport() const
         Items.Add(MakeShared<FJsonValueObject>(Item));
     }
     auto Root=MakeShared<FJsonObject>(); Root->SetArrayField(TEXT("labels"),Items); Root->SetNumberField(TEXT("selectionStroke"),6);
-    Root->SetStringField(TEXT("pointFilter"),PointFilter);
+    Root->SetStringField(TEXT("pointFilter"),PointFilter);Root->SetStringField(TEXT("warehouseId"),ActiveWarehouseId);
     Root->SetBoolField(TEXT("replay"),IsReplayActive());
     Root->SetBoolField(TEXT("interiorAvailable"),IsInteriorAvailable());
     Root->SetStringField(TEXT("pendingNavigation"),PendingInteriorAction);
@@ -1222,7 +1279,7 @@ FString UGHSTwinHUDWidget::GetPOIReport() const
         const auto Header=FGHSTwinHeaderLayout::Calculate(ViewSize.X);
         auto Clock=MakeShared<FJsonObject>();
         Clock->SetStringField(TEXT("time"),WarehouseClock.TimeText);Clock->SetStringField(TEXT("date"),WarehouseClock.DateText);
-        Clock->SetStringField(TEXT("zone"),TEXT("America/Los_Angeles"));Clock->SetNumberField(TEXT("headerHeight"),Header.Height);
+        Clock->SetStringField(TEXT("zone"),WarehouseTimeZone);Clock->SetNumberField(TEXT("headerHeight"),Header.Height);
         Clock->SetNumberField(TEXT("width"),ViewSize.X);Clock->SetNumberField(TEXT("addressX"),Header.AddressPosition.X);Clock->SetNumberField(TEXT("addressY"),Header.AddressPosition.Y);
         Clock->SetNumberField(TEXT("clockX"),Header.ClockPosition.X);Clock->SetNumberField(TEXT("clockY"),Header.ClockPosition.Y);
         Root->SetObjectField(TEXT("warehouseClock"),Clock);
@@ -1256,110 +1313,125 @@ int32 UGHSTwinHUDWidget::NativePaint(const FPaintArgs& Args,const FGeometry& G,c
     { Color.A*=DrawOpacity;FSlateDrawElement::MakeText(Elements,++Layer,G.ToPaintGeometry(FVector2D(600,Size+10),FSlateLayoutTransform(At)),Value,Font(Size),ESlateDrawEffect::None,Color); };
     auto Line=[&](FVector2D A,FVector2D B,FLinearColor Color,float Width=1.f)
     { FSlateDrawElement::MakeLines(Elements,++Layer,G.ToPaintGeometry(),TArray<FVector2D>{A,B},ESlateDrawEffect::None,Color,true,Width); };
+    const FLinearColor Blue=C(TEXT("2569F0")),Ink=C(TEXT("222222")),Muted=C(TEXT("626367")),Pale=C(TEXT("E0EAF8")),EdgeColor=C(TEXT("DADDE3"));
+    auto Caption=[&](FVector2D At,const FString& Value,int Size,double Height,FLinearColor Color)
+    {Text(At+FVector2D(0,GHSTwinTypography::Measure(Value,Font(Size)).CenteredOriginY(Height)),Value,Size,Color);};
+    auto WarehouseIcon=[&](FVector2D At,double Scale,FLinearColor Color)
+    {
+        auto Stroke=[&](FVector2D A,FVector2D B){Line(At+A*Scale,At+B*Scale,Color,1.6f);};
+        Stroke({0,7},{10,1});Stroke({10,1},{20,7});Stroke({2,7},{2,19});Stroke({2,19},{18,19});Stroke({18,19},{18,7});
+        Stroke({6,19},{6,10});Stroke({6,10},{14,10});Stroke({14,10},{14,19});Stroke({6,14},{14,14});
+    };
     auto DrawWarehousePOI=[&]()
     {
         if(ShouldDrawWarehousePOI())
         {
             DrawOpacity=RoofHUDMotion.WarehouseOpacity();
             const FVector2D At=WarehousePOIPosition,Anchor=WarehousePOIAnchor,Size=WarehousePOISize;
-            const FLinearColor Blue=C(TEXT("356BFA"));
-            Line(At+FVector2D(Size.X*.5,Size.Y),Anchor,Blue.CopyWithNewOpacity(.65f*DrawOpacity),1.25f);
-            Box(Anchor-FVector2D(15,7),FVector2D(30,14),FLinearColor::White,7,Blue.CopyWithNewOpacity(.45f));
+            const bool Opening=Roof()->IsOpening();
+            Line(At+FVector2D(Size.X*.5,Size.Y),Anchor,Blue.CopyWithNewOpacity(DrawOpacity),2);
+            Box(Anchor-FVector2D(11,5),FVector2D(22,10),FLinearColor::White,5,Blue);
             Box(Anchor-FVector2D(3,3),FVector2D(6,6),Blue,3);
-            Box(At+FVector2D(0,3),Size,FLinearColor(.05,.10,.18,.065),10);
-            Box(At,Size,FLinearColor::White,10,bWarehousePOIHovered?Blue:C(TEXT("D6DFEC")),bWarehousePOIHovered?2.f:1.f);
-            Box(At+FVector2D(12,14),FVector2D(28,28),C(TEXT("EDF3FF")),7);
-            const FVector2D Icon=At+FVector2D(15,17);
-            auto WarehouseLine=[&](FVector2D A,FVector2D B){Line(Icon+A,Icon+B,Blue.CopyWithNewOpacity(DrawOpacity),1.5f);};
-            WarehouseLine({0,7},{11,1});WarehouseLine({11,1},{22,7});WarehouseLine({2,7},{2,21});WarehouseLine({20,7},{20,21});WarehouseLine({2,21},{20,21});
-            WarehouseLine({7,21},{7,11});WarehouseLine({7,11},{15,11});WarehouseLine({15,11},{15,21});WarehouseLine({7,15},{15,15});
-            const bool bOpening=Roof()->IsOpening();
-            const auto Title=GHSTwinTypography::Measure(WarehouseTitle,Font(14));
-            const double TitleY=bOpening?7+Title.CenteredOriginY(22):Title.CenteredOriginY(Size.Y);
-            Text(At+FVector2D(52,TitleY),WarehouseTitle,14,C(TEXT("25364B")));
-            if(bOpening)
-            {
-                const FString Status=TEXT("正在打开");
-                const auto Subtitle=GHSTwinTypography::Measure(Status,Font(12));
-                Text(At+FVector2D(52,30+Subtitle.CenteredOriginY(18)),Status,12,C(TEXT("536478")));
-            }
-            Line(At+FVector2D(204,22),At+FVector2D(210,28),Blue.CopyWithNewOpacity(DrawOpacity),1.5f);Line(At+FVector2D(210,28),At+FVector2D(204,34),Blue.CopyWithNewOpacity(DrawOpacity),1.5f);
+            Box(At+FVector2D(0,3),Size,FLinearColor(.03,.05,.08,.09),18);
+            Box(At,Size,Opening?Blue:FLinearColor::White,18,bWarehousePOIHovered || Opening?Blue:EdgeColor,bWarehousePOIHovered?2:1);
+            Box(At+FVector2D(9,9),FVector2D(40,40),Opening?FLinearColor::White:Pale,20);
+            WarehouseIcon(At+FVector2D(18,18),1.1,Blue.CopyWithNewOpacity(DrawOpacity));
+            FString Code,Title;
+            if(!WarehouseTitle.Split(TEXT(" · "),&Code,&Title)) {Code=bRoofInspectionOnly?TEXT("MPR"):TEXT("GHS");Title=WarehouseTitle;}
+            Caption(At+FVector2D(60,0),Code,12,58,Opening?FLinearColor::White:Blue);
+            Caption(At+FVector2D(102,0),Opening?TEXT("打开中"):Title,14,58,Opening?FLinearColor::White:Ink);
+            const FVector2D Arrow=At+FVector2D(161,13.5);
+            Box(Arrow,FVector2D(31,31),Opening?FLinearColor::White:bWarehousePOIHovered?Pale:C(TEXT("F5F7FC")),15.5f);
+            Line(Arrow+FVector2D(13,10),Arrow+FVector2D(18,15.5),Blue.CopyWithNewOpacity(DrawOpacity),1.75f);
+            Line(Arrow+FVector2D(18,15.5),Arrow+FVector2D(13,21),Blue.CopyWithNewOpacity(DrawOpacity),1.75f);
             DrawOpacity=1.f;
         }
     };
     if(bRoofInspectionOnly)
     {
         DrawWarehousePOI();
-        const FVector2D Controls=ViewSize-FVector2D(60,156);
+        const FVector2D Controls=ViewSize-FVector2D(72,198);
         const TCHAR* Captions[]={TEXT("复位"),TEXT("+"),TEXT("-")};
         for(int32 I=0;I<3;++I)
         {
-            const FVector2D At=Controls+FVector2D(0,I*46);
-            Box(At,FVector2D(40,40),FLinearColor::White,10,C(TEXT("D6DFEC")));
+            const FVector2D At=Controls+FVector2D(0,I*61);
+            Box(At,FVector2D(52,52),FLinearColor::White,16,EdgeColor);
             const int32 Size=I==0?12:22;const auto Metrics=GHSTwinTypography::Measure(Captions[I],Font(Size));
-            Text(At+FVector2D((40-Metrics.Size.X)*.5,Metrics.CenteredOriginY(40)),Captions[I],Size,C(TEXT("356BFA")));
+            Text(At+FVector2D((52-Metrics.Size.X)*.5,Metrics.CenteredOriginY(52)),Captions[I],Size,C(TEXT("356BFA")));
         }
         return Layer;
     }
     const auto Header=FGHSTwinHeaderLayout::Calculate(ViewSize.X);
-    const FLinearColor HeaderMuted=C(TEXT("B3C1D1")),HeaderIcon=C(TEXT("8BAFFF"));
-    auto HeaderText=[&](FVector2D At,const FString& Value,int Size,double RowHeight,FLinearColor Ink)
-    { Text(At+FVector2D(0,GHSTwinTypography::Measure(Value,Font(Size)).CenteredOriginY(RowHeight)),Value,Size,Ink); };
-    Box(FVector2D::ZeroVector,FVector2D(ViewSize.X,Layout.HeaderHeight),C(TEXT("172333")));
-    const double LogoY=(Header.BrandRowHeight-21)*.5;
-    Box(FVector2D(22,LogoY),FVector2D(9,9),C(TEXT("356BFA")),1); Box(FVector2D(34,LogoY),FVector2D(9,9),C(TEXT("78A3FF")),1); Box(FVector2D(22,LogoY+12),FVector2D(9,9),C(TEXT("78A3FF")),1); Box(FVector2D(34,LogoY+12),FVector2D(9,9),C(TEXT("356BFA")),1);
-    HeaderText(FVector2D(57,0),Header.bCompactBrand?TEXT("GHS 数字孪生"):TEXT("GHS 仓储数字孪生"),17,Header.BrandRowHeight,FLinearColor::White);
-    if(Header.bSingleRow)
+    Box(FVector2D::ZeroVector,FVector2D(ViewSize.X,Header.Height),C(TEXT("E8EDF5")));
+    Box(FVector2D(10,7),FVector2D(ViewSize.X-20,Header.Height-14),FLinearColor::White,16,EdgeColor);
+    if(!Cast<AGHSGlobePlayerController>(GetOwningPlayer()))
     {
-        Line(FVector2D(Header.AddressPosition.X-20,18),FVector2D(Header.AddressPosition.X-20,46),C(TEXT("354253")));
-        Line(FVector2D(ViewSize.X-128,18),FVector2D(ViewSize.X-128,46),C(TEXT("354253")));
+        Box(Header.ReturnButtonPosition,Header.ReturnButtonSize,Pale,20);
+        const auto Back=Header.ReturnButtonPosition+FVector2D(18,20);
+        Line(Back,Back+FVector2D(6,-6),Blue,1.5);Line(Back,Back+FVector2D(6,6),Blue,1.5);Line(Back,Back+FVector2D(14,0),Blue,1.5);
+        Caption(Header.ReturnButtonPosition+FVector2D(44,0),TEXT("返回仓库选择"),11,40,Blue);
     }
+    if(Header.BrandPosition.Y<60) Line({190,21},{190,47},EdgeColor);
+    Box(Header.BrandPosition,FVector2D(38,38),Pale,12);
+    WarehouseIcon(Header.BrandPosition+FVector2D(9,9),1,Blue);
+    Caption(Header.BrandPosition+FVector2D(51,0),WarehouseBrand+TEXT(" 仓库"),16,38,Ink);
     const FVector2D Address=Header.AddressPosition,Clock=Header.ClockPosition;
-    // Small line icons match the existing native HUD; no icon texture or tick is needed.
-    auto HeaderPath=[&](FVector2D At,std::initializer_list<FVector2D> Points)
-    { TArray<FVector2D> P;for(const auto& V:Points) P.Add(At+V);FSlateDrawElement::MakeLines(Elements,++Layer,G.ToPaintGeometry(),P,ESlateDrawEffect::None,HeaderIcon,true,1.3f); };
-    HeaderPath(Address+FVector2D(0,15),{{8,18},{2,10},{1,6},{3,2},{8,0},{13,2},{15,6},{14,10},{8,18}});
-    HeaderPath(Address+FVector2D(0,15),{{8,4},{5,7},{8,10},{11,7},{8,4}});
-    HeaderText(Address+FVector2D(28,0),TEXT("17335 Glen Helen Pkwy"),13,23,FLinearColor::White);
-    HeaderText(Address+FVector2D(28,25),TEXT("San Bernardino, CA 92407 美国"),11,19,HeaderMuted);
-    TArray<FVector2D> Circle;
-    for(int32 I=0;I<=20;++I) {const double A=I*2.*PI/20.;Circle.Add(Clock+FVector2D(8+8*FMath::Cos(A),23+8*FMath::Sin(A)));}
-    FSlateDrawElement::MakeLines(Elements,++Layer,G.ToPaintGeometry(),Circle,ESlateDrawEffect::None,HeaderIcon,true,1.3f);
-    HeaderPath(Clock+FVector2D(8,23),{{0,-5},{0,0},{4,2}});
-    HeaderText(Clock+FVector2D(28,0),TEXT("仓库当地时间"),11,23,HeaderMuted);
-    // Each digit has a fixed advance, so even fallback fonts cannot jitter the clock.
-    double DigitX=Clock.X+130;
+    if(Header.bSingleRow)
+        Caption(Address,WarehouseStreet+TEXT(" · ")+WarehouseCity,11,38,Muted);
+    else
+    {
+        Caption(Address,WarehouseStreet,11,22,Ink);
+        Caption(Address+FVector2D(0,22),WarehouseCity,10,20,Muted);
+    }
+    const FVector2D ClockIcon=Clock+FVector2D(9,19);
+    Box(ClockIcon-FVector2D(8,8),FVector2D(16,16),FLinearColor::White,8,Muted,1.5);
+    Line(ClockIcon,ClockIcon+FVector2D(0,-5),Muted,1.5);Line(ClockIcon,ClockIcon+FVector2D(4,2),Muted,1.5);
+    const double ClockY=Header.bSingleRow?0.:1.;
+    Caption(Clock+FVector2D(26,ClockY),TEXT("仓库当地时间"),10,Header.bSingleRow?38:22,Muted);
+    double DigitX=Clock.X+(Header.bSingleRow?116:118);
     for(const TCHAR Ch:WarehouseClock.TimeText)
     {
-        const FString Glyph=FString::Chr(Ch);const double Cell=Ch==TEXT(':')?7:15;
-        const double Width=GHSTwinTypography::Measure(Glyph,Font(19)).Size.X;
-        HeaderText(FVector2D(DigitX+(Cell-Width)*.5,Clock.Y),Glyph,19,23,FLinearColor::White);DigitX+=Cell;
+        const FString Glyph=FString::Chr(Ch);const double Cell=Ch==TEXT(':')?7:13;
+        const double W=GHSTwinTypography::Measure(Glyph,Font(16)).Size.X;
+        Caption(FVector2D(DigitX+(Cell-W)*.5,Clock.Y+ClockY),Glyph,16,Header.bSingleRow?38:22,Ink);DigitX+=Cell;
     }
-    // The bundled CJK font lacks the mathematical minus glyph; use its normal
-    // hyphen for the visible offset instead of rendering a missing-glyph box.
-    HeaderText(Clock+FVector2D(28,25),WarehouseClock.DateText.Replace(TEXT("−"),TEXT("-")),11,19,HeaderMuted);
-    HeaderText(Header.PanelButtonPosition+FVector2D(10,0),bPanelCollapsed?TEXT("展开面板"):TEXT("收起面板"),12,Header.PanelButtonSize.Y,FLinearColor::White);
-    Box(FVector2D(24,Layout.HeaderHeight+16),FVector2D(256,84),FLinearColor::White,12,C(TEXT("DFE7F2")));
-    Text(FVector2D(48,Layout.HeaderHeight+28),TEXT("GHS"),22,C(TEXT("25364B")));
-    FString Area=SceneData.LocationLabel(SelectedId);
-    if(Area.IsEmpty()) Area=ActiveRegionId==TEXT("REGION:racks")?TEXT("货架区域"):ActiveRegionId==TEXT("REGION:floor")?TEXT("地堆区域"):TEXT("全部区域");
-    Text(FVector2D(48,Layout.HeaderHeight+65),Area.Left(12),11,C(TEXT("5B6C82")));
-    Line(FVector2D(252,Layout.HeaderHeight+53),FVector2D(257,Layout.HeaderHeight+58),C(TEXT("5B6C82")),1.5);
-    Line(FVector2D(257,Layout.HeaderHeight+58),FVector2D(262,Layout.HeaderHeight+53),C(TEXT("5B6C82")),1.5);
-    if(IsInteriorAvailable() && !IsReplayActive() && FGHSTwinSceneChrome::FiltersVisible(Layout))
+    FString Date=WarehouseClock.DateText;
+    int32 Offset=INDEX_NONE;if(Date.FindChar(TEXT('('),Offset)) Date=Date.Left(Offset).TrimEnd();
+    Caption(Clock+(Header.bSingleRow?FVector2D(224,0):FVector2D(26,23)),Date,10,Header.bSingleRow?38:19,Muted);
+    const auto Region=Header.RegionPosition;
+    Box(Region,Header.RegionSize,FLinearColor::White,14,bWarehouseMenuOpen?Blue:EdgeColor);
+    Box(Region+FVector2D(6,5),FVector2D(28,28),Pale,10);
+    WarehouseIcon(Region+FVector2D(12,11),.8,Blue);
+    const FString Area=ActiveRegionId==TEXT("REGION:racks")?TEXT("货架区域"):ActiveRegionId==TEXT("REGION:floor")?TEXT("地堆区域"):TEXT("全部区域");
+    Caption(Region+FVector2D(44,0),Area,12,38,Ink);
+    if(UsesGHSScene())
     {
-        Text(FVector2D(32,Layout.HeaderHeight+116),TEXT("按类型查看"),11,C(TEXT("5B6C82")));
+        const auto Chevron=Region+FVector2D(Header.RegionSize.X-25,17);
+        Line(Chevron,Chevron+FVector2D(5,5),Muted,1.5);Line(Chevron+FVector2D(5,5),Chevron+FVector2D(10,0),Muted,1.5);
+    }
+    Box(Header.PanelButtonPosition,Header.PanelButtonSize,C(TEXT("F5F7FC")),19);
+    const FVector2D PanelIcon=Header.PanelButtonPosition+FVector2D(15,11);
+    Box(PanelIcon,FVector2D(17,16),FLinearColor::White,3,Ink,1.4);
+    Line(PanelIcon+FVector2D(11,1),PanelIcon+FVector2D(11,15),Ink,1.4);
+    Caption(Header.PanelButtonPosition+FVector2D(41,0),bPanelCollapsed?TEXT("展开面板"):TEXT("收起面板"),11,38,Ink);
+    if(UsesGHSScene() && IsInteriorAvailable() && !IsReplayActive() && FGHSTwinSceneChrome::FiltersVisible(Layout))
+    {
         const TCHAR* Names[]={TEXT("全部设备"),TEXT("货架区域"),TEXT("装卸车辆"),TEXT("充电设施")};
         const TCHAR* Filters[]={TEXT("all"),TEXT("rack"),TEXT("truck"),TEXT("charger")};
-        for(int I=0;I<4;++I) { const FVector2D At=FGHSTwinSceneChrome::FilterPosition(Layout.HeaderHeight,I); Box(At,FGHSTwinSceneChrome::FilterSize(),FLinearColor::White,FGHSTwinSceneChrome::CornerRadius,C(PointFilter==Filters[I]?TEXT("356BFA"):TEXT("E5EAF2")),PointFilter==Filters[I]?3.f:1.f); Text(At+FVector2D(15,12),Names[I],11,C(PointFilter==Filters[I]?TEXT("356BFA"):TEXT("25364B"))); }
+        for(int I=0;I<4;++I)
+        {
+            const auto At=FGHSTwinSceneChrome::FilterPosition(Layout.HeaderHeight,I);
+            const bool Selected=PointFilter==Filters[I];
+            Box(At,FGHSTwinSceneChrome::FilterSize(),Selected?Pale:FLinearColor::White,16,Selected?Blue:EdgeColor);
+            Caption(At+FVector2D(13,0),Names[I],11,36,Selected?Blue:Ink);
+        }
     }
     if(IsInteriorAvailable() && bSelectedScreenBoundsValid && Layout.IsScenePoint((SelectedScreenMin+SelectedScreenMax)*.5))
     {
         // Tick already projected the eight model corners for POI avoidance.
         FVector2D Min=SelectedScreenMin,Max=SelectedScreenMax;
         Min.X=FMath::Max(Min.X,8.);Min.Y=FMath::Max(Min.Y,Layout.HeaderHeight+8);Max.X=FMath::Min(Max.X,Layout.SceneSize.X-8);Max.Y=FMath::Min(Max.Y,Layout.ScenePosition.Y+Layout.SceneSize.Y-8);
-        const FLinearColor Blue=C(TEXT("356BFA"));
-        for(const float Width:{9.f,6.f}) for(int I=0;I<4;++I) {const FVector2D P(I&1?Max.X:Min.X,I&2?Max.Y:Min.Y);const FLinearColor Ink=Width>6?FLinearColor::White:Blue;Line(P,P+FVector2D(I&1?-28:28,0),Ink,Width);Line(P,P+FVector2D(0,I&2?-28:28),Ink,Width);}
+        for(const float Width:{9.f,6.f}) for(int I=0;I<4;++I) {const FVector2D P(I&1?Max.X:Min.X,I&2?Max.Y:Min.Y);const FLinearColor CornerInk=Width>6?FLinearColor::White:Blue;Line(P,P+FVector2D(I&1?-28:28,0),CornerInk,Width);Line(P,P+FVector2D(0,I&2?-28:28),CornerInk,Width);}
     }
     DrawWarehousePOI();
     // Render stems beneath every card. A tag moved below its anchor connects
@@ -1371,7 +1443,7 @@ int32 UGHSTwinHUDWidget::NativePaint(const FPaintArgs& Args,const FGeometry& G,c
         const FLinearColor Accent=L.Accent;
         const FVector2D Edge(FMath::Clamp(L.Anchor.X,L.Position.X,L.Position.X+L.Size.X),
             FMath::Clamp(L.Anchor.Y,L.Position.Y,L.Position.Y+L.Size.Y));
-        Line(Edge,L.Anchor,Accent.CopyWithNewOpacity(.6f*L.Opacity));
+        Line(Edge,L.Anchor,(L.bRegion || L.bSelected?Blue:C(TEXT("AEBBCD"))).CopyWithNewOpacity(L.Opacity),2);
         FSlateDrawElement::MakeLines(Elements,++Layer,G.ToPaintGeometry(FVector2D(24,10),FSlateLayoutTransform(L.Anchor)),UnitAnchorEllipse(),ESlateDrawEffect::None,Accent.CopyWithNewOpacity(.55f*L.Opacity),true,1.f);
         Box(L.Anchor-FVector2D(3,3),FVector2D(6,6),Accent.CopyWithNewOpacity(L.Opacity),3);
     }
@@ -1380,13 +1452,16 @@ int32 UGHSTwinHUDWidget::NativePaint(const FPaintArgs& Args,const FGeometry& G,c
         const FLabel& L=Labels[Index];
         auto Fade=[&](FLinearColor Color){Color.A*=L.Opacity;return Color;};
         const FLinearColor Accent=L.Accent;
-        const FLinearColor Blue=C(TEXT("356BFA"));
-        Box(L.Position+FVector2D(0,3),L.Size,Fade(FLinearColor(.08,.15,.25,.055)),FGHSTwinSceneChrome::CornerRadius);
-        Box(L.Position,L.Size,Fade(L.bSelected?Blue:FLinearColor::White),FGHSTwinSceneChrome::CornerRadius,Fade(L.bFollowing?C(TEXT("36B5C6")):L.bSelected || L.bHovered?Blue:C(TEXT("DFE7F2"))),L.bFollowing?2.5f:L.bHovered?1.5f:1.f);
-        // Type marks follow the approved 24-unit line-icon system, not a generic status dot.
-        const FVector2D IconAt=L.Position+FVector2D(12,12); const FLinearColor Ink=Fade(L.bSelected?FLinearColor::White:Accent);
+        const bool Fault=Accent==C(TEXT("B53743")),Warning=Accent==C(TEXT("92580D")),Running=Accent==C(TEXT("087B68"));
+        const bool Neutral=L.Status==TEXT("offline") || L.State==TEXT("待接入") || L.State==TEXT("待机");
+        const auto BadgeFill=C(Fault?TEXT("FFE6EB"):Warning?TEXT("FFF0D4"):Running?TEXT("EAF5EC"):Neutral?TEXT("EFF0F2"):TEXT("E0EAF8"));
+        Box(L.Position+FVector2D(0,3),L.Size,Fade(FLinearColor(.03,.05,.08,.08)),15);
+        Box(L.Position,L.Size,Fade(L.bSelected?C(TEXT("F0F5FF")):FLinearColor::White),15,Fade(L.bSelected || L.bHovered || L.bFollowing?Blue:EdgeColor),L.bSelected?2:1);
+        Box(L.Position+FVector2D(6,6),FVector2D(33,33),Fade(L.bSelected?Blue:Neutral?C(TEXT("E9ECF0")):Pale),13);
+        const FVector2D IconAt=L.Position+FVector2D(13,13);
+        const FLinearColor IconInk=Fade(L.bSelected?FLinearColor::White:Neutral?Muted:Blue);
         auto Path=[&](std::initializer_list<FVector2D> Points)
-        { TArray<FVector2D> P; for(const auto& V:Points) P.Add(IconAt+V*.75); FSlateDrawElement::MakeLines(Elements,++Layer,G.ToPaintGeometry(),P,ESlateDrawEffect::None,Ink,true,1.5f); };
+        { TArray<FVector2D> P; for(const auto& V:Points) P.Add(IconAt+V*.75); FSlateDrawElement::MakeLines(Elements,++Layer,G.ToPaintGeometry(),P,ESlateDrawEffect::None,IconInk,true,1.5f); };
         if(L.Kind==TEXT("agv"))
         {Path({{4,9},{20,9},{20,19},{4,19},{4,9}});Path({{8,9},{8,5},{16,5},{16,9}});Path({{12,5},{12,2}});Path({{1,12},{4,12}});Path({{20,12},{23,12}});Path({{9,12},{9,16}});Path({{15,12},{15,16}});}
         else if(L.Kind==TEXT("forklift") || L.Kind==TEXT("stacker"))
@@ -1399,23 +1474,32 @@ int32 UGHSTwinHUDWidget::NativePaint(const FPaintArgs& Args,const FGeometry& G,c
         {Path({{2,3},{22,3},{22,22}});Path({{2,3},{2,22}});Path({{2,12},{22,12}});Path({{2,21},{22,21}});Path({{5,5},{10,5},{10,10},{5,10},{5,5}});Path({{14,14},{19,14},{19,19},{14,19},{14,14}});}
         else
         {Path({{3,7},{12,2},{21,7},{21,18},{12,23},{3,18},{3,7},{12,12},{21,7}});Path({{12,12},{12,23}});Path({{8,4},{17,9}});}
-        Text(L.Position+FVector2D(40,L.TitleMetrics.CenteredOriginY(L.Size.Y)),L.DisplayTitle,14,Fade(L.bSelected?FLinearColor::White:C(TEXT("25364B"))));
-        if(!L.bRegion)
+        Text(L.Position+FVector2D(50,L.TitleMetrics.CenteredOriginY(L.Size.Y)),L.DisplayTitle,14,Fade(Ink));
+        if(L.bRegion)
         {
-            const FVector2D BadgeAt=L.Position+FVector2D(L.Size.X-L.BadgeWidth-12,(L.Size.Y-24)*.5);
-            Box(BadgeAt,FVector2D(L.BadgeWidth,24),Fade(C(TEXT("F0F4F9"))),3);
-            Text(BadgeAt+FVector2D((L.BadgeWidth-L.StateMetrics.Size.X)*.5,L.StateMetrics.CenteredOriginY(24)),L.State,12,Fade(Accent));
+            const FVector2D Arrow=L.Position+FVector2D(L.Size.X-24,17);
+            Line(Arrow,Arrow+FVector2D(5,5),Fade(Blue),1.5);
+            Line(Arrow+FVector2D(5,5),Arrow+FVector2D(0,10),Fade(Blue),1.5);
+        }
+        else
+        {
+            const FVector2D BadgeAt=L.Position+FVector2D(L.Size.X-L.BadgeWidth-8,(L.Size.Y-25)*.5);
+            Box(BadgeAt,FVector2D(L.BadgeWidth,25),Fade(BadgeFill),12.5);
+            Text(BadgeAt+FVector2D((L.BadgeWidth-L.StateMetrics.Size.X)*.5,L.StateMetrics.CenteredOriginY(25)),L.State,12,Fade(Accent));
         }
     }
     if(WarehouseMenuProgress>0)
     {
         DrawOpacity=WarehouseMenuProgress*WarehouseMenuProgress*(3-2*WarehouseMenuProgress);
-        const FVector2D At(24,Layout.HeaderHeight+110-8*(1-DrawOpacity));
-        Box(At,WarehouseMenuSize,FLinearColor::White,12,C(TEXT("DFE7F2")));
-        Text(At+FVector2D(16,14),TEXT("切换仓库"),11,C(TEXT("5B6C82")));
-        Box(At+FVector2D(16,46),FVector2D(288,48),C(TEXT("EDF3FF")),12);
-        Text(At+FVector2D(32,60),TEXT("GHS · 当前仓库"),14,C(TEXT("356BFA")));
-        Text(At+FVector2D(16,116),TEXT("暂无其他仓库"),11,C(TEXT("5B6C82")));
+        const FVector2D At=Header.RegionMenuPosition()-FVector2D(0,8*(1-DrawOpacity));
+        Box(At,WarehouseMenuSize,FLinearColor::White,15,EdgeColor);
+        const TCHAR* Areas[]={TEXT("全部区域"),TEXT("货架区域"),TEXT("地堆区域")};
+        for(int32 I=0;I<3;++I)
+        {
+            const FVector2D Row=At+FVector2D(6,6+40*I);
+            if(Area==Areas[I]) Box(Row,FVector2D(WarehouseMenuSize.X-12,40),Pale,10);
+            Caption(Row+FVector2D(10,0),Areas[I],12,40,Area==Areas[I]?Blue:Ink);
+        }
     }
     if(SearchMenuProgress>0 && !bSearchIsRemote && IsSceneSearchVisible() && !SearchQuery.TrimStartAndEnd().IsEmpty())
     {

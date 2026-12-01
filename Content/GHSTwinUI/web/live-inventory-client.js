@@ -16,24 +16,27 @@ const object = o => o !== null && typeof o === 'object' && !Array.isArray(o);
 const businessReads = new Set(['healthLive','healthReady','warehouses','warehouse','integrity','order','orderLocations','datasets','businessOrders','orderActions','businessLocations','manifest','quality','chunk','job']);
 const businessWrites = new Set(['createJob','cancelJob']);
 
-function businessResponse(command,data) {
+const warehouseCodes={'108':'GHS_CA_US','66':'MPR_NJ_US'};
+function businessResponse(command,data,warehouseId) {
   const op=command.operation;
   const invalid=()=>{throw failure('invalid_business_response');};
-  if(op==='chunk'){if(!Array.isArray(data))invalid();return data;}
+  const foreign=row=>row?.warehouse_id!=null && String(row.warehouse_id)!==warehouseId;
+  if(op==='chunk'){if(!Array.isArray(data)||data.some(foreign))invalid();return data;}
   if(!object(data))invalid();
+  if(foreign(data))invalid();
   if(['warehouse','integrity','order','orderLocations','businessOrders','orderActions','businessLocations','job','manifest'].includes(op)
-      && String(data.warehouse_id)!=='108')invalid();
+      && String(data.warehouse_id)!==warehouseId)invalid();
   if(command.datasetId && op!=='quality' && data.dataset_id!==command.datasetId)invalid();
   if(command.orderCode && data.order_code!==command.orderCode)invalid();
   if(command.jobId && data.job_id!==command.jobId)invalid();
   const lists={warehouses:'warehouses',datasets:'datasets',businessOrders:'orders',orderActions:'actions',businessLocations:'locations',orderLocations:'locations',order:'planned_waypoints',manifest:'chunks'};
-  if(lists[op] && (!Array.isArray(data[lists[op]])||data[lists[op]].some(row=>!object(row))))invalid();
+  if(lists[op] && (!Array.isArray(data[lists[op]])||data[lists[op]].some(row=>!object(row)||(op!=='warehouses'&&foreign(row)))))invalid();
   for(const field of op==='order'?['observed_events','items','inactive_items']:op==='orderActions'?['segments']:op==='manifest'?['resources']:[]){
-    if(!Array.isArray(data[field])||data[field].some(row=>!object(row)))invalid();
+    if(!Array.isArray(data[field])||data[field].some(row=>!object(row)||foreign(row)))invalid();
   }
-  if(op==='warehouse'&&!object(data.warehouse)||op==='integrity'&&!object(data.counts))invalid();
+  if(op==='warehouse'&&(!object(data.warehouse)||foreign(data.warehouse)||data.warehouse.warehouse_code!=null&&data.warehouse.warehouse_code!==warehouseCodes[warehouseId])||op==='integrity'&&!object(data.counts))invalid();
   if((op==='healthLive'||op==='healthReady')&&typeof data.status!=='string')invalid();
-  if(op==='datasets'&&data.datasets.some(r=>String(r.warehouse_id)!=='108'||typeof r.dataset_id!=='string'||!r.dataset_id||
+  if(op==='datasets'&&data.datasets.some(r=>String(r.warehouse_id)!==warehouseId||typeof r.dataset_id!=='string'||!r.dataset_id||
     !Number.isSafeInteger(r.start_ts_ms)||!Number.isSafeInteger(r.end_ts_ms)||r.start_ts_ms<0||r.end_ts_ms<=r.start_ts_ms||r.end_ts_ms>8640000000000000))invalid();
   if(op==='createJob' && (typeof data.job_id!=='string'||!data.job_id))invalid();
   return data;
@@ -62,16 +65,18 @@ function stockCounts(row) {
   requireData(row.inventory_updated_at_utc8 === null || typeof row.inventory_updated_at_utc8 === 'string');
   return {recordCount:row.inventory_record_count, skuCount:row.sku_count, updatedAtMax:row.inventory_updated_at_utc8};
 }
-function location(row, withItems) {
+function location(row, withItems,warehouseId) {
   requireData(object(row) && validId(row.location_id) && (row.location_code === null || typeof row.location_code === 'string'));
+  requireData(row.warehouse_id==null||String(row.warehouse_id)===warehouseId);
   const stock = withItems ? row : row.inventory;
+  requireData(stock?.warehouse_id==null||String(stock.warehouse_id)===warehouseId);
   const counts = stockCounts(stock);
   const totals = amounts(stock, counts.recordCount === 0);
   const state = totals.quantity === 0 ? 'empty' : totals.quantity > 0 ? 'occupied' : 'unknown';
   const {inventory, items, ...fields} = row;
   for (const key of ['location_length','location_width','location_height']) fields[key+'_m'] = row[key];
   const result = {
-    id:row.location_id, code:row.location_code, warehouseId:'108', warehouseCode:'GHS_CA_US',
+    id:row.location_id, code:row.location_code, warehouseId, warehouseCode:warehouseCodes[warehouseId],
     state, emptyReason:counts.recordCount === 0 ? 'no_inventory_record' : null,
     quantity:totals.quantity, availableQuantity:totals.availableQuantity, ...counts, totals, fields
   };
@@ -81,6 +86,7 @@ function location(row, withItems) {
     const skus = new Set();
     result.items = items.map(item => {
       requireData(object(item) && validId(item.inventory_item_id) && !ids.has(item.inventory_item_id));
+      requireData(item.warehouse_id==null||String(item.warehouse_id)===warehouseId);
       requireData(item.sku === null || typeof item.sku === 'string');
       requireData(item.updated_at_utc8 === null || typeof item.updated_at_utc8 === 'string');
       ids.add(item.inventory_item_id);
@@ -91,18 +97,18 @@ function location(row, withItems) {
   }
   return result;
 }
-function parse(command, data) {
-  requireData(object(data) && data.warehouse_id === '108' && data.source_mode === 'adb');
+function parse(command, data,warehouseId='108') {
+  requireData(Object.hasOwn(warehouseCodes,warehouseId) && object(data) && data.warehouse_id === warehouseId && data.source_mode === 'adb');
   requireData(typeof data.source_read_at_utc === 'string' && Number.isFinite(Date.parse(data.source_read_at_utc)) &&
     typeof data.freshness_status === 'string' && data.freshness_status.length > 0 &&
     (data.complete_through_utc === null || typeof data.complete_through_utc === 'string' && Number.isFinite(Date.parse(data.complete_through_utc))));
   const source = {
-    mode:'api', sourceMode:data.source_mode, exportedAt:data.source_read_at_utc, readAt:data.source_read_at_utc,
+    mode:'api', warehouseId, sourceMode:data.source_mode, exportedAt:data.source_read_at_utc, readAt:data.source_read_at_utc,
     freshnessStatus:data.freshness_status, completeThrough:data.complete_through_utc, inventoryUpdatedAtMax:null
   };
   if (command.operation === 'page') {
     requireData(Array.isArray(data.locations) && data.locations.length <= command.limit);
-    const rows = data.locations.map(row => location(row,false));
+    const rows = data.locations.map(row => location(row,false,warehouseId));
     let previous = command.cursor;
     for (const row of rows) {
       requireData(larger(row.id,previous));
@@ -113,7 +119,7 @@ function parse(command, data) {
     return {rows, nextCursor, source};
   }
   if (command.operation === 'detail') {
-    const record = location(data.inventory,true);
+    const record = location(data.inventory,true,warehouseId);
     requireData(record.id === command.locationId);
     source.inventoryUpdatedAtMax = record.updatedAtMax;
     // This identifies the WMS record only. CAD bindings are verified by the caller.
@@ -121,6 +127,7 @@ function parse(command, data) {
   }
   requireData(command.operation === 'summary');
   const stock = data.inventory, counts = stockCounts(stock);
+  requireData(stock.warehouse_id==null||String(stock.warehouse_id)===warehouseId);
   const buckets = [stock.location_count,stock.stocked_location_count,stock.empty_location_count,stock.unverified_location_count];
   requireData(buckets.every(count) && buckets[0] === buckets[1]+buckets[2]+buckets[3]);
   source.inventoryUpdatedAtMax = counts.updatedAtMax;
@@ -145,7 +152,9 @@ function floorZoneRanges(directory){
   return ranges;
 }
 
-function createClient({send, floorZones, now=Date.now, setTimer=setTimeout, clearTimer=clearTimeout}) {
+function createClient({send, warehouseId='108', floorZones, now=Date.now, setTimer=setTimeout, clearTimer=clearTimeout}) {
+  const supported=Object.hasOwn(warehouseCodes,warehouseId);
+  const sceneBindings=warehouseId==='108';
   const cache = new Map(), pending = new Map(), waiting = new Map();
   const spacing = 5000, ttl = 60000;
   // Allow the native 35s inventory and 65s order reads time to deliver their result.
@@ -196,7 +205,7 @@ function createClient({send, floorZones, now=Date.now, setTimer=setTimeout, clea
         finish(reject,failure(typeof code === 'string' && code ? code : 'inventory_request_failed',status,retryAfter));
       });
       try {
-        Promise.resolve(send({action:'inventoryApi',requestId,...command})).catch(() => finish(reject,failure('inventory_bridge_unavailable')));
+        Promise.resolve(send({action:'inventoryApi',requestId,...command,warehouseId})).catch(() => finish(reject,failure('inventory_bridge_unavailable')));
       } catch {
         finish(reject,failure('inventory_bridge_unavailable'));
       }
@@ -208,13 +217,14 @@ function createClient({send, floorZones, now=Date.now, setTimer=setTimeout, clea
     for (let attempt=0; attempt<2; attempt++) {
       try {
         const data=await scheduled(command,deadline);
-        return businessReads.has(command.operation)||businessWrites.has(command.operation)?businessResponse(command,data):parse(command,data);
+        return businessReads.has(command.operation)||businessWrites.has(command.operation)?businessResponse(command,data,warehouseId):parse(command,data,warehouseId);
       } catch (error) {
         if (businessWrites.has(command.operation)||error.status !== 429 || attempt > 0 || nextStart+timeout > deadline) throw error;
       }
     }
   }
   function request(command, options) {
+    if(!supported)return Promise.reject(failure('unsupported_warehouse',400));
     const key = JSON.stringify(command);
     if (pending.has(key)) return pending.get(key);
     const write=businessWrites.has(command.operation);
@@ -242,21 +252,22 @@ function createClient({send, floorZones, now=Date.now, setTimer=setTimeout, clea
   }
   function business(operation,params={},options={}) {
     if((!businessReads.has(operation)&&!businessWrites.has(operation))||!object(params)||
-        ['action','operation','requestId'].some(key=>Object.hasOwn(params,key)))return Promise.reject(failure('invalid_business_request',400));
+        ['action','operation','requestId','warehouseId','warehouse_id'].some(key=>Object.hasOwn(params,key)))return Promise.reject(failure('invalid_business_request',400));
     return request({...params,operation},options);
   }
   async function lookupLocations(query){
+    if(!sceneBindings)return [];
     if(typeof query!=='string'||!query.trim()||query.length>128)throw failure('invalid_location_search');
     const data=await dispatch({operation:'lookupLocations',query:query.trim()});
     if(data?.warehouse_id!=='108'||!Array.isArray(data.locations)||data.locations.length>10)throw failure('invalid_location_search_response');
     return data.locations.map(row=>{
-      if(!validId(row?.location_id)||typeof row.location_code!=='string'||!row.location_code)throw failure('invalid_location_search_response');
+      if(!validId(row?.location_id)||typeof row.location_code!=='string')throw failure('invalid_location_search_response');
       return {id:row.location_id,code:row.location_code};
     });
   }
   // The native scene applies each page before acknowledging its count and cursor.
   const firstBatch=20;
-  const floorRanges=floorZoneRanges(floorZones);
+  const floorRanges=sceneBindings?floorZoneRanges(floorZones):[];
   const sync={running:false,inFlight:false,phase:'planning',cursor:'0',limit:firstBatch,rows:0,pages:0,rounds:0,lastCompleteAt:null,lastError:null,
     floorPreload:floorRanges.length?'pending':'none'};
   let floorDue=false,floorAttempts=0;
@@ -334,7 +345,7 @@ function createClient({send, floorZones, now=Date.now, setTimer=setTimeout, clea
     }finally{sync.inFlight=false;scheduleScene();notifyScene();}
   }
   function startSceneSync(){
-    if(sync.running)return;
+    if(sync.running||!sceneBindings)return;
     sync.running=true;sceneDue=Math.max(sceneDue,now()+250);
     if(startCursor===null&&!sync.inFlight)readScenePlan();else scheduleScene();
     notifyScene();
@@ -345,11 +356,13 @@ function createClient({send, floorZones, now=Date.now, setTimer=setTimeout, clea
     if(sceneTimer!==null)clearTimer(sceneTimer);
     sceneTimer=null;notifyScene();
   }
-  return {summary:options=>request({operation:'summary'},options),page,detail,receive,business,lookupLocations,startSceneSync,stopSceneSync,sceneSyncStatus,subscribeSceneSync};
+  return {warehouseId,warehouseCode:warehouseCodes[warehouseId],sceneBindings,summary:options=>request({operation:'summary'},options),page,detail,receive,business,lookupLocations,startSceneSync,stopSceneSync,sceneSyncStatus,subscribeSceneSync};
 }
 if (typeof module !== 'undefined' && module.exports) module.exports = {createClient,parse};
 else {
-  const client = createClient({floorZones:root.GHSFloorZones,send:command => root.ue.twin.command(JSON.stringify(command))});
+  const idParam=/(?:^|[?&])warehouseId=([^&]*)/.exec(root.location?.search||'');
+  const warehouseId=idParam?idParam[1]:'108';
+  const client = createClient({warehouseId,floorZones:warehouseId==='108'?root.GHSFloorZones:null,send:command => root.ue.twin.command(JSON.stringify(command))});
   root.GHSLiveInventory = client;
   root.twinInventoryResponse = client.receive;
 }

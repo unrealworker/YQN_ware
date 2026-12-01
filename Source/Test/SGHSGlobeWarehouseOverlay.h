@@ -19,8 +19,7 @@ struct FGHSGlobeScreenMarker
 /** Shared by painting and hit-test layout; camera distance is deliberately absent. */
 struct TEST_API FGHSGlobePOIGeometry
 {
-    static constexpr float PointDiameter = 20.f;
-    static constexpr float HaloDiameter = 36.f;
+    static constexpr float PointDiameter = 12.f;
     FVector2D CardPosition, CardSize, LineStart, LineEnd;
     static FGHSGlobePOIGeometry Make(FVector2D PointPixels, const FSlateRect& SceneRect, bool bCluster = false);
     static FGHSGlobePOIGeometry AvoidOverlaps(FVector2D PointPixels, const FSlateRect& SceneRect,

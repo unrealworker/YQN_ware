@@ -1,5 +1,4 @@
 #include "MPRSorterSimulationActor.h"
-#include "MPRSorterHUDWidget.h"
 #include "MPRWorkerPoseComponent.h"
 #include "MPRCadWorkerData.h"
 #include "MPRWorkerPresentationPolicy.h"
@@ -334,7 +333,7 @@ void AMPRSorterSimulationActor::BeginPlay()
         M.Simulation.SetPlaying(bAutoStart);
     }
     if(!BuildCartInstances()||!BuildWorkers()){bReady=false;SetActorTickEnabled(false);UE_LOG(LogTemp,Error,TEXT("MPR_SORTER: %s"),*Error);return;}
-    BuildCentralDistribution();SuppressLegacySpines();RefitCadWorktables();UpdateInstances();AttachPanel();
+    BuildCentralDistribution();SuppressLegacySpines();RefitCadWorktables();UpdateInstances();
     UE_LOG(LogTemp,Display,TEXT("MPR_SORTER: ready, 22 machines, 96 removable carts, two shared distribution loops / six CAD operators, 1632 scene cells; demonstration data."));
 }
 
@@ -665,19 +664,10 @@ void AMPRSorterSimulationActor::UpdateInstances()
     if(BinsChanged)for(auto* C:{BinParcels.Get(),ActiveLights.Get(),FullLights.Get()})C->MarkRenderStateDirty();
 }
 
-void AMPRSorterSimulationActor::AttachPanel()
-{
-    if(Panel||!bReady)return;
-    auto* PC=Cast<AGHSWarehousePlayerController>(UGameplayStatics::GetPlayerController(this,0));
-    if(!PC||!PC->IsLocalController())return;
-    Panel=CreateWidget<UMPRSorterHUDWidget>(PC,UMPRSorterHUDWidget::StaticClass());
-    if(Panel){Panel->InitializeSorter(this);Panel->AddToViewport(80);Panel->SetDesiredSizeInViewport(FVector2D(360,390));Panel->SetPositionInViewport(FVector2D(20,80),false);}
-}
-
 void AMPRSorterSimulationActor::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);if(!bReady)return;
-    AttachPanel();UpdateFocus();
+    UpdateFocus();
     for(auto& Worker:RuntimeWorkers)if(Worker)Worker->UpdatePresentationLOD();
     if(bAutomaticAdvance&&IsSimulationPlaying())
     { AdvanceFleet(DeltaSeconds);UpdateInstances(); }
@@ -730,8 +720,7 @@ bool AMPRSorterSimulationActor::AdvanceFleet(double WallSeconds)
     }
     ScheduleCartExchange();return true;
 }
-void AMPRSorterSimulationActor::EndPlay(const EEndPlayReason::Type Reason)
-{ if(Panel){Panel->RemoveFromParent();Panel=nullptr;}Super::EndPlay(Reason); }
+
 bool AMPRSorterSimulationActor::IsSimulationPlaying() const { return bReady&&Machines[0].Simulation.IsPlaying(); }
 bool AMPRSorterSimulationActor::IsAutomaticCollection() const { return bReady&&Machines[0].Simulation.IsAutoCollectEnabled(); }
 double AMPRSorterSimulationActor::GetSimulationRate() const { return bReady?Machines[0].Simulation.GetRate():1.; }
@@ -777,7 +766,7 @@ void AMPRSorterSimulationActor::UpdateFocus()
     Camera->FocusOnTarget(M.World.TransformPosition(FVector(0,0,105)),float((M.Half+M.Radius)*3.7),FRotator(-32,Yaw,0),FVector2D(Width,Height),FVector2D(Width*.61,Height*.53),.8f);
     PendingFocus=INDEX_NONE;
 }
-void AMPRSorterSimulationActor::SetPanelVisible(bool Visible){if(Panel)Panel->SetVisibility(Visible?ESlateVisibility::SelfHitTestInvisible:ESlateVisibility::Collapsed);}
+void AMPRSorterSimulationActor::SetPanelVisible(bool) {}
 void AMPRSorterSimulationActor::SetAutomaticAdvanceForDiagnostics(bool Enabled){if(Diagnostics())bAutomaticAdvance=Enabled;}
 bool AMPRSorterSimulationActor::AdvanceSimulationForDiagnostics(double Seconds)
 {if(!Diagnostics()||!bReady||!AdvanceFleet(Seconds))return false;UpdateInstances();return true;}
@@ -848,7 +837,7 @@ FString AMPRSorterSimulationActor::GetSimulationReportJson() const
     Root->SetStringField(TEXT("worker_presentation_policy"),TEXT("sorter_workers_only"));
     Root->SetNumberField(TEXT("refitted_cad_worktables"),RefittedCadWorktables);
     Root->SetNumberField(TEXT("refitted_cad_operator_stations"),RefittedCadOperatorStations);
-    Root->SetBoolField(TEXT("panel_attached"),Panel!=nullptr);
+    Root->SetBoolField(TEXT("panel_attached"),false);
     auto Ids=[](const std::vector<uint64_t>& Values)
     {TArray<TSharedPtr<FJsonValue>> Result;for(uint64_t Id:Values)Result.Add(MakeShared<FJsonValueNumber>(double(Id)));return Result;};
     auto Transform=[](const FTransform& T)

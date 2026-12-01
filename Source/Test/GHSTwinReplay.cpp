@@ -15,7 +15,7 @@ FString JString(const FString& Value)
 {auto Object=MakeShared<FJsonObject>();Object->SetStringField(TEXT("v"),Value);return WriteJson(Object);}
 }
 UGHSOrderReplaySession* UGHSTwinHUDWidget::ReplaySession() const
-{const auto* PC=Cast<AGHSWarehousePlayerController>(GetOwningPlayer());return PC?PC->OrderReplay.Get():nullptr;}
+{const auto* PC=Cast<AGHSWarehousePlayerController>(GetOwningPlayer());return UsesGHSScene() && PC?PC->OrderReplay.Get():nullptr;}
 bool UGHSTwinHUDWidget::IsReplayActive() const {const auto* Session=ReplaySession();return Session && Session->IsReplaying();}
 FString UGHSTwinHUDWidget::GetReplayState() const
 {const auto* Session=ReplaySession();return Session?Session->GetStateJson():TEXT("{\"active\":false}");}

@@ -1,0 +1,18 @@
+.view-devices .device-state {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 3px 10px;
+  border-radius: 14px;
+  font-weight: 500;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.view-devices .device-state.unconnected { background: #eef1f5; color: #687384 }
+.view-devices .device-state .icon { width: 14px; height: 14px; flex: none }
+.view-devices .device-record img { object-position: center; background: #edf0f3 }
+.detail-device .device-preview img { object-position: 50% 53% }
+.view-alerts .alert-service { background: #f5f7fa }
+.view-alerts .alert-service .btn { background: #2569f0; color: white; border: 0; border-radius: 20px }

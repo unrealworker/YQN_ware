@@ -10,6 +10,21 @@ function harness(replies){
  }}});
  return {ui,calls,act:(cmd,value)=>ui.action({cmd,value})};
 }
+test('MPR order and dataset views reject a different warehouse and expose actual readiness on demand',async()=>{
+ const calls=[];
+ const ui=create({client:{warehouseId:'66',warehouseCode:'MPR_NJ_US',business:async op=>{
+  calls.push(op);
+  if(op==='order')return {warehouse_id:'108',order_code:'GHS-HIDDEN',items:[]};
+  if(op==='datasets')return {datasets:[ds]};
+  return {status:'ok',query_source_ready:false};
+ }}});
+ await ui.searchOrder('MPR-LOOKUP');
+ assert.match(ui.render('orders'),/业务响应与当前查询不一致/);assert.doesNotMatch(ui.render('orders'),/GHS-HIDDEN/);
+ await ui.action({cmd:'healthReady'});
+ assert.match(ui.render('orders'),/MPR_NJ_US/);assert.match(ui.render('orders'),/可连接/);assert.match(ui.render('orders'),/未就绪/);
+ await ui.action({cmd:'datasets'});assert.match(ui.render('trace'),/业务响应与当前查询不一致/);assert.doesNotMatch(ui.render('trace'),/SET-1/);
+ assert.deepEqual(calls,['order','healthReady','datasets']);
+});
 test('order queries use the exact code and UTC window; a changed order clears prior locations',async()=>{
  const {ui,calls,act}=harness({orderLocations:p=>({order_code:p.orderCode,locations:[{location_code:'LOC-OLD'}]}),order:p=>({order_code:p.orderCode,items:[{sku:'<unsafe>'}],observed_events:[]})});
  ui.input('orderCode','OLD');await act('orderLocations');

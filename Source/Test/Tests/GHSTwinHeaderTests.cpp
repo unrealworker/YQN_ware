@@ -11,7 +11,7 @@ bool FGHSTwinHeaderReflow::RunTest(const FString&)
 {
     auto Intersects=[](FVector2D A,FVector2D AS,FVector2D B,FVector2D BS)
     { return A.X<B.X+BS.X && A.X+AS.X>B.X && A.Y<B.Y+BS.Y && A.Y+AS.Y>B.Y; };
-    for(double Width:{320.,390.,440.,563.,564.,600.,639.,640.,800.,999.,1000.,1024.,1249.,1250.,1366.,1920.,2560.})
+    for(double Width:{320.,390.,440.,563.,564.,600.,639.,640.,800.,999.,1000.,1024.,1249.,1250.,1366.,1540.,1634.,1635.,1920.,2560.})
     {
         const auto H=FGHSTwinHeaderLayout::Calculate(Width);
         const auto Scene=FGHSTwinLayout::Calculate(FVector2D(Width,900));
@@ -23,17 +23,19 @@ bool FGHSTwinHeaderReflow::RunTest(const FString&)
             TestFalse(TEXT("Information does not toggle the panel"),H.IsPanelButton(Item.Key+Item.Value*.5));
             TestFalse(TEXT("Information cannot select objects behind the header"),Scene.IsScenePoint(Item.Key+Item.Value*.5));
         }
+        for(const auto& Pair:{TPair<FVector2D,FVector2D>(H.AddressPosition,H.AddressSize),TPair<FVector2D,FVector2D>(H.ClockPosition,H.ClockSize),TPair<FVector2D,FVector2D>(H.BrandPosition,H.BrandSize),TPair<FVector2D,FVector2D>(H.PanelButtonPosition,H.PanelButtonSize)})
+            TestFalse(TEXT("Region selector stays clear of other controls"),Intersects(H.RegionPosition,H.RegionSize,Pair.Key,Pair.Value));
         TestFalse(TEXT("Return never covers the address"),Intersects(H.ReturnButtonPosition,H.ReturnButtonSize,H.AddressPosition,H.AddressSize));
         TestFalse(TEXT("Return never covers the clock"),Intersects(H.ReturnButtonPosition,H.ReturnButtonSize,H.ClockPosition,H.ClockSize));
-        TestFalse(TEXT("Return never covers the brand"),Intersects(H.ReturnButtonPosition,H.ReturnButtonSize,FVector2D(22,0),FVector2D(H.bCompactBrand?184:258,H.BrandRowHeight)));
-        TestTrue(TEXT("Return uses the compact header footprint"),H.ReturnButtonSize.Equals(FVector2D(136,36)));
+        TestFalse(TEXT("Return never covers the brand"),Intersects(H.ReturnButtonPosition,H.ReturnButtonSize,H.BrandPosition,H.BrandSize));
+        TestTrue(TEXT("Return uses the compact header footprint"),H.ReturnButtonSize.Equals(FVector2D(152,40)));
         TestTrue(TEXT("Panel toggle center remains clickable"),H.IsPanelButton(H.PanelButtonPosition+H.PanelButtonSize*.5));
         TestFalse(TEXT("Below toggle is not another toggle target"),H.IsPanelButton(H.PanelButtonPosition+H.PanelButtonSize+FVector2D(-8,1)));
         TestEqual(TEXT("Scene begins below the complete header"),Scene.ScenePosition.Y,H.Height);
     }
-    TestEqual(TEXT("1000 pixel header moves information below the return control"),FGHSTwinHeaderLayout::Calculate(1000).Height,112.);
-    TestEqual(TEXT("1249 pixel header retains safe two-row layout"),FGHSTwinHeaderLayout::Calculate(1249).Height,112.);
-    TestEqual(TEXT("1250 pixel header fits a single row"),FGHSTwinHeaderLayout::Calculate(1250).Height,64.);
+    TestEqual(TEXT("1000 pixel header moves information below the return control"),FGHSTwinHeaderLayout::Calculate(1000).Height,116.);
+    TestEqual(TEXT("1249 pixel header retains safe two-row layout"),FGHSTwinHeaderLayout::Calculate(1249).Height,116.);
+    TestEqual(TEXT("1540 pixel header fits a single row"),FGHSTwinHeaderLayout::Calculate(1540).Height,68.);
     return true;
 }
 

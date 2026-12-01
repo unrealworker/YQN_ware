@@ -847,7 +847,8 @@ void AGHSGlobePlayerController::TickPortalSmokeTest()
             SmokeError=TEXT("Warehouse HUD or closed roof was not initialized");
         if(WarehouseMarkers||CountryLabels||WarehouseOverlay)
             SmokeError=TEXT("Portal allocated globe annotations");
-        const bool ExpectedHeader=FCString::Strcmp(Id,TEXT("ghs-ca"))==0;
+        const auto* DestinationDefinition=Registry.Find(Id);
+        const bool ExpectedHeader=DestinationDefinition && DestinationDefinition->Features.Contains(TEXT("warehouse-ui"));
         if(IsReturnInHeader()!=ExpectedHeader||!GlobeHUD||!GlobeHUD->Browser)
             SmokeError=TEXT("Warehouse return control has the wrong header placement mode");
         else

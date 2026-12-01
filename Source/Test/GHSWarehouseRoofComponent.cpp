@@ -92,8 +92,6 @@ void UGHSWarehouseRoofComponent::InitializeRoof()
     bool bHasGHSRoof=false;
     for(TActorIterator<AActor> It(GetWorld());It;++It)
         bHasGHSRoof|=It->ActorHasTag(TEXT("GHS_WarehouseRoof"));
-    // Existing performance captures intentionally exclude interaction and HUD setup.
-    if(!bHasGHSRoof && FParse::Param(FCommandLine::Get(),TEXT("MPRProfile"))) return;
     bMPRRoof=!bHasGHSRoof;
     const FName Tag=bMPRRoof?TEXT("MPR_Roof"):TEXT("GHS_WarehouseRoof");
     for(TActorIterator<AActor> It(GetWorld());It;++It)

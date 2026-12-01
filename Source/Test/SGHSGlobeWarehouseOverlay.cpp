@@ -20,7 +20,7 @@ const FSlateFontInfo& MarkerFont()
     static const auto Composite = MakeShared<FCompositeFont>(TEXT("Regular"),
         FPaths::ProjectContentDir() / TEXT("GHSNormalWarehouse/HUD/Fonts/DroidSansFallback.ttf"),
         EFontHinting::Default, EFontLoadingPolicy::LazyLoad);
-    static const FSlateFontInfo Font(Composite, 14);
+    static const FSlateFontInfo Font(Composite, 11);
     return Font;
 }
 
@@ -82,15 +82,15 @@ public:
         {
             ChildSlot[SNew(SHorizontalBox)
                 + SHorizontalBox::Slot().FillWidth(1.f)
-                [SNew(SGlobeInputButton, InputSource).ButtonStyle(ButtonStyle).ContentPadding(FMargin(48, 0, 4, 0))
+                [SNew(SGlobeInputButton, InputSource).ButtonStyle(ButtonStyle).ContentPadding(FMargin(25, 0, 0, 0))
                     .HAlign(HAlign_Fill).VAlign(VAlign_Center)
                     .OnClicked_Lambda([Activate, Handler = Args._OnSelect] { return Activate(Handler); })
                     .ToolTipText_Lambda([this] { return FText::FromString(TEXT("选择 ") + Marker->Name); })
                     [SNew(STextBlock).Font(MarkerFont()).OverflowPolicy(ETextOverflowPolicy::Ellipsis)
-                        .ColorAndOpacity_Lambda([this] { return Marker->bSelected ? FLinearColor::White : Color(TEXT("10254F")); })
-                        .Text_Lambda([this] { return FText::FromString(Marker->Name); })]]
+                        .ColorAndOpacity_Lambda([this] { return Marker->bSelected ? FLinearColor::White : Color(TEXT("222222")); })
+                        .Text_Lambda([this] { return FText::FromString(Marker->Name.EndsWith(TEXT("仓库"))?Marker->Name.LeftChop(2):Marker->Name); })]]
                 + SHorizontalBox::Slot().AutoWidth()
-                [SNew(SBox).WidthOverride(36)
+                [SNew(SBox).WidthOverride(16)
                     [SNew(SGlobeInputButton, InputSource).ButtonStyle(ButtonStyle).ContentPadding(0)
                         .OnClicked_Lambda([Activate, Handler = Args._OnEnter] { return Activate(Handler); })
                         .ToolTipText_Lambda([this] { return FText::FromString(TEXT("进入 ") + Marker->Name); })]]];
@@ -103,30 +103,28 @@ public:
         const FVector2D Size = G.GetLocalSize();
         const bool Selected = Marker->bSelected || Marker->IsCluster();
         const bool Focused = HasFocusedDescendants();
-        const FLinearColor Accent = Color(TEXT("2E70FF"));
+        const FLinearColor Accent = Color(TEXT("2569F0"));
         const FLinearColor Tint = Style.GetColorAndOpacityTint();
         auto Box = [&](FVector2D At, FVector2D Dimensions, FLinearColor Fill, float Radius, FLinearColor Border, float Width)
         {
             const FSlateRoundedBoxBrush Brush(FLinearColor::White, Radius, Border * Tint, Width);
             FSlateDrawElement::MakeBox(Elements, ++Layer, G.ToPaintGeometry(Dimensions, FSlateLayoutTransform(At)), &Brush, ESlateDrawEffect::None, Fill * Tint);
         };
-        Box(FVector2D(0, 3), Size, FLinearColor(0.01, .04, .12, .18), 11, FLinearColor::Transparent, 0);
-        Box(FVector2D::ZeroVector, Size, Selected ? Accent : FLinearColor::White, 10,
-            Focused ? Color(TEXT("79B5FF")) : (Selected ? Color(TEXT("91C2FF")) : Color(TEXT("D3E2F3"))), Focused ? 3 : 1);
+        Box(FVector2D(0, 3), Size, FLinearColor(0.02, .03, .05, .09), 18, FLinearColor::Transparent, 0);
+        Box(FVector2D::ZeroVector, Size, Selected ? Accent : FLinearColor::White, 18,
+            Focused ? Color(TEXT("79B5FF")) : (Selected ? Color(TEXT("91C2FF")) : (IsHovered()?Accent:Color(TEXT("DADDE3")))), Focused ? 3 : 1);
         if (!Marker->IsCluster())
         {
             const FLinearColor Ink = Selected ? FLinearColor::White : Accent;
-            Box(FVector2D(8, 8), FVector2D(32, 32), Selected ? FLinearColor(1, 1, 1, .16) : Color(TEXT("E7EFFF")), 7, FLinearColor::Transparent, 0);
             auto Line = [&](std::initializer_list<FVector2D> Points)
             {
                 TArray<FVector2D> Path; for (const auto& P : Points) Path.Add(P);
                 FSlateDrawElement::MakeLines(Elements, ++Layer, G.ToPaintGeometry(), Path, ESlateDrawEffect::None, Ink * Tint, true, 1.6f);
             };
-            Line({{15, 21}, {24, 14}, {33, 21}});
-            Line({{17, 20}, {17, 34}, {31, 34}, {31, 20}});
-            Line({{21, 34}, {21, 24}, {27, 24}, {27, 34}});
-            Line({{22, 27}, {26, 27}}); Line({{22, 30}, {26, 30}});
-            Line({{Size.X - 21, 19}, {Size.X - 16, 24}, {Size.X - 21, 29}});
+            Line({{8,17},{16,12},{23,17}});
+            Line({{10,17},{10,27},{22,27},{22,17}});
+            Line({{14,27},{14,20},{18,20},{18,27}});
+            Line({{Size.X-13,17},{Size.X-10,20},{Size.X-13,23}});
         }
         return SCompoundWidget::OnPaint(Args, G, Clip, Elements, Layer + 1, Style, Enabled);
     }
@@ -173,13 +171,13 @@ void FGHSGlobeAnnotationFade::Advance(float DeltaSeconds)
 FGHSGlobePOIGeometry FGHSGlobePOIGeometry::Make(FVector2D Point, const FSlateRect& Rect, bool Cluster)
 {
     FGHSGlobePOIGeometry Result;
-    Result.CardSize = Cluster ? FVector2D(48, 40) : FVector2D(248, 48);
-    Result.CardPosition = Point + (Cluster ? -Result.CardSize * .5 : FVector2D(-156, -92));
+    Result.CardSize = Cluster ? FVector2D(48, 40) : FVector2D(124, 40);
+    Result.CardPosition = Point + (Cluster ? -Result.CardSize * .5 : FVector2D(-62, -76));
     const bool Below = !Cluster && Result.CardPosition.Y < Rect.Top + 8;
     if (Below) Result.CardPosition.Y = Point.Y + 44;
     Result.CardPosition.X = FMath::Clamp(Result.CardPosition.X, double(Rect.Left + 8), FMath::Max(double(Rect.Left + 8), Rect.Right - Result.CardSize.X - 8));
     Result.CardPosition.Y = FMath::Clamp(Result.CardPosition.Y, double(Rect.Top + 8), FMath::Max(double(Rect.Top + 8), Rect.Bottom - Result.CardSize.Y - 8));
-    Result.LineEnd = FVector2D(FMath::Clamp(Point.X - 30, Result.CardPosition.X + 12, Result.CardPosition.X + Result.CardSize.X - 12),
+    Result.LineEnd = FVector2D(FMath::Clamp(Point.X, Result.CardPosition.X + 12, Result.CardPosition.X + Result.CardSize.X - 12),
         Result.CardPosition.Y + (Below ? 0 : Result.CardSize.Y));
     Result.LineStart = Point + (Result.LineEnd - Point).GetSafeNormal() * (PointDiameter * .5);
     return Result;
@@ -218,7 +216,7 @@ FGHSGlobePOIGeometry FGHSGlobePOIGeometry::AvoidOverlaps(FVector2D Point, const 
             if (Try(Preferred.Y + I * Step) || Try(Preferred.Y - I * Step)) break;
     }
     const bool Below = Result.CardPosition.Y > Point.Y;
-    Result.LineEnd = FVector2D(FMath::Clamp(Point.X - 30, Result.CardPosition.X + 12,
+    Result.LineEnd = FVector2D(FMath::Clamp(Point.X, Result.CardPosition.X + 12,
         Result.CardPosition.X + Result.CardSize.X - 12), Result.CardPosition.Y + (Below ? 0 : Result.CardSize.Y));
     Result.LineStart = Point + (Result.LineEnd - Point).GetSafeNormal() * (PointDiameter * .5);
     return Result;
@@ -349,14 +347,9 @@ int32 SGHSGlobeWarehouseOverlay::OnPaint(const FPaintArgs& Args, const FGeometry
         const auto& Layout = Entry.Layout;
         const TArray<FVector2D> Line{Layout.LineStart * Unit, Layout.LineEnd * Unit};
         // Slate line thickness is already measured in render pixels.
-        FSlateDrawElement::MakeLines(Elements, ++Layer, G.ToPaintGeometry(), Line, ESlateDrawEffect::None, FLinearColor(.015, .07, .18, .55) * Tint, true, 3.5f);
-        FSlateDrawElement::MakeLines(Elements, ++Layer, G.ToPaintGeometry(), Line, ESlateDrawEffect::None, FLinearColor::White * Tint, true, 1.5f);
-        Circle(Marker.PointPixels, FGHSGlobePOIGeometry::HaloDiameter, Color(TEXT("277BFF")).CopyWithNewOpacity(.14f));
-        Circle(Marker.PointPixels, 29, Color(TEXT("349BFF")).CopyWithNewOpacity(.23f));
-        Circle(Marker.PointPixels, 23, Color(TEXT("1153B6")).CopyWithNewOpacity(.75f));
+        FSlateDrawElement::MakeLines(Elements, ++Layer, G.ToPaintGeometry(), Line, ESlateDrawEffect::None, Color(TEXT("2569F0")) * Tint, true, 2.f);
         Circle(Marker.PointPixels, FGHSGlobePOIGeometry::PointDiameter, FLinearColor::White);
-        Circle(Marker.PointPixels, 15, Color(Marker.bSelected ? TEXT("16B1FF") : TEXT("247AFF")));
-        Circle(Marker.PointPixels + FVector2D(-2, -2), 4, FLinearColor(1, 1, 1, .9));
+        Circle(Marker.PointPixels, 8, Color(TEXT("2569F0")));
     }
     return SCompoundWidget::OnPaint(Args, G, Clip, Elements, Layer + 1, Style, Enabled);
 }

@@ -98,7 +98,9 @@ class TEST_API UGHSTwinHUDWidget : public UUserWidget
     GENERATED_BODY()
 public:
     /** Shared roof/POI and camera controls without GHS operational data or browsers. */
-    void ConfigureRoofInspection(const FString& Title) { bRoofInspectionOnly=true;WarehouseTitle=Title;bBrowserActive=false; }
+    void ConfigureWarehouse(const struct FGHSGlobeWarehouse& Definition,const FString& Title);
+    bool UsesGHSScene() const {return ActiveWarehouseId==TEXT("108") && !bRoofInspectionOnly;}
+    void ConfigureRoofInspection(const FString& Title) { bRoofInspectionOnly=true;WarehouseTitle=Title;bBrowserActive=false;Title.Split(TEXT(" · "),&WarehouseBrand,nullptr); }
     bool IsRoofInspectionOnly() const { return bRoofInspectionOnly; }
     UFUNCTION(BlueprintCallable, Category="Warehouse Twin") void Command(const FString& Json);
     UFUNCTION(BlueprintPure, Category="Warehouse Twin") FString GetSnapshot() const;
@@ -212,6 +214,8 @@ private:
     double NextRefresh = 0;
     bool bPanelCollapsed = false, bShowPOIs = true, bEquipment = true, bRacks = true;
     bool bRoofInspectionOnly=false;
+    FString ActiveWarehouseId=TEXT("108"),WarehouseBrand=TEXT("GHS"),WarehouseTimeZone=TEXT("America/Los_Angeles");
+    FString WarehouseStreet=TEXT("17335 Glen Helen Pkwy"),WarehouseCity=TEXT("San Bernardino, CA 92407");
     FString WarehouseTitle=TEXT("GHS · 主仓库");
     bool bInitialViewPending = true;
     bool bInitialLayoutPending = true;

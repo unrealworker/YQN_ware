@@ -13,3 +13,64 @@ html.replay-overlay-root,body.replay-overlay{margin:0;width:100%;height:100%;bac
 .replay-window{margin:16px 0;padding:14px;border:1px solid #DCE5F4;border-radius:8px;background:#F1F5FC}.replay-window p{margin:8px 0;color:#536478;font-size:12px;line-height:1.8}.replay-window small{font-size:12px;color:#536478}.replay-window .replay-btn{font-size:12px;min-height:30px;padding:4px 8px}
 /* Keep every transport control inside the native 168px overlay at narrow scene widths. */
 [data-replay-compact=true] .replay-transport{padding:8px 12px 7px}[data-replay-compact=true] .replay-transport-top{gap:6px;min-height:18px}[data-replay-compact=true] .replay-transport-top strong,[data-replay-compact=true] .replay-transport-top time{font-size:12px}[data-replay-compact=true] .replay-timeline{height:26px}[data-replay-compact=true] .replay-timeline-labels{min-height:14px}[data-replay-compact=true] .replay-transport-controls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px 6px;margin-top:4px;min-height:59px}[data-replay-compact=true] .replay-transport-controls button{height:27px;min-width:0;width:100%}[data-replay-compact=true] .replay-transport-controls label{min-width:0;width:100%;margin:0}[data-replay-compact=true] .replay-transport-controls label>span:last-child{min-width:0;width:100%}[data-replay-compact=true] .replay-transport-controls .filter-select{max-width:none;min-width:0;width:100%}[data-replay-compact=true] .replay-transport-controls .filter-select>span{overflow:hidden;text-overflow:ellipsis}[data-replay-compact=true] .replay-transport-controls .replay-control-separator{display:none}[data-replay-compact=true] .replay-rate-control{grid-column:4;grid-row:1}[data-replay-compact=true] .replay-follow-control{grid-column:1 / span 2;grid-row:2}[data-replay-compact=true] .replay-transport-controls [data-control=overview]{grid-column:3;grid-row:2}[data-replay-compact=true] .replay-transport-controls .replay-trail-label{grid-column:4;grid-row:2;margin-left:0}
+
+/* Layout and colors of the local replay workspace. The transport also runs in a separate, fixed-height browser. */
+.replay-panel,.replay-overlay{--replay-ink:#222;--replay-muted:#626367;--replay-blue:#2569f0;--replay-tint:#e0eaf8;--replay-line:#e5e6e9}
+.replay-panel{color:var(--replay-ink);font-size:14px}
+.replay-panel h1{font-size:23px;font-weight:650;line-height:1.35;margin:0}
+.replay-panel h2{font-size:17px;margin:0}
+.replay-head{align-items:center;top:0;background:#f7f7f7;margin:0;padding:8px 0 16px;border:0}
+.replay-test,.replay-section-title>span:not(.replay-test){color:var(--replay-blue);font-size:13px}
+.replay-test{background:var(--replay-tint);border:0;border-radius:16px;padding:5px 10px}
+.replay-card,.replay-info,.replay-session,.replay-complete,.replay-footer{border:0;border-radius:16px;background:white;padding:16px;margin:0 0 14px;box-shadow:none}
+.replay-zone{margin:0 0 12px;color:var(--replay-muted)}
+.replay-zone svg{width:16px;height:16px}
+.replay-field{margin-bottom:10px}
+.replay-field input{background:#f7f7f7;border:1px solid transparent;border-radius:8px;color:var(--replay-ink);padding:8px 12px}
+.replay-field input:focus-visible{outline:2px solid var(--replay-blue);outline-offset:1px}
+.replay-field input[aria-invalid=true]{border-color:#b94f44}
+.replay-btn,.replay-quick .replay-btn{color:var(--replay-blue);border:0;background:#eef4ff;border-radius:10px;font-size:13px}
+.replay-btn.primary,.replay-quick .replay-btn[aria-pressed=true]{background:var(--replay-blue);color:white}
+.replay-card>.replay-btn.primary{width:100%;min-height:38px}
+.replay-order{padding:10px 0;border:0;border-radius:0;border-bottom:1px solid var(--replay-line);background:white}
+.replay-order:last-child{border-bottom:0}
+.replay-order .replay-btn{font-size:12px;color:var(--replay-muted);background:transparent}
+.replay-session{background:var(--replay-tint)}
+.replay-session .replay-section-title strong{font-size:19px;color:var(--replay-ink)}
+.replay-date-range{color:var(--replay-muted)}
+.replay-info{padding:8px 12px 12px}
+.replay-tabs{background:white;border:0;border-radius:0;border-bottom:1px solid var(--replay-line);margin:0 0 8px}
+.replay-tabs button{border-radius:0;border:0;border-bottom:2px solid transparent;background:white;color:var(--replay-muted)}
+.replay-tabs button[aria-selected=true]{border-bottom-color:var(--replay-blue);background:white;color:var(--replay-blue);box-shadow:none}
+.replay-device-list,.replay-event-list{gap:0}
+.replay-device{padding:8px;border-radius:0;border:0;border-bottom:1px solid var(--replay-line);background:white;margin:0}
+.replay-device.selected{border:0;border-radius:9px;background:#edf3ff}
+.replay-device-pick strong,.replay-event strong{color:var(--replay-ink)}
+.replay-device-pick small,.replay-device-bottom span{color:var(--replay-muted)}
+.replay-device-bottom{margin-top:4px}
+.replay-device-bottom .replay-btn{font-size:12px;min-height:28px;padding:4px 9px}
+.replay-event{background:white;border:0;border-bottom:1px solid var(--replay-line);border-radius:0}
+.replay-event-jump{color:var(--replay-blue)}
+.replay-footer{display:flex;flex-wrap:wrap;gap:8px}
+.replay-complete{display:flex;align-items:center;gap:12px}
+.replay-complete p{margin:4px 0;color:var(--replay-muted);font-size:12px}
+.replay-transport{background:white;color:var(--replay-ink);border:0;border-radius:14px;box-shadow:0 0 0 4px #f7f7f7}
+.replay-transport-top{background:var(--replay-tint);border-radius:8px;padding:4px 10px}
+.replay-transport-top strong,.replay-transport-top time{color:var(--replay-ink)}
+.replay-transport-status,.replay-elapsed{color:var(--replay-blue)}
+.replay-transport-controls button,.replay-overlay .filter-select{background:#f6f7f8;border:0;border-radius:8px;color:var(--replay-ink)}
+.replay-transport-controls .replay-play{background:var(--replay-blue);color:white}
+.replay-local-events{display:flex;align-items:center;gap:8px;color:var(--replay-muted);font-size:11px;min-height:22px;line-height:1.2}
+.replay-local-events strong{color:var(--replay-ink);font-weight:600}
+.replay-local-events button{border:0;border-radius:5px;background:#edf3ff;color:var(--replay-blue);padding:3px 7px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:19%}
+.replay-local-events button.fault{background:#fff0dc;color:#945e18}
+[data-replay-compact=true] .replay-local-events,[data-replay-condensed=true] .replay-transport-clock-label{display:none}
+
+.replay-panel .replay-device-state.fault,
+.replay-panel .replay-event.fault .replay-event-jump,
+.replay-panel .replay-event.failure .replay-event-jump {
+ background: #ffdfe3;
+ color: #9c3045;
+ border-radius: 14px;
+ padding: 4px 10px;
+}

@@ -9,7 +9,6 @@
 
 class UInstancedStaticMeshComponent;
 class UMaterialInterface;
-class UMPRSorterHUDWidget;
 class UMPRWorkerPoseComponent;
 class USkeletalMesh;
 class UAnimSequence;
@@ -53,6 +52,7 @@ public:
     UFUNCTION(BlueprintPure, Category="MPR Sorter") FString GetSimulationReportJson() const;
     UFUNCTION(BlueprintCallable, Category="MPR Sorter|Diagnostics") bool AdvanceSimulationForDiagnostics(double Seconds);
     UFUNCTION(BlueprintCallable, Category="MPR Sorter|Diagnostics") void SetAutomaticAdvanceForDiagnostics(bool bEnabled);
+    /** Kept for existing capture utilities that previously hid the retired panel. */
     UFUNCTION(BlueprintCallable, Category="MPR Sorter|Diagnostics") void SetPanelVisible(bool bVisible);
     UFUNCTION(BlueprintPure, Category="MPR Sorter|Diagnostics") FString GetRingMotionDiagnostics() const;
     bool IsReady() const { return bReady; }
@@ -67,7 +67,6 @@ public:
     FString GetCarrierText() const;
 protected:
     virtual void BeginPlay() override;
-    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 private:
     friend class FMPRSorterLayoutValidation;
     friend class FMPRSorterWorkerSelectionValidation;
@@ -122,7 +121,6 @@ private:
     void UpdateInstances();
     void UpdateRingInstances();
     void UpdateFocus();
-    void AttachPanel();
     FVector CartOffset(const FMachine& Machine,int32 CartIndex) const;
     FVector FeedPoint(const FMachine& Machine,double Progress) const;
     FVector CarrierParcelPoint(const FMachine& Machine,const MPRSorter::Carrier& Carrier,FQuat& Turn) const;
@@ -155,7 +153,6 @@ private:
     UPROPERTY(VisibleAnywhere) TObjectPtr<UInstancedStaticMeshComponent> CentralColumns;
     UPROPERTY(VisibleAnywhere) TObjectPtr<UInstancedStaticMeshComponent> CentralTrays;
     UPROPERTY(VisibleAnywhere) TObjectPtr<UInstancedStaticMeshComponent> CentralParcels;
-    UPROPERTY(Transient) TObjectPtr<UMPRSorterHUDWidget> Panel;
     TArray<FMachine> Machines;
     TArray<FDistributionBank> DistributionBanks;
     FMPRInstanceMotionHistory CentralColumnHistory, CentralTrayHistory, CentralParcelHistory;

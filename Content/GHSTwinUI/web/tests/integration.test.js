@@ -257,3 +257,24 @@ test('scene presets use actual rack and floor images and dispatch the correspond
   }
   assert.ok(!app.html().includes('入库月台'));assert.ok(!app.html().includes('出库月台'));
 });
+
+test('MPR scene settings only expose native MPR camera, roof and layer controls',()=>{
+  const app=boot({search:'?liveInventory=1&warehouseId=66',productionEntry:true});
+  app.window.twinReceive({connected:true,warehouseId:'66',equipment:[],facilities:[]});
+  app.window.twinNavigate('scene');
+  assert.match(app.html(),/mpr-warehouse-overview/);
+  for(const id of ['overview','top'])assert.ok(app.html().includes('data-action="preset" data-value="'+id+'"'));
+  for(const key of ['building','pois'])assert.ok(app.html().includes('data-action="toggle" data-key="'+key+'"'));
+  assert.doesNotMatch(app.html(),/assets\/presets\/warehouse-|data-key="(?:equipment|racks|settings.density)"|data-value="(?:racks|floor)"/);
+  app.window.twinNavigate('devices');assert.match(app.html(),/当前场景未登记作业设备/);
+  app.window.twinNavigate('alerts');assert.match(app.html(),/MPR_NJ_US/);
+});
+
+test('production device detail renders telemetry, task and event availability independently',()=>{
+  const app=boot({search:'?liveInventory=1&warehouseId=108',productionEntry:true});
+  const row={id:'AGV-07',type:'agv',live:true,status:'unknown',available:false};
+  app.window.twinSelect({connected:true,equipment:[row],facilities:[],selection:{kind:'device',id:row.id}});
+  assert.match(app.html(),/<h1>AGV-07<\/h1>/);assert.match(app.html(),/剩余电量/);assert.doesNotMatch(app.html(),/>0%<|任务下发/);
+  app.click({action:'tab',key:'deviceTab',value:'task'});assert.match(app.html(),/作业信息/);
+  app.click({action:'tab',key:'deviceTab',value:'events'});assert.match(app.html(),/设备事件接口/);assert.doesNotMatch(app.html(),/行驶速度预警/);
+});

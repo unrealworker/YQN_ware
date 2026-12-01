@@ -53,10 +53,10 @@ test('page validates cursor progression, row counts and inclusion of inventory',
   assert.equal(parse(command,{...page,locations:[],next_after_location_id:null}).rows.length,0);
 });
 
-function harness(floorZones) {
+function harness(floorZones,warehouseId) {
   let clock = 0, serial = 0;
   const timers = new Map(), sent = [];
-  const client = createClient({send:msg=>sent.push(msg),now:()=>clock,floorZones,
+  const client = createClient({send:msg=>sent.push(msg),now:()=>clock,floorZones,warehouseId,
     setTimer:(fn,ms)=>{const id=++serial;timers.set(id,{at:clock+ms,fn});return id;},
     clearTimer:id=>timers.delete(id)});
   async function advance(ms){
@@ -72,6 +72,27 @@ function harness(floorZones) {
   const reply=(data,cmd=sent.at(-1))=>client.receive({requestId:cmd.requestId,ok:true,status:200,data});
   return {client,sent,advance,reply};
 }
+test('MPR pins each WMS request to warehouse 66, rejects other warehouses and skips all GHS scene reads',async()=>{
+ const {client,sent,advance,reply}=harness(undefined,'66');
+ client.startSceneSync();
+ assert.deepEqual(await client.lookupLocations('GHS-R'),[]);
+ assert.equal(client.sceneSyncStatus().running,false);
+ assert.equal(sent.length,0);
+ const wrong=client.summary();
+ assert.equal(sent[0].warehouseId,'66');reply(summary);
+ await assert.rejects(wrong,/invalid_inventory_response/);
+ const stock=client.detail(row.location_id);await advance(5000);
+ const data=response();data.warehouse_id='66';data.inventory.location_code='MPR-P1';
+ reply(data);assert.equal((await stock).location.warehouseCode,'MPR_NJ_US');
+ const order=client.business('order',{orderCode:'X'});await advance(5000);
+ reply({warehouse_id:'108',order_code:'X',planned_waypoints:[],items:[],inactive_items:[],observed_events:[]});
+ await assert.rejects(order,/invalid_business_response/);
+ const datasets=client.business('datasets',{});await advance(5000);
+ reply({datasets:[{warehouse_id:'108',dataset_id:'foreign',start_ts_ms:1,end_ts_ms:2}]});
+ await assert.rejects(datasets,/invalid_business_response/);
+ await assert.rejects(client.business('integrity',{warehouseId:'108'}),/invalid_business_request/);
+ const invalid=harness(undefined,'777');await assert.rejects(invalid.client.summary(),/unsupported_warehouse/);assert.equal(invalid.sent.length,0);
+});
 test('coalesces equal requests, honors explicit refresh and expires cached data',async()=>{
   const {client,sent,advance,reply}=harness();
   const a=client.summary(), b=client.summary({refresh:true});

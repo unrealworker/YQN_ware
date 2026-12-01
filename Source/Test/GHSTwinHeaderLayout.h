@@ -1,48 +1,58 @@
 #pragma once
 #include "CoreMinimal.h"
 
-/** Header positions in the same design units as the scene and input bounds. */
+/** Drawing, world picking and the return browser all use these logical coordinates. */
 struct FGHSTwinHeaderLayout
 {
-    double Height=64, BrandRowHeight=64;
-    FVector2D AddressPosition, ClockPosition, PanelButtonPosition, ReturnButtonPosition;
-    FVector2D AddressSize=FVector2D(270,48), ClockSize=FVector2D(266,48);
-    FVector2D PanelButtonSize=FVector2D(96,44);
-    FVector2D ReturnButtonSize=FVector2D(136,36);
+    double Height=68, BrandRowHeight=68;
+    FVector2D AddressPosition, ClockPosition, PanelButtonPosition, RegionPosition;
+    FVector2D BrandPosition=FVector2D(211,15), BrandSize=FVector2D(166,38);
+    FVector2D ReturnButtonPosition=FVector2D(20,14), ReturnButtonSize=FVector2D(152,40);
+    FVector2D AddressSize=FVector2D(410,38), ClockSize=FVector2D(358,38);
+    FVector2D PanelButtonSize=FVector2D(148,38), RegionSize=FVector2D(178,38);
     bool bSingleRow=false,bCompactBrand=false;
-
     static FGHSTwinHeaderLayout Calculate(double Width)
     {
         FGHSTwinHeaderLayout L;
-        L.bCompactBrand=Width<440;
-        L.bSingleRow=Width>=1250;
+        L.bSingleRow=Width>=1540;
+        L.PanelButtonPosition=FVector2D(Width-182,15);
         if(L.bSingleRow)
         {
-            L.AddressPosition=FVector2D(460,8);
-            L.ClockPosition=FVector2D(Width-402,8);
+            L.AddressPosition=FVector2D(404,15);
+            L.ClockPosition=FVector2D(Width-562,15);
+            L.RegionPosition=FVector2D(FMath::Clamp(Width*.477,824.,Width-746),15);
+            if(Width<1700) {L.AddressSize.X=374;L.RegionPosition.X=786;L.ClockPosition.X=Width-552;}
+            return L;
         }
-        else
+        L.Height=116; L.BrandRowHeight=64;
+        L.AddressSize=FVector2D(270,44);L.ClockSize=FVector2D(296,44);
+        L.AddressPosition=FVector2D(20,64);L.ClockPosition=FVector2D(Width-316,64);
+        L.RegionPosition=FVector2D(Width-378,15);
+        if(Width<760)
         {
-            L.BrandRowHeight=52;
-            L.AddressPosition=FVector2D(24,56);
-            if(Width>=640) { L.Height=112; L.ClockPosition=FVector2D(Width-290,56); }
-            else { L.Height=168; L.ClockPosition=FVector2D(24,112); }
+            L.RegionSize.X=142;L.RegionPosition=FVector2D(20,115);L.Height=163;
         }
-        L.ReturnButtonPosition=FVector2D(300,(L.BrandRowHeight-L.ReturnButtonSize.Y)*.5);
-        if(Width<564)
+        if(Width<620)
         {
-            // Brand and panel toggle occupy the first narrow row. Reserve a
-            // separate return row so no control can cover address/clock text.
-            L.ReturnButtonPosition=FVector2D(24,56);
-            L.AddressPosition.Y+=44;L.ClockPosition.Y+=44;L.Height+=44;
+            L.BrandPosition=FVector2D(20,64);L.BrandSize.X=150;
+            L.RegionPosition=FVector2D(Width-162,64);
+            L.AddressPosition=FVector2D(20,111);L.ClockPosition=FVector2D(20,156);L.Height=208;
         }
-        L.PanelButtonPosition=FVector2D(Width-112,(L.BrandRowHeight-44)*.5);
+        if(Width<400)
+        {
+            L.PanelButtonSize.X=112;L.PanelButtonPosition.X=Width-130;L.BrandSize.X=132;L.bCompactBrand=true;
+        }
         return L;
     }
-
     bool IsPanelButton(FVector2D P) const
     {
         return P.X>=PanelButtonPosition.X && P.X<PanelButtonPosition.X+PanelButtonSize.X
             && P.Y>=PanelButtonPosition.Y && P.Y<PanelButtonPosition.Y+PanelButtonSize.Y;
     }
+    bool IsRegionButton(FVector2D P) const
+    {
+        return P.X>=RegionPosition.X && P.X<RegionPosition.X+RegionSize.X
+            && P.Y>=RegionPosition.Y && P.Y<RegionPosition.Y+RegionSize.Y;
+    }
+    FVector2D RegionMenuPosition() const {return FVector2D(RegionPosition.X,Height+6);}
 };

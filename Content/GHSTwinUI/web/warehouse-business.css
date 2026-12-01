@@ -5,4 +5,31 @@
 .warehouse-business summary{color:#315688;font-size:13px;cursor:pointer}
 .warehouse-business pre{max-height:260px;overflow:auto;padding:8px;background:#f1f4f8;font:12px/1.5 monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .warehouse-business .list-row,.warehouse-business h2{overflow-wrap:anywhere}
+.warehouse-business{display:flex;flex-direction:column;gap:14px;color:#222}
+.warehouse-business .page-head{display:flex;align-items:center;justify-content:space-between;border:0;padding:0;margin:0}
+.warehouse-business .page-head h1{font-size:25px;margin:0;line-height:1.3}
+.warehouse-business .section{background:white;border:0;border-radius:15px;padding:16px 18px;margin:0;min-width:0}
+.warehouse-business .section-head{margin-bottom:10px}
+.warehouse-business .section h2{font-size:18px;margin:0}
+.warehouse-business label{font-size:14px;color:#31363e;font-weight:500;margin:8px 0 13px}
+.warehouse-business input,.warehouse-business select{border:1px solid #e7ebf1;border-radius:8px;background:#f6f8fb;color:#222;padding:10px 12px}
+.warehouse-business .btn{color:#245fcc;background:#edf3ff;border:0;border-radius:8px;padding:8px 14px;min-height:35px}
+.warehouse-business [data-cmd="order"],.warehouse-business [data-cmd="datasets"],.warehouse-business [data-cmd="createJob"],.warehouse-business [data-cmd="job"]{color:#fff;background:#2867ff}
+.warehouse-business .wb-actions{align-items:center;gap:8px;margin:10px 0 0}
+.warehouse-business .wb-tabs{background:white;border-radius:11px;padding:5px 9px;display:flex;gap:4px}
+.warehouse-business .wb-tabs>button{background:transparent;border:0;border-bottom:2px solid transparent;flex:1;min-width:0;padding:8px 2px;cursor:pointer;color:#4c535e;font:inherit;font-size:14px}
+.warehouse-business .wb-tabs>button[aria-pressed="true"]{color:#2867ff;border-bottom-color:#2867ff}
+.warehouse-business .wb-response{background:#f2f6fc;border-radius:10px;padding:14px;font-size:15px}.warehouse-business .wb-response p,.warehouse-business .wb-response small{color:#626367;overflow-wrap:anywhere}.warehouse-business .wb-response p{font-size:13px;margin:6px 0}
+.warehouse-business details{border-top:1px solid #eef0f4;padding-top:7px}.warehouse-business summary{font-size:13px}
+.warehouse-business .list-row{padding:10px 0;border-bottom:1px solid #edf0f4}.warehouse-business .list-row:last-child{border:0}
 .warehouse-business .list-row .btn{margin-top:6px}
+.warehouse-business .wb-status{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:20px;font-size:13px}
+.wb-status.good{background:#deefe6;color:#2b674c}.wb-status.pending{background:#f8ebcf;color:#85520e}.wb-status.info,.wb-sequence{background:#e6eeff;color:#2458ac}
+.warehouse-business .wb-status::before{content:'';width:6px;height:6px;background:currentColor;border-radius:50%;flex:none}
+.wb-waypoint{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;border-bottom:1px solid #edf0f4;padding:8px 0;overflow-wrap:anywhere}
+.wb-sequence{display:inline-grid;place-items:center;min-width:29px;height:29px;border-radius:50%;font-weight:600}
+.warehouse-business .wb-item-grid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) auto;align-items:baseline;gap:11px;overflow-wrap:anywhere}
+.warehouse-business .wb-item-head{padding:8px 0;color:#686b71;font-size:12px}
+.warehouse-business .wb-time-range{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:0 8px}
+.warehouse-business .wb-item{padding:0;margin:0}.warehouse-business .wb-item summary{padding:10px 0;color:#263746;font-size:14px}.warehouse-business .wb-item b{font-variant-numeric:tabular-nums}
+.warehouse-business .btn:is([data-cmd="order"],[data-cmd="datasets"],[data-cmd="createJob"],[data-cmd="job"]):hover:not(:disabled){color:white;background:#215be5}
