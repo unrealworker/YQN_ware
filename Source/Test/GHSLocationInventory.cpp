@@ -1,4 +1,5 @@
 #include "GHSLocationInventory.h"
+#include "Algo/AllOf.h"
 #include "WarehouseJsonHttpClient.h"
 #include "Dom/JsonObject.h"
 #include "Misc/FileHelper.h"
@@ -144,11 +145,14 @@ void FGHSLocationInventory::LoadFloorZones(const FString& DataRoot,const FString
     if(!Script.RemoveFromStart(TEXT("window.GHSFloorZones=")) || !Script.RemoveFromEnd(TEXT(";"))) return;
     const auto Index=WarehouseJson::ParseObject(Script),Registry=WarehouseJson::ParseObject(Scene);
     const TSharedPtr<FJsonObject>* Zones=nullptr;
+    const TSharedPtr<FJsonObject>* Pallets=nullptr;
     const TArray<TSharedPtr<FJsonValue>>* Groups=nullptr;
     FString Hash;
     if(!VersionOne(Index) || !Index->TryGetStringField(TEXT("sourceSceneSha256"),Hash) || !Hash.Equals(SceneHash,ESearchCase::IgnoreCase)
-        || !Index->TryGetObjectField(TEXT("zones"),Zones) || !Registry || !Registry->TryGetArrayField(TEXT("groups"),Groups)) return;
-    TSet<FString> Ambiguous;
+        || !Index->TryGetObjectField(TEXT("zones"),Zones) || !Index->TryGetObjectField(TEXT("instances"),Pallets)
+        || !Registry || !Registry->TryGetArrayField(TEXT("groups"),Groups)) return;
+    TSet<FString> SeenIds,AmbiguousIds;
+    TMap<FString,FString> IdByZoneSequence;
     for(const auto& Value:*Groups)
     {
         const auto Group=Value->AsObject(); FString Mesh;
@@ -159,25 +163,51 @@ void FGHSLocationInventory::LoadFloorZones(const FString& DataRoot,const FString
         {
             const auto Row=Item->AsObject();
             FString Id,Code,Sequence; FVector Position,Scale; double Yaw;
-            if(!Row || !Row->TryGetStringField(TEXT("id"),Id) || !Id.StartsWith(TEXT("CAD_")) ||
-                !Row->TryGetStringField(TEXT("zone_code"),Code) || Code.IsEmpty() || !Row->TryGetStringField(TEXT("sequence"),Sequence)
+            if(!Row || !Row->TryGetStringField(TEXT("id"),Id) || !Id.StartsWith(TEXT("CAD_"))) continue;
+            if(SeenIds.Contains(Id)) AmbiguousIds.Add(Id);
+            SeenIds.Add(Id);
+            if(!Row->TryGetStringField(TEXT("zone_code"),Code) || Code.IsEmpty() || !Row->TryGetStringField(TEXT("sequence"),Sequence)
                 || !VectorField(Row,TEXT("position_m"),Position) || !VectorField(Row,TEXT("scale"),Scale) || Scale.GetMin()<=0
                 || !Row->TryGetNumberField(TEXT("rotation_deg"),Yaw) || !FMath::IsFinite(Yaw)) continue;
+            int32 Number=0;
+            if(Sequence.IsEmpty() || !Algo::AllOf(Sequence,[](TCHAR C){return C>=TEXT('0') && C<=TEXT('9');})
+                || !LexTryParseString(Number,*Sequence) || Number<=0) continue;
+            const FString SequenceKey=Code+TEXT("/")+FString::FromInt(Number);
+            if(const FString* Previous=IdByZoneSequence.Find(SequenceKey))
+            {
+                AmbiguousIds.Add(*Previous);
+                AmbiguousIds.Add(Id);
+            }
+            IdByZoneSequence.Add(SequenceKey,Id);
+            const TSharedPtr<FJsonObject>* Pallet=nullptr;
+            const TSharedPtr<FJsonObject>* Zone=nullptr;
+            FString ZoneCode,ZoneSequence;
+            if(!(*Pallets)->TryGetObjectField(Id,Pallet) || !(*Pallet)->TryGetStringField(TEXT("zoneCode"),ZoneCode)
+                || !ZoneCode.Equals(Code,ESearchCase::CaseSensitive) || !(*Pallet)->TryGetStringField(TEXT("sequence"),ZoneSequence)
+                || !ZoneSequence.Equals(Sequence,ESearchCase::CaseSensitive) || !(*Zones)->TryGetObjectField(Code,Zone)) continue;
+            FString LocationId;
+            if(!(*Zone)->HasTypedField<EJson::Null>(TEXT("locationId")) &&
+                (!(*Zone)->HasTypedField<EJson::String>(TEXT("locationId")) || !(*Zone)->TryGetStringField(TEXT("locationId"),LocationId) || LocationId.IsEmpty())) continue;
             FExpectedInstance Expected;
             Expected.Mesh=Mesh;
             Expected.Transform=FTransform(FRotator(0,-Yaw,0),FVector(100*Position.X,-100*Position.Y,100*Position.Z),Scale);
+            if(const auto* Existing=ExpectedInstances.Find(Id); Existing && (Existing->Mesh!=Mesh || !Expected.Transform.Equals(Existing->Transform,.0001)))
+            {
+                AmbiguousIds.Add(Id);
+                continue;
+            }
             ExpectedInstances.Add(Id,Expected);
-            if(Sequence!=TEXT("01")) continue;
-            const TSharedPtr<FJsonObject>* Zone=nullptr;
-            if(!(*Zones)->TryGetObjectField(Code,Zone)) continue;
-            FFloorZone Rep; Rep.Code=Code; Rep.CadId=Id;
-            if(!(*Zone)->HasTypedField<EJson::Null>(TEXT("locationId")) &&
-                (!(*Zone)->HasTypedField<EJson::String>(TEXT("locationId")) || !(*Zone)->TryGetStringField(TEXT("locationId"),Rep.LocationId) || Rep.LocationId.IsEmpty())) continue;
-            if(FloorZones.Contains(Code)) Ambiguous.Add(Code);
-            FloorZones.Add(Code,MoveTemp(Rep));
+            auto& FloorZone=FloorZones.FindOrAdd(Code);
+            FloorZone.Code=Code;
+            FloorZone.LocationId=LocationId;
+            FloorZone.CadIds.Add(Id);
         }
     }
-    for(const FString& Code:Ambiguous) FloorZones.Remove(Code);
+    for(const FString& Id:AmbiguousIds)
+    {
+        ExpectedInstances.Remove(Id);
+        for(auto& Pair:FloorZones) Pair.Value.CadIds.Remove(Id);
+    }
 }
 
 bool FGHSLocationInventory::Initialize(const FString& IndexText,const FString& BindingText,const FString& DataDirectory)

@@ -70,8 +70,8 @@ private:
         TArray<FGHSInventoryMask> InventoryMasks;
         TArray<FString> InventoryCadIds;
         TMap<int32,uint64> ReplayHiddenSlots;
-        TMap<int32,FString> ZoneByRepresentative;
-        TSet<int32> VisibleZoneRepresentatives;
+        TMap<int32,FString> ZoneByInstance;
+        TSet<int32> VisibleZoneInstances;
         TArray<float> OriginalCustomData;
         int32 OriginalCustomDataFloats=0;
         int32 BaseSlot=0, SlotsPerInstance=0, InstanceCount=0;
@@ -97,7 +97,7 @@ private:
     };
     TMap<FString,FZoneObservation> FloorObservationById;
     TMap<FString,TSet<FString>> FloorIdsByCode;
-    TMap<FString,FIntPoint> FloorRepresentativeByCode;
+    TMap<FString,TArray<FIntPoint>> FloorInstancesByCode;
     TMap<FString,FString> ReservedFloorCodeById;
     TArray<FGroup> Groups;
     TMap<TWeakObjectPtr<UPrimitiveComponent>,int32> GroupByComponent;

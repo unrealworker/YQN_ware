@@ -68,10 +68,11 @@ bool UGHSStorageCapacityComponent::InitializeForWorld()
     { InitializationError=TEXT("Storage metadata is incomplete"); return false; }
     RackTotalSlots=int32(RackCount); FloorTotalSlots=int32(FloorCount);
     const auto Inventory=FGHSLocationInventory::Shared();
-    TMap<FString,FString> RepresentativeByCad;
-    for(const auto& Pair:Inventory->GetFloorZoneRepresentatives())
+    TMap<FString,FString> ZoneByCad;
+    TMap<FString,FIntPoint> FloorPointByCad;
+    for(const auto& Pair:Inventory->GetFloorZones())
     {
-        RepresentativeByCad.Add(Pair.Value.CadId,Pair.Key);
+        for(const FString& CadId:Pair.Value.CadIds) ZoneByCad.Add(CadId,Pair.Key);
         if(!Pair.Value.LocationId.IsEmpty()) ReservedFloorCodeById.Add(Pair.Value.LocationId,Pair.Key);
     }
     TMap<FString,TSharedPtr<FJsonObject>> CadGroups;
@@ -183,12 +184,11 @@ bool UGHSStorageCapacityComponent::InitializeForWorld()
                         const FVector Expected((*Position)[0]->AsNumber()*100,-(*Position)[1]->AsNumber()*100,(*Position)[2]->AsNumber()*100);
                         if(!Actual.GetLocation().Equals(Expected,.1) || !Inventory->MatchesTransform(Id,MeshName,Actual)) continue;
                         Group.InventoryCadIds[Instance]=Id;
-                        if(!Group.bRack)
-                            if(const auto* Zone=RepresentativeByCad.Find(Id))
+                        if(!Group.bRack && !Inventory->Find(Id,0,0))
+                            if(const auto* Zone=ZoneByCad.Find(Id))
                             {
-                                Group.ZoneByRepresentative.Add(Instance,*Zone);
-                                auto& Point=FloorRepresentativeByCode.FindOrAdd(*Zone,FIntPoint(Groups.Num(),Instance));
-                                if(Point!=FIntPoint(Groups.Num(),Instance)) Point=FIntPoint(INDEX_NONE,INDEX_NONE);
+                                if(FloorPointByCad.Contains(Id)) FloorPointByCad[Id]=FIntPoint(INDEX_NONE,INDEX_NONE);
+                                else FloorPointByCad.Add(Id,FIntPoint(Groups.Num(),Instance));
                             }
                         auto Bind=[&](int32 LocalSlot,int32 Level,int32 Column)
                         {
@@ -246,6 +246,14 @@ bool UGHSStorageCapacityComponent::InitializeForWorld()
             Component->SetVisibility(bStorageVisible,false);
         }
     }
+    for(const auto& Pair:FloorPointByCad)
+    {
+        const FIntPoint Point=Pair.Value;
+        if(Point.X==INDEX_NONE) continue;
+        const FString& Code=ZoneByCad.FindChecked(Pair.Key);
+        Groups[Point.X].ZoneByInstance.Add(Point.Y,Code);
+        FloorInstancesByCode.FindOrAdd(Code).Add(Point);
+    }
     bInitialized=!Groups.IsEmpty();
     if(!bInitialized && InitializationError.IsEmpty()) InitializationError=TEXT("No prepared storage components found in this world");
     return bInitialized;
@@ -290,13 +298,13 @@ bool UGHSStorageCapacityComponent::ApplyLiveInventory(const FString& Operation,c
         if(!Row.HasTypedField<EJson::Null>(TEXT("location_code")) &&
             (!Row.HasTypedField<EJson::String>(TEXT("location_code")) || !Row.TryGetStringField(TEXT("location_code"),Code))) return false;
         FString Area;
-        const auto* Definition=FGHSLocationInventory::Shared()->GetFloorZoneRepresentatives().Find(Code);
+        const auto* Definition=FGHSLocationInventory::Shared()->GetFloorZones().Find(Code);
         const auto* Reserved=ReservedFloorCodeById.Find(Id);
         const bool bFloor=Definition && Id.Len()<=19 && Id[0]!=TEXT('0') &&
             Algo::AllOf(Id,[](TCHAR C){return C>=TEXT('0') && C<=TEXT('9');})
             && Row.HasTypedField<EJson::String>(TEXT("warehouse_area_id")) && Row.TryGetStringField(TEXT("warehouse_area_id"),Area) && Area==TEXT("513")
             && (Definition->LocationId.IsEmpty() || Definition->LocationId==Id) && (!Reserved || Reserved->Equals(Code,ESearchCase::CaseSensitive))
-            && FloorRepresentativeByCode.Contains(Code) && Definition->Code.Equals(Code,ESearchCase::CaseSensitive);
+            && FloorInstancesByCode.Contains(Code) && Definition->Code.Equals(Code,ESearchCase::CaseSensitive);
         // A newer non-zone record must also supersede a delayed first observation of this ID as a zone.
         if(ZoneUpdates.Contains(Id)) return false;
         ZoneUpdates.Add(Id,{bFloor?Code:FString(),ReadAt,State});
@@ -331,12 +339,12 @@ bool UGHSStorageCapacityComponent::ApplyLiveInventory(const FString& Operation,c
         if(Previous && !Previous->Code.IsEmpty())
         {
             FloorIdsByCode.FindChecked(Previous->Code).Remove(Update.Key);
-            ChangedInstances.Add(FloorRepresentativeByCode.FindChecked(Previous->Code));
+            ChangedInstances.Append(FloorInstancesByCode.FindChecked(Previous->Code));
         }
         if(!Update.Value.Code.IsEmpty())
         {
             FloorIdsByCode.FindOrAdd(Update.Value.Code).Add(Update.Key);
-            ChangedInstances.Add(FloorRepresentativeByCode.FindChecked(Update.Value.Code));
+            ChangedInstances.Append(FloorInstancesByCode.FindChecked(Update.Value.Code));
         }
         FloorObservationById.Add(Update.Key,Update.Value);
     }
@@ -377,14 +385,14 @@ bool UGHSStorageCapacityComponent::RefreshInventoryMask(FGroup& Group,int32 Inst
         if(Group.bRack) for(const FSlot& Slot:Group.Slots) Bind(Slot.Index,Slot.Level,Slot.Column);else Bind(0,0,0);
     }
     bool bChanged=false;
-    if(const auto* Code=Group.ZoneByRepresentative.Find(Instance))
+    if(const auto* Code=Group.ZoneByInstance.Find(Instance))
     {
         const auto* Ids=FloorIdsByCode.Find(*Code);
         const bool bVisible=Ids && Ids->Num()==1 && FloorObservationById.FindChecked(*Ids->CreateConstIterator()).State==EGHSInventoryState::Occupied
             && Component->GetStaticMesh() && Inventory->MatchesTransform(Group.InventoryCadIds[Instance],Component->GetStaticMesh()->GetName(),Transform);
-        bChanged=Group.VisibleZoneRepresentatives.Contains(Instance)!=bVisible;
-        if(bVisible) Group.VisibleZoneRepresentatives.Add(Instance);
-        else Group.VisibleZoneRepresentatives.Remove(Instance);
+        bChanged=Group.VisibleZoneInstances.Contains(Instance)!=bVisible;
+        if(bVisible) Group.VisibleZoneInstances.Add(Instance);
+        else Group.VisibleZoneInstances.Remove(Instance);
     }
     for(int32 Word=0;Word<4;++Word) bChanged|=Mask.Values[Word]!=Desired.Values[Word];
     if(!bChanged) return false;
@@ -404,7 +412,7 @@ bool UGHSStorageCapacityComponent::WriteInstanceMask(FGroup& Group,int32 Instanc
     auto* Component=Group.Component.Get();
     if(!Component || Component->NumCustomDataFloats<5 || Instance<0 || Instance>=Component->GetInstanceCount()) return false;
     FGHSInventoryMask Display=Group.InventoryMasks[Instance];
-    if(Group.VisibleZoneRepresentatives.Contains(Instance) && !Display.IsKnown(0)) Display.Set(0,EGHSInventoryState::Occupied);
+    if(Group.VisibleZoneInstances.Contains(Instance) && !Display.IsKnown(0)) Display.Set(0,EGHSInventoryState::Occupied);
     const uint64 Hidden=Group.ReplayHiddenSlots.FindRef(Instance);
     for(int32 Slot=0;Slot<Group.SlotsPerInstance && Hidden;++Slot)
         if(Hidden&(uint64(1)<<Slot)) Display.Set(Slot,EGHSInventoryState::Empty);
@@ -502,7 +510,7 @@ bool UGHSStorageCapacityComponent::ShowsFloorZoneCargo(UPrimitiveComponent* Comp
     if(!Index) return false;
     const auto& Group=Groups[*Index];
     FTransform Transform;
-    return Group.VisibleZoneRepresentatives.Contains(Instance) && !Group.InventoryMasks[Instance].IsKnown(0)
+    return Group.VisibleZoneInstances.Contains(Instance) && !Group.InventoryMasks[Instance].IsKnown(0)
         && Group.Component.IsValid() && Group.Component->GetStaticMesh() && Group.Component->GetInstanceTransform(Instance,Transform,true)
         && FGHSLocationInventory::Shared()->MatchesTransform(Group.InventoryCadIds[Instance],Group.Component->GetStaticMesh()->GetName(),Transform);
 }
@@ -533,13 +541,20 @@ FString UGHSStorageCapacityComponent::GetReportJson() const
             }
     Report->SetNumberField(TEXT("rack_visible_slots"),VisibleRackSlots);
     Report->SetNumberField(TEXT("floor_visible_groups"),VisibleFloorGroups);
-    int32 ZoneGroups=0,ObservedZones=0;
+    int32 VisibleZonePallets=0,ObservedZones=0;
+    TSet<FString> VisibleZoneCodes;
     for(const auto& Pair:FloorIdsByCode) if(Pair.Value.Num()==1) ++ObservedZones;
     if(bStorageVisible) for(const FGroup& Group:Groups)
-        for(int32 Instance:Group.VisibleZoneRepresentatives)
-            if(ShowsFloorZoneCargo(Group.Component.Get(),Instance)) ++ZoneGroups;
+        for(int32 Instance:Group.VisibleZoneInstances)
+            if(ShowsFloorZoneCargo(Group.Component.Get(),Instance))
+            {
+                ++VisibleZonePallets;
+                VisibleZoneCodes.Add(Group.ZoneByInstance.FindChecked(Instance));
+            }
     Report->SetNumberField(TEXT("floor_zone_observed"),ObservedZones);
-    Report->SetNumberField(TEXT("floor_zone_visible_groups"),ZoneGroups);
+    Report->SetNumberField(TEXT("floor_zone_visible_groups"),VisibleZoneCodes.Num());
+    Report->SetNumberField(TEXT("floor_zone_visible_pallets"),VisibleZonePallets);
+    Report->SetNumberField(TEXT("floor_visible_pallets"),VisibleFloorGroups+VisibleZonePallets);
     Report->SetNumberField(TEXT("registered_components"),Groups.Num());
     Report->SetNumberField(TEXT("shared_materials"),RackMaterials.Num()+FloorMaterials.Num());
     Report->SetNumberField(TEXT("initialization_scans"),double(InitializationScans));
@@ -588,7 +603,7 @@ void UGHSStorageCapacityComponent::ResetForWorld()
     for(int32 Index=0;Index<SourceMaterialSlots.Num();++Index)
         if(auto* Component=SourceMaterialSlots[Index].Key.Get()) Component->SetMaterial(SourceMaterialSlots[Index].Value,SourceMaterials[Index]);
     Groups.Empty();GroupByComponent.Empty();InstancesByLocation.Empty();RackMaterials.Empty();FloorMaterials.Empty();
-    FloorObservationById.Empty();FloorIdsByCode.Empty();FloorRepresentativeByCode.Empty();ReservedFloorCodeById.Empty();
+    FloorObservationById.Empty();FloorIdsByCode.Empty();FloorInstancesByCode.Empty();ReservedFloorCodeById.Empty();
     BoundInventorySlots=EmptyInventorySlots=OccupiedInventorySlots=0;
     SourceMaterials.Empty();SourceMaterialSlots.Empty();bInitialized=false;bStorageVisible=true;InitializationError.Empty();
 }

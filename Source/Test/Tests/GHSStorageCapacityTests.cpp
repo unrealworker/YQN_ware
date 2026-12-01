@@ -264,15 +264,16 @@ bool FGHSStorageCapacityLive::RunTest(const FString&)
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGHSFloorZoneCargo,"GHS.StorageCapacity.FloorZoneRepresentative",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGHSFloorZoneCargo,"GHS.StorageCapacity.FloorZonePallets",
     GHSAutomationTests::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 bool FGHSFloorZoneCargo::RunTest(const FString&)
 {
     const FString KnownCode=TEXT("GHS-G01-01"),DynamicCode=TEXT("GHS-G01-46"),KnownId=TEXT("4403106");
-    const auto& Definitions=FGHSLocationInventory::Shared()->GetFloorZoneRepresentatives();
+    const auto& Definitions=FGHSLocationInventory::Shared()->GetFloorZones();
     if(!TestTrue(TEXT("Known and unbound physical CAD zones exist"),Definitions.Contains(KnownCode) && Definitions.Contains(DynamicCode))) return false;
     TestEqual(TEXT("First zone exact WMS ID"),Definitions[KnownCode].LocationId,KnownId);
     TestTrue(TEXT("Dynamic zone has no preset ID"),Definitions[DynamicCode].LocationId.IsEmpty());
+    TestEqual(TEXT("Every physical pallet in the first CAD zone"),Definitions[KnownCode].CadIds.Num(),17);
     UStaticMesh* Mesh=LoadObject<UStaticMesh>(nullptr,TEXT("/Game/GHSZcoolSmartFactory/DoublePallet/Meshes/SM_GHS_Presentation_CargoMid.SM_GHS_Presentation_CargoMid"));
     if(!TestNotNull(TEXT("Physical two-tier pallet mesh"),Mesh) || !GEngine) return false;
     UWorld* World=UWorld::CreateWorld(EWorldType::Game,false);
@@ -294,8 +295,26 @@ bool FGHSFloorZoneCargo::RunTest(const FString&)
     const FTransform Dynamic(FRotator(0,-180,0),FVector(-3948.6649,-5183.2792,1.2),FVector(1.016,1.016,1));
     FTransform Neighbor=Known;
     Neighbor.AddToTranslation(FVector(121.92,0,0));
-    for(int32 I=0;I<776;++I)
-        Floor->AddInstance(I==0?Dynamic:I==45?Known:I==91?Neighbor:FTransform::Identity);
+    FString SceneText;
+    TSharedPtr<FJsonObject> Scene;
+    FFileHelper::LoadFileToString(SceneText,*(FPaths::ProjectContentDir()/TEXT("GHSTwinUI/data/scene-bindings.json")));
+    FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(SceneText),Scene);
+    TArray<int32> KnownInstances;
+    for(const auto& Group:Scene->GetArrayField(TEXT("groups")))
+    {
+        const auto Row=Group->AsObject();
+        if(Row->GetStringField(TEXT("mesh"))!=Mesh->GetName()) continue;
+        for(const auto& Item:Row->GetArrayField(TEXT("instances")))
+        {
+            const auto Pallet=Item->AsObject();
+            const auto& Pos=Pallet->GetArrayField(TEXT("position_m"));
+            const auto& Scale=Pallet->GetArrayField(TEXT("scale"));
+            const int32 I=Floor->AddInstance(FTransform(FRotator(0,-Pallet->GetNumberField(TEXT("rotation_deg")),0),
+                FVector(Pos[0]->AsNumber()*100,-Pos[1]->AsNumber()*100,Pos[2]->AsNumber()*100),
+                FVector(Scale[0]->AsNumber(),Scale[1]->AsNumber(),Scale[2]->AsNumber())));
+            if(Pallet->GetStringField(TEXT("zone_code"))==KnownCode) KnownInstances.Add(I);
+        }
+    }
     auto* Capacity=NewObject<UGHSStorageCapacityComponent>(Owner);
     Owner->AddInstanceComponent(Capacity);Capacity->RegisterComponent();
     TestTrue(TEXT("Floor component ready"),Capacity->InitializeForWorld());
@@ -323,30 +342,35 @@ bool FGHSFloorZoneCargo::RunTest(const FString&)
     Send(KnownCode,KnownId,TEXT("514"),1,1,false);
     TestFalse(TEXT("Wrong area and wrong preset identity produce no cargo"),Shown(45));
     Send(KnownCode,KnownId,TEXT("513"),999,2,true);
-    TestTrue(TEXT("One representative for the occupied zone"),Shown(45) && !Shown(91));
+    for(int32 I:KnownInstances) TestTrue(TEXT("Every same-zone pallet shows area cargo"),Shown(I));
+    TestFalse(TEXT("Separate zone has not received any quantity"),Shown(0));
     TestTrue(TEXT("Occupied marker is pickable above its pallet"),Capacity->IsStorageHitVisible(Floor,45,Known.TransformPosition(FVector(0,0,90))));
     TestEqual(TEXT("Physical instance receives occupied bit"),Floor->PerInstanceSMCustomData[45*Floor->NumCustomDataFloats+1],1.f);
-    TestEqual(TEXT("Adjacent pallet has no cargo bit"),Floor->PerInstanceSMCustomData[91*Floor->NumCustomDataFloats+1],0.f);
+    TestEqual(TEXT("Adjacent same-zone pallet has its own cargo bit"),Floor->PerInstanceSMCustomData[91*Floor->NumCustomDataFloats+1],1.f);
+    TestTrue(TEXT("Neighbor cargo is pickable"),Capacity->IsStorageHitVisible(Floor,91,Neighbor.TransformPosition(FVector(0,0,110))));
     TSharedPtr<FJsonObject> Report;FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Capacity->GetReportJson()),Report);
     TestTrue(TEXT("Area stock is excluded from exact occupied slots"),Report && Report->GetIntegerField(TEXT("inventory_occupied_slots"))==0
-        && Report->GetIntegerField(TEXT("floor_zone_visible_groups"))==1);
+        && Report->GetIntegerField(TEXT("floor_zone_visible_groups"))==1 && Report->GetIntegerField(TEXT("floor_zone_visible_pallets"))==17
+        && Report->GetIntegerField(TEXT("floor_visible_pallets"))==17 && Report->GetIntegerField(TEXT("floor_visible_groups"))==0);
     Send(KnownCode,KnownId,TEXT("513"),0,1,false);
     TestTrue(TEXT("Older page or detail cannot remove cargo"),Shown(45));
     FTransform Hidden=Known;Hidden.SetScale3D(FVector::ZeroVector);
     Floor->UpdateInstanceTransform(45,Hidden);
     Capacity->VerifyInventoryInstance(Floor,45,Hidden);
     TestFalse(TEXT("Replay collapse hides marker"),Shown(45));
+    TestTrue(TEXT("Replay collapse leaves neighboring cargo visible"),Shown(91));
     Floor->UpdateInstanceTransform(45,Known);
     Capacity->VerifyInventoryInstance(Floor,45,Known);
     TestTrue(TEXT("Restored replay source shows latest state"),Shown(45));
     Send(KnownCode,KnownId,TEXT("513"),0,3,false);
-    TestFalse(TEXT("Reconfirmed empty removes marker"),Shown(45));
+    for(int32 I:KnownInstances) TestFalse(TEXT("Confirmed zero clears all zone pallets"),Shown(I));
     TestTrue(TEXT("Empty zone retains lower deck"),Capacity->IsStorageHitVisible(Floor,45,Known.TransformPosition(FVector(0,0,12))));
     Send(TEXT("OTHER"),TEXT("800001"),TEXT("513"),1,4,true);
     Send(DynamicCode,TEXT("800001"),TEXT("513"),1,3,false);
     TestFalse(TEXT("Old newly matching identity cannot supersede a more recent other code"),Shown(0));
     Send(DynamicCode,TEXT("800001"),TEXT("513"),1,5,false);
     TestTrue(TEXT("Previously unbound code can use exact live area match"),Shown(0));
+    TestFalse(TEXT("A different occupied area cannot repopulate the empty zone"),Shown(91));
     Send(DynamicCode,TEXT("800002"),TEXT("513"),1,6,true);
     TestFalse(TEXT("Ambiguous matching IDs clear zone graphics"),Shown(0));
     Send(TEXT("OTHER"),TEXT("800002"),TEXT("513"),1,7,true);

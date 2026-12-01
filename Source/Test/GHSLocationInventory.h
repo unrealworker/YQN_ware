@@ -33,8 +33,8 @@ public:
         int32 RecordCount=0,SkuCount=0;
     };
     static TSharedRef<FGHSLocationInventory> Shared();
-    struct FFloorZone { FString Code,CadId,LocationId; };
-    const TMap<FString,FFloorZone>& GetFloorZoneRepresentatives() const { return FloorZones; }
+    struct FFloorZone { FString Code,LocationId; TSet<FString> CadIds; };
+    const TMap<FString,FFloorZone>& GetFloorZones() const { return FloorZones; }
     bool Initialize(const FString& IndexText,const FString& BindingText,const FString& DataDirectory);
     const FLocation* Find(const FString& CadId,int32 Level,int32 Column) const;
     /** Visit the identity of each accepted CAD binding. */

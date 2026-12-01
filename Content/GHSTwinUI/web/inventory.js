@@ -22,7 +22,7 @@ function renderDetail(envelope){
  const emptyDetail=l.state==='unknown'?'库存明细待核验。':online?'本次查询无库存明细。':l.emptyReason==='no_inventory_record'?'本次快照未关联库存记录。':'本次快照无库存明细。';
  let html='<header class="page-head"><div class="title-row"><h1>'+esc(envelope.area?'全区库存详情':'库位详情')+'</h1><span class="source scene">'+(online?'库存接口':'库存快照')+'</span></div><p>'+(online?sourceText(source):esc(source.exportedAt||'快照时间未知'))+'</p></header>';
  html+='<div class="selection-card inventory-location"><div class="flex-between"><h2>'+esc(l.code)+'</h2>'+badge(l.state)+'</div></div>';
- if(online&&envelope.area&&l.state==='occupied')html+='<p class="small">场景中的箱组表示全区有货，数量以全区库存合计为准。</p>';
+ if(online&&envelope.area&&l.state==='occupied')html+='<p class="small">全区有货时，各托位都显示货箱。库存件数按全区合计。</p>';
  html+='<div class="kpis verified-kpis"><div class="kpi"><span>库存总量 / 件</span><strong class="num">'+num(t.quantity)+'</strong></div><div class="kpi"><span>可用数量 / 件</span><strong class="num">'+num(t.availableQuantity)+'</strong></div></div>';
  html+=section('库存构成',kv('已分配 / 件',num(t.allocationQuantity))+kv('冻结 / 件',num(t.freezeQuantity))+kv('待移入 / 件',num(t.waitMoveInQuantity))+kv('待移出 / 件',num(t.waitMoveOutQuantity)));
  html+=section('库位信息',kv('库位 ID',l.id)+(envelope.sceneBinding?kv('场景匹配',envelope.mappingConfidence==='confirmed'?'已确认绑定':'编码匹配 · 待复核'):'')+kv('仓库',l.warehouseCode||'GHS_CA_US')+kv('库区 ID',f.warehouse_area_id)+kv('排 / 列 / 层（WMS 原值）',[f.location_row,f.location_col,f.location_layer].map(v=>v==null?'—':v).join(' / '))+kv('横向序号',f.horizontal_num)+kv('库位状态（源编码）',f.location_status)+kv('库位类型（源编码）',f.location_type)+kv('长 × 宽 × 高 / 米',[f.location_length_m,f.location_width_m,f.location_height_m].map(v=>v==null?'—':v).join(' × ')));
