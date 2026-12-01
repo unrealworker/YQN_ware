@@ -126,6 +126,7 @@ TSharedRef<FGHSLocationInventory> FGHSLocationInventory::Shared()
             && Bindings->TryGetArrayField(TEXT("bindings"),Rows))
         {
             Result->LoadBindings(*Rows,true,true);
+            Result->LoadFloorZones(Data,Bindings->GetObjectField(TEXT("sourceHashes"))->GetStringField(TEXT("Content/GHSTwinUI/data/scene-bindings.json")));
             Result->bReady=true;
         }
         else Result->Error=TEXT("场景库位映射缺失或已变化");
@@ -134,9 +135,54 @@ TSharedRef<FGHSLocationInventory> FGHSLocationInventory::Shared()
     return Store;
 }
 
+void FGHSLocationInventory::LoadFloorZones(const FString& DataRoot,const FString& SceneHash)
+{
+    FString Script,Scene;
+    if(!FFileHelper::LoadFileToString(Script,*(DataRoot/TEXT("inventory/floor-zones.js"))) ||
+        !FFileHelper::LoadFileToString(Scene,*(DataRoot/TEXT("scene-bindings.json")))) return;
+    Script.TrimStartAndEndInline();
+    if(!Script.RemoveFromStart(TEXT("window.GHSFloorZones=")) || !Script.RemoveFromEnd(TEXT(";"))) return;
+    const auto Index=WarehouseJson::ParseObject(Script),Registry=WarehouseJson::ParseObject(Scene);
+    const TSharedPtr<FJsonObject>* Zones=nullptr;
+    const TArray<TSharedPtr<FJsonValue>>* Groups=nullptr;
+    FString Hash;
+    if(!VersionOne(Index) || !Index->TryGetStringField(TEXT("sourceSceneSha256"),Hash) || !Hash.Equals(SceneHash,ESearchCase::IgnoreCase)
+        || !Index->TryGetObjectField(TEXT("zones"),Zones) || !Registry || !Registry->TryGetArrayField(TEXT("groups"),Groups)) return;
+    TSet<FString> Ambiguous;
+    for(const auto& Value:*Groups)
+    {
+        const auto Group=Value->AsObject(); FString Mesh;
+        const TArray<TSharedPtr<FJsonValue>>* Instances=nullptr;
+        if(!Group || !Group->TryGetStringField(TEXT("mesh"),Mesh) || !Mesh.StartsWith(TEXT("SM_GHS_Presentation_Cargo"))
+            || !Group->TryGetArrayField(TEXT("instances"),Instances)) continue;
+        for(const auto& Item:*Instances)
+        {
+            const auto Row=Item->AsObject();
+            FString Id,Code,Sequence; FVector Position,Scale; double Yaw;
+            if(!Row || !Row->TryGetStringField(TEXT("id"),Id) || !Id.StartsWith(TEXT("CAD_")) ||
+                !Row->TryGetStringField(TEXT("zone_code"),Code) || Code.IsEmpty() || !Row->TryGetStringField(TEXT("sequence"),Sequence)
+                || !VectorField(Row,TEXT("position_m"),Position) || !VectorField(Row,TEXT("scale"),Scale) || Scale.GetMin()<=0
+                || !Row->TryGetNumberField(TEXT("rotation_deg"),Yaw) || !FMath::IsFinite(Yaw)) continue;
+            FExpectedInstance Expected;
+            Expected.Mesh=Mesh;
+            Expected.Transform=FTransform(FRotator(0,-Yaw,0),FVector(100*Position.X,-100*Position.Y,100*Position.Z),Scale);
+            ExpectedInstances.Add(Id,Expected);
+            if(Sequence!=TEXT("01")) continue;
+            const TSharedPtr<FJsonObject>* Zone=nullptr;
+            if(!(*Zones)->TryGetObjectField(Code,Zone)) continue;
+            FFloorZone Rep; Rep.Code=Code; Rep.CadId=Id;
+            if(!(*Zone)->HasTypedField<EJson::Null>(TEXT("locationId")) &&
+                (!(*Zone)->HasTypedField<EJson::String>(TEXT("locationId")) || !(*Zone)->TryGetStringField(TEXT("locationId"),Rep.LocationId) || Rep.LocationId.IsEmpty())) continue;
+            if(FloorZones.Contains(Code)) Ambiguous.Add(Code);
+            FloorZones.Add(Code,MoveTemp(Rep));
+        }
+    }
+    for(const FString& Code:Ambiguous) FloorZones.Remove(Code);
+}
+
 bool FGHSLocationInventory::Initialize(const FString& IndexText,const FString& BindingText,const FString& DataDirectory)
 {
-    bReady=false;Locations.Reset();Bindings.Reset();BindingConfidence.Reset();ExpectedInstances.Reset();Shards.Reset();ShardLRU.Reset();FailedShards.Reset();
+    bReady=false;Locations.Reset();Bindings.Reset();BindingConfidence.Reset();ExpectedInstances.Reset();FloorZones.Reset();Shards.Reset();ShardLRU.Reset();FailedShards.Reset();
     SnapshotId.Empty();Source.Reset();Error.Empty();Directory=DataDirectory;
     const auto Index=WarehouseJson::ParseObject(IndexText),Mapping=WarehouseJson::ParseObject(BindingText);
     const TArray<TSharedPtr<FJsonValue>>* Rows=nullptr;

@@ -33,6 +33,8 @@ public:
         int32 RecordCount=0,SkuCount=0;
     };
     static TSharedRef<FGHSLocationInventory> Shared();
+    struct FFloorZone { FString Code,CadId,LocationId; };
+    const TMap<FString,FFloorZone>& GetFloorZoneRepresentatives() const { return FloorZones; }
     bool Initialize(const FString& IndexText,const FString& BindingText,const FString& DataDirectory);
     const FLocation* Find(const FString& CadId,int32 Level,int32 Column) const;
     /** Visit the identity of each accepted CAD binding. */
@@ -56,6 +58,8 @@ public:
     int32 NumLocations() const { return Locations.Num(); }
     bool IsReady() const { return bReady; }
 private:
+    void LoadFloorZones(const FString& DataRoot,const FString& SceneHash);
+    TMap<FString,FFloorZone> FloorZones;
     void LoadBindings(const TArray<TSharedPtr<FJsonValue>>& Rows,bool bIdentityOnly,bool bRequireTransform);
     static FString Key(const FString& CadId,int32 Level,int32 Column);
     const TSharedPtr<FJsonObject>* Detail(const FLocation& Location) const;

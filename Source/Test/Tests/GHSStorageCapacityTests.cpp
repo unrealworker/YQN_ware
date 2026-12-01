@@ -264,6 +264,100 @@ bool FGHSStorageCapacityLive::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGHSFloorZoneCargo,"GHS.StorageCapacity.FloorZoneRepresentative",
+    GHSAutomationTests::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FGHSFloorZoneCargo::RunTest(const FString&)
+{
+    const FString KnownCode=TEXT("GHS-G01-01"),DynamicCode=TEXT("GHS-G01-46"),KnownId=TEXT("4403106");
+    const auto& Definitions=FGHSLocationInventory::Shared()->GetFloorZoneRepresentatives();
+    if(!TestTrue(TEXT("Known and unbound physical CAD zones exist"),Definitions.Contains(KnownCode) && Definitions.Contains(DynamicCode))) return false;
+    TestEqual(TEXT("First zone exact WMS ID"),Definitions[KnownCode].LocationId,KnownId);
+    TestTrue(TEXT("Dynamic zone has no preset ID"),Definitions[DynamicCode].LocationId.IsEmpty());
+    UStaticMesh* Mesh=LoadObject<UStaticMesh>(nullptr,TEXT("/Game/GHSZcoolSmartFactory/DoublePallet/Meshes/SM_GHS_Presentation_CargoMid.SM_GHS_Presentation_CargoMid"));
+    if(!TestNotNull(TEXT("Physical two-tier pallet mesh"),Mesh) || !GEngine) return false;
+    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false);
+    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+    World->InitializeActorsForPlay(FURL());
+    AActor* Owner=World->SpawnActor<AActor>();
+    auto* Floor=NewObject<UInstancedStaticMeshComponent>(Owner);
+    Owner->AddInstanceComponent(Floor);
+    Floor->SetStaticMesh(Mesh);
+    Floor->ComponentTags.Add(TEXT("GHSStorageGroup:GHS_CAD_PalletCargo"));
+    const TCHAR* Materials[]={TEXT("Cobalt"),TEXT("Cargo"),TEXT("CargoSeam")};
+    for(int32 I=0;I<3;++I)
+    {
+        const FString Name=FString(TEXT("M_Capacity_Floor_M_Zcool_"))+Materials[I];
+        Floor->SetMaterial(I,LoadObject<UMaterialInterface>(nullptr,*(TEXT("/Game/GHSZcoolSmartFactory/CAD24/Materials/")+Name+TEXT(".")+Name)));
+    }
+    Floor->RegisterComponent();
+    const FTransform Known(FRotator(0,-180,0),FVector(-3948.6649,1697.5808,1.2),FVector(1.016,1.016,1));
+    const FTransform Dynamic(FRotator(0,-180,0),FVector(-3948.6649,-5183.2792,1.2),FVector(1.016,1.016,1));
+    FTransform Neighbor=Known;
+    Neighbor.AddToTranslation(FVector(121.92,0,0));
+    for(int32 I=0;I<776;++I)
+        Floor->AddInstance(I==0?Dynamic:I==45?Known:I==91?Neighbor:FTransform::Identity);
+    auto* Capacity=NewObject<UGHSStorageCapacityComponent>(Owner);
+    Owner->AddInstanceComponent(Capacity);Capacity->RegisterComponent();
+    TestTrue(TEXT("Floor component ready"),Capacity->InitializeForWorld());
+    auto Send=[&](const FString& Code,const FString& Id,const FString& Area,int Quantity,int Second,bool bPage)
+    {
+        auto Stock=MakeShared<FJsonObject>();
+        Stock->SetNumberField(TEXT("inventory_record_count"),1);
+        if(Quantity<0) Stock->SetField(TEXT("quantity"),MakeShared<FJsonValueNull>());
+        else Stock->SetNumberField(TEXT("quantity"),Quantity);
+        auto Row=bPage?MakeShared<FJsonObject>():Stock;
+        Row->SetStringField(TEXT("location_id"),Id);Row->SetStringField(TEXT("location_code"),Code);Row->SetStringField(TEXT("warehouse_area_id"),Area);
+        FJsonObject Data;
+        Data.SetStringField(TEXT("warehouse_id"),TEXT("108"));Data.SetStringField(TEXT("source_mode"),TEXT("adb"));
+        Data.SetStringField(TEXT("source_read_at_utc"),FString::Printf(TEXT("2026-12-01T00:00:%02dZ"),Second));
+        if(bPage)
+        {
+            Row->SetObjectField(TEXT("inventory"),Stock);
+            Data.SetArrayField(TEXT("locations"),{MakeShared<FJsonValueObject>(Row)});
+        }
+        else Data.SetObjectField(TEXT("inventory"),Row);
+        TestTrue(TEXT("Well-formed observation applied"),Capacity->ApplyLiveInventory(bPage?TEXT("page"):TEXT("detail"),Data));
+    };
+    auto Shown=[&](int32 I){return Capacity->ShowsFloorZoneCargo(Floor,I);};
+    Send(KnownCode,TEXT("9000001"),TEXT("513"),1,1,true);
+    Send(KnownCode,KnownId,TEXT("514"),1,1,false);
+    TestFalse(TEXT("Wrong area and wrong preset identity produce no cargo"),Shown(45));
+    Send(KnownCode,KnownId,TEXT("513"),999,2,true);
+    TestTrue(TEXT("One representative for the occupied zone"),Shown(45) && !Shown(91));
+    TestTrue(TEXT("Occupied marker is pickable above its pallet"),Capacity->IsStorageHitVisible(Floor,45,Known.TransformPosition(FVector(0,0,90))));
+    TestEqual(TEXT("Physical instance receives occupied bit"),Floor->PerInstanceSMCustomData[45*Floor->NumCustomDataFloats+1],1.f);
+    TestEqual(TEXT("Adjacent pallet has no cargo bit"),Floor->PerInstanceSMCustomData[91*Floor->NumCustomDataFloats+1],0.f);
+    TSharedPtr<FJsonObject> Report;FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Capacity->GetReportJson()),Report);
+    TestTrue(TEXT("Area stock is excluded from exact occupied slots"),Report && Report->GetIntegerField(TEXT("inventory_occupied_slots"))==0
+        && Report->GetIntegerField(TEXT("floor_zone_visible_groups"))==1);
+    Send(KnownCode,KnownId,TEXT("513"),0,1,false);
+    TestTrue(TEXT("Older page or detail cannot remove cargo"),Shown(45));
+    FTransform Hidden=Known;Hidden.SetScale3D(FVector::ZeroVector);
+    Floor->UpdateInstanceTransform(45,Hidden);
+    Capacity->VerifyInventoryInstance(Floor,45,Hidden);
+    TestFalse(TEXT("Replay collapse hides marker"),Shown(45));
+    Floor->UpdateInstanceTransform(45,Known);
+    Capacity->VerifyInventoryInstance(Floor,45,Known);
+    TestTrue(TEXT("Restored replay source shows latest state"),Shown(45));
+    Send(KnownCode,KnownId,TEXT("513"),0,3,false);
+    TestFalse(TEXT("Reconfirmed empty removes marker"),Shown(45));
+    TestTrue(TEXT("Empty zone retains lower deck"),Capacity->IsStorageHitVisible(Floor,45,Known.TransformPosition(FVector(0,0,12))));
+    Send(TEXT("OTHER"),TEXT("800001"),TEXT("513"),1,4,true);
+    Send(DynamicCode,TEXT("800001"),TEXT("513"),1,3,false);
+    TestFalse(TEXT("Old newly matching identity cannot supersede a more recent other code"),Shown(0));
+    Send(DynamicCode,TEXT("800001"),TEXT("513"),1,5,false);
+    TestTrue(TEXT("Previously unbound code can use exact live area match"),Shown(0));
+    Send(DynamicCode,TEXT("800002"),TEXT("513"),1,6,true);
+    TestFalse(TEXT("Ambiguous matching IDs clear zone graphics"),Shown(0));
+    Send(TEXT("OTHER"),TEXT("800002"),TEXT("513"),1,7,true);
+    TestTrue(TEXT("Corrected identity resolves the ambiguity"),Shown(0));
+    Send(DynamicCode,TEXT("800001"),TEXT("513"),-1,8,false);
+    TestFalse(TEXT("Latest unknown clears prior cargo"),Shown(0));
+    Capacity->ResetForWorld();
+    GEngine->DestroyWorldContext(World);World->DestroyWorld(false);
+    return true;
+}
+
 bool FGHSStorageCapacityRuntime::RunTest(const FString&)
 {
     auto Root=LoadCapacityFixture();

@@ -53,16 +53,16 @@ test('page validates cursor progression, row counts and inclusion of inventory',
   assert.equal(parse(command,{...page,locations:[],next_after_location_id:null}).rows.length,0);
 });
 
-function harness() {
+function harness(floorZones) {
   let clock = 0, serial = 0;
   const timers = new Map(), sent = [];
-  const client = createClient({send:msg=>sent.push(msg),now:()=>clock,
+  const client = createClient({send:msg=>sent.push(msg),now:()=>clock,floorZones,
     setTimer:(fn,ms)=>{const id=++serial;timers.set(id,{at:clock+ms,fn});return id;},
     clearTimer:id=>timers.delete(id)});
   async function advance(ms){
     const until=clock+ms;
     for (;;) {
-      await Promise.resolve();
+      await new Promise(resolve=>setImmediate(resolve));
       const due=[...timers].sort((a,b)=>a[1].at-b[1].at)[0];
       if (!due || due[1].at>until) break;
       clock=due[1].at;timers.delete(due[0]);due[1].fn();
@@ -105,7 +105,8 @@ test('uses shared rate limit for pages and detail and waits for Retry-After befo
 test('timeout clears the pending request and late responses cannot replace a subsequent read',async()=>{
   const {client,sent,advance,reply}=harness();
   const first=client.summary(), stale=sent[0];
-  await advance(40000);await assert.rejects(first,/inventory_timeout/);
+  const timedOut=assert.rejects(first,/inventory_timeout/);
+  await advance(40000);await timedOut;
   const next=client.summary();reply(summary,stale);
   client.receive({requestId:sent.at(-1).requestId,status:503,ok:false,data:{detail:{code:'source_query_failed'}}});
   await assert.rejects(next,e=>e.status===503&&e.code==='source_query_failed');
@@ -279,4 +280,32 @@ test('prefix acknowledgement crossing the planned boundary is rejected without i
  assert.equal(client.sceneSyncStatus().rows,1);assert.equal(sent.at(-1).cursor,'0');
  reply({warehouse_id:'108',row_count:6,next_after_location_id:null});await advance(0);
  assert.equal(client.sceneSyncStatus().rounds,1);assert.equal(client.sceneSyncStatus().rows,7);client.stopSceneSync();
+});
+
+test('bound floor zones get a bounded early read after the first rack page, without advancing warehouse totals',async()=>{
+ const floorZones={schemaVersion:1,zones:{A:{locationId:'9007199254740993',palletCount:2},B:{locationId:'9007199254740994',palletCount:5},C:{locationId:null,palletCount:4}}};
+ const {client,sent,advance,reply}=harness(floorZones);
+ client.startSceneSync();reply({warehouse_id:'108',start_after_location_id:'800'});await advance(250);
+ assert.equal(sent.at(-1).cursor,'800');
+ reply({warehouse_id:'108',row_count:20,next_after_location_id:'823'});await advance(1);
+ const foreground=client.detail(row.location_id);await advance(4999);
+ assert.equal(sent.at(-1).operation,'detail');reply(response());await foreground;
+ await advance(5000);
+ const floor=sent.at(-1);
+ assert.deepEqual([floor.operation,floor.cursor,floor.endCursor,floor.limit],['scenePage','9007199254740992','9007199254740994',2]);
+ reply({warehouse_id:'108',row_count:2,next_after_location_id:null});await advance(5000);
+ const progress=client.sceneSyncStatus();assert.deepEqual([progress.rows,progress.pages,progress.cursor],[20,1,'823']);
+ assert.equal(sent.at(-1).cursor,'823');assert.equal(sent.at(-1).limit,40);assert.equal(sent.at(-1).endCursor,undefined);
+ client.stopSceneSync();
+});
+
+test('a failed floor preload respects server backoff and resumes the main rack scan at its prior cursor',async()=>{
+ const {client,sent,advance,reply}=harness({schemaVersion:1,zones:{A:{locationId:'4403106',palletCount:5}}});
+ client.startSceneSync();reply({warehouse_id:'108',start_after_location_id:'99'});await advance(250);
+ reply({warehouse_id:'108',row_count:20,next_after_location_id:'120'});await advance(5000);
+ assert.equal(sent.at(-1).endCursor,'4403106');
+ client.receive({requestId:sent.at(-1).requestId,ok:false,status:503,retryAfter:18});
+ await advance(17999);assert.equal(sent.length,3);await advance(1);
+ assert.deepEqual([sent.at(-1).cursor,sent.at(-1).limit],['120',40]);
+ assert.equal(client.sceneSyncStatus().lastError,null);client.stopSceneSync();
 });

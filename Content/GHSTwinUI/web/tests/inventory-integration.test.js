@@ -193,4 +193,15 @@ test('a collapsed GHS panel starts rack sync on native ready before its first sn
  assert.equal(app.commands.filter(c=>c.operation==='sceneSyncPlan').length,1);
  app.windowListeners.pagehide();assert.match(app.elements['scene-inventory-progress'].textContent,/已暂停/);
  app.windowListeners.pageshow();assert.match(app.elements['scene-inventory-progress'].textContent,/本轮已读取 18 个库位/);
+ app.advance(5000);
+ const floor=app.commands.filter(c=>c.operation==='scenePage').at(-1);
+ assert.deepEqual([floor.cursor,floor.endCursor,floor.limit],['4403105','4403120',15]);
+ assert.match(app.elements['scene-inventory-progress'].textContent,/正在读取已绑定地堆区/);
+ reply(floor,{warehouse_id:'108',row_count:15,next_after_location_id:null});await new Promise(resolve=>setImmediate(resolve));
+ const progress=app.window.GHSLiveInventory.sceneSyncStatus();
+ assert.deepEqual([progress.floorPreload,progress.rows,progress.pages],['complete',18,1]);
+ app.advance(5000);
+ const next=app.commands.filter(c=>c.operation==='scenePage').at(-1);
+ app.window.twinInventoryResponse({requestId:next.requestId,ok:false,status:429,retryAfter:8});await new Promise(resolve=>setImmediate(resolve));
+ assert.match(app.elements['scene-inventory-progress'].textContent,/库存接口限流，等待重试 · 本轮已读取 18 个库位/);
 });

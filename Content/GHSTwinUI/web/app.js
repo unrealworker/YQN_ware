@@ -130,7 +130,9 @@ function sceneInventoryText(){
  if(!sync||!liveConnected)return '等待连接仓库';
  const progress='本轮已读取 '+sync.rows.toLocaleString('zh-CN')+' 个库位';
  if(!sync.running)return '同步已暂停 · '+progress;
+ if(sync.lastError?.status===429)return '库存接口限流，等待重试 · '+progress;
  if(sync.lastError)return '读取失败，将自动重试 · '+progress;
+ if(sync.floorPreload==='reading')return '正在读取已绑定地堆区 · '+progress;
  if(sync.phase==='complete')return '整仓同步完成 · '+progress;
  if(sync.phase==='planning')return '正在定位已绑定货架';
  if(sync.phase==='priority')return '正在从已绑定货架开始读取 · '+progress;

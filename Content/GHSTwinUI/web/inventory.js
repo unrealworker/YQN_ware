@@ -22,6 +22,7 @@ function renderDetail(envelope){
  const emptyDetail=l.state==='unknown'?'库存明细待核验。':online?'本次查询无库存明细。':l.emptyReason==='no_inventory_record'?'本次快照未关联库存记录。':'本次快照无库存明细。';
  let html='<header class="page-head"><div class="title-row"><h1>'+esc(envelope.area?'全区库存详情':'库位详情')+'</h1><span class="source scene">'+(online?'库存接口':'库存快照')+'</span></div><p>'+(online?sourceText(source):esc(source.exportedAt||'快照时间未知'))+'</p></header>';
  html+='<div class="selection-card inventory-location"><div class="flex-between"><h2>'+esc(l.code)+'</h2>'+badge(l.state)+'</div></div>';
+ if(online&&envelope.area&&l.state==='occupied')html+='<p class="small">场景中的箱组表示全区有货，数量以全区库存合计为准。</p>';
  html+='<div class="kpis verified-kpis"><div class="kpi"><span>库存总量 / 件</span><strong class="num">'+num(t.quantity)+'</strong></div><div class="kpi"><span>可用数量 / 件</span><strong class="num">'+num(t.availableQuantity)+'</strong></div></div>';
  html+=section('库存构成',kv('已分配 / 件',num(t.allocationQuantity))+kv('冻结 / 件',num(t.freezeQuantity))+kv('待移入 / 件',num(t.waitMoveInQuantity))+kv('待移出 / 件',num(t.waitMoveOutQuantity)));
  html+=section('库位信息',kv('库位 ID',l.id)+(envelope.sceneBinding?kv('场景匹配',envelope.mappingConfidence==='confirmed'?'已确认绑定':'编码匹配 · 待复核'):'')+kv('仓库',l.warehouseCode||'GHS_CA_US')+kv('库区 ID',f.warehouse_area_id)+kv('排 / 列 / 层（WMS 原值）',[f.location_row,f.location_col,f.location_layer].map(v=>v==null?'—':v).join(' / '))+kv('横向序号',f.horizontal_num)+kv('库位状态（源编码）',f.location_status)+kv('库位类型（源编码）',f.location_type)+kv('长 × 宽 × 高 / 米',[f.location_length_m,f.location_width_m,f.location_height_m].map(v=>v==null?'—':v).join(' × ')));
@@ -184,6 +185,7 @@ function requestState(slot,key,fetch,refresh=false,background=false){
    }
    while(state.codes.size>maxBrowsedCodes)state.codes.delete(state.codes.keys().next().value);
   }
+  if(slot==='detail')request.readAt=Date.now();
   Object.assign(request,{status:'ready',data,pending:false});changed();
  },error=>{
   if(liveState[slot]!==request)return;
@@ -211,19 +213,24 @@ function ensureLiveDetail(id,refresh=false,background=false){
  return requestState('detail',id,()=>client.detail(id,{refresh}),refresh,background);
 }
 function findLiveFloorZone(code,refresh=false){
- const client=liveClient;
+ const client=liveClient,state=liveState,detail=state.detail;
  return requestState('floorZone',code,async()=>{
   const rows=await client.lookupLocations(code);
-  const exact=rows.filter(row=>row.code===code);
-  return exact.length===1?exact[0].id:null;
+  const reserved=new Set(Object.values(root.GHSFloorZones.zones).map(zone=>zone.locationId));
+  const exact=rows.filter(row=>row.code===code&&!reserved.has(row.id));
+  const id=exact.length===1?exact[0].id:null;
+  // Revalidate the identity before refreshing an existing detail. A newly matched ID loads on render.
+  if(refresh&&id&&state===liveState&&state.floorZone.key===code&&state.detail===detail&&detail.key===id&&
+     (detail.status==='error'||Date.now()-detail.readAt>=60000))ensureLiveDetail(id,true,true);
+  return id;
  },refresh,true);
 }
 function revalidateVisible(view){
  if(!liveClient||liveState.summary.pending||liveState.page.pending||liveState.detail.pending)return;
  if(view==='overview'||view==='list')ensureSummary(true,true);
  if(view==='list'&&liveState.page.key)livePage(liveState.page.key,true,true);
- if(view==='floor'&&liveState.floorZone.key&&!liveState.floorZone.data)findLiveFloorZone(liveState.floorZone.key,true);
- if((view==='detail'||view==='floor')&&liveState.detail.key)ensureLiveDetail(liveState.detail.key,true,true);
+ if(view==='floor'&&liveState.floorZone.key)findLiveFloorZone(liveState.floorZone.key,true);
+ else if((view==='detail'||view==='floor')&&liveState.detail.key)ensureLiveDetail(liveState.detail.key,true,true);
 }
 function sourceText(source){
  const read=source.readAt||source.exportedAt;

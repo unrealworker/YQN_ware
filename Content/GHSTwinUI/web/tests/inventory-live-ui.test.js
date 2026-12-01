@@ -7,9 +7,9 @@ const path = require('node:path');
 const source = {mode:'api', readAt:'2026-11-30T08:00:00Z', freshnessStatus:'unverified', completeThrough:null};
 const summary = {summary:{quantity:502,availableQuantity:500,occupiedCount:2,emptyCount:1,locationCount:3}, source};
 const finish = () => new Promise(resolve => setImmediate(resolve));
-function view(client,extra={}){
+function view(client,extra={},clock=Date){
  const window = {...extra};
- vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../inventory.js'),'utf8'),{window});
+ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../inventory.js'),'utf8'),{window,Date:clock});
  window.TwinInventory.setLiveClient(client);
  return window.TwinInventory;
 }
@@ -90,10 +90,11 @@ test('floor selections check both area ID and code before rendering area totals'
  const selected={kind:'material',cadId:'p'};
  inventory.renderFloorZone(selected);await finish();
  assert.match(inventory.renderFloorZone(selected),/库区.*不一致/);
- assert.doesNotMatch(inventory.renderFloorZone(selected),/>527</);
+ assert.doesNotMatch(inventory.renderFloorZone(selected),/>527<|箱组表示全区有货/);
  area='513';inventory.loadLocation('91',true);await finish();
  const result=inventory.renderFloorZone(selected);
- assert.match(result,/全区合计，单托明细未提供/);assert.match(result,/全区库存详情/);assert.match(result,/>527</);
+ assert.match(result,/全区合计，单托明细未提供/);assert.match(result,/箱组表示全区有货/);
+ assert.match(result,/全区库存详情/);assert.match(result,/>527</);
 });
 test('background refresh keeps the current detail visible, coalesces ticks and clears failed quantities',async()=>{
  const update=pending(),calls=[];
@@ -141,6 +142,27 @@ test('rapid detail selection coalesces waiting requests to the final location',a
  assert.deepEqual(calls,['1','5']);
  const result=inventory.renderLocation('5','LAST');
  assert.match(result,/>827</);assert.doesNotMatch(result,/>365</);
+});
+
+test('an unbound floor area excludes IDs reserved for other areas and rechecks changes before fetching any stock',async()=>{
+ const floor={schemaVersion:1,instances:{p:{zoneCode:'B',sequence:'01'}},zones:{A:{locationId:'41',palletCount:5},B:{locationId:null,palletCount:4}}};
+ const selected={kind:'material',cadId:'p'},reads=[],lookups=[];
+ let matches=['41'],query=null,now=0;
+ const inventory=view({
+  lookupLocations:async code=>{lookups.push(code);return (query?await query.promise:matches).map(id=>({id,code}));},
+  detail:async id=>{reads.push(id);return detail(id,'B',731,'513');}
+ },{GHSFloorZones:floor},{now:()=>now});
+ const draw=()=>inventory.renderFloorZone(selected);
+ draw();await finish();assert.match(draw(),/没有唯一匹配/);assert.deepEqual(reads,[]);
+ matches=['41','42'];inventory.revalidateVisible('floor');await finish();
+ draw();await finish();assert.match(draw(),/箱组表示全区有货/);assert.deepEqual(reads,['42']);
+ query=pending();inventory.revalidateVisible('floor');inventory.revalidateVisible('floor');
+ assert.match(draw(),/>731</);await finish();assert.deepEqual(lookups,['B','B','B']);
+ query.resolve(['42']);await finish();assert.match(draw(),/>731</);assert.deepEqual(reads,['42']);
+ query=null;now+=60000;inventory.revalidateVisible('floor');await finish();
+ assert.match(draw(),/>731</);assert.deepEqual(reads,['42','42']);
+ now+=60000;matches=['42','43'];inventory.revalidateVisible('floor');await finish();
+ assert.match(draw(),/没有唯一匹配/);assert.doesNotMatch(draw(),/>731<|箱组表示全区有货/);assert.deepEqual(reads,['42','42']);
 });
 test('background list revalidates the current cursor and summary; overview only requests a summary',async()=>{
  const calls=[],pageUpdate=pending(),summaryUpdate=pending();

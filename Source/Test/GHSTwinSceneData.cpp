@@ -306,6 +306,7 @@ struct FGHSTwinSceneData::FImpl
         mutable TSharedPtr<FJsonObject> CachedJson;
         mutable FTransform JsonTransform=FTransform::Identity;
         mutable bool bJsonHidden=false;
+        mutable bool bJsonZoneCargo=false;
         mutable EGHSInventoryState JsonInventoryState=EGHSInventoryState::Unknown;
     };
     struct FVisibility
@@ -703,7 +704,9 @@ struct FGHSTwinSceneData::FImpl
     FBox SelectionBounds(const FRecord& Record) const
     {
         const auto* Location=InventoryLocation(Record);
-        return Record.Kind==TEXT("material") && !Record.CadId.IsEmpty() && StateOf(Location)!=EGHSInventoryState::Occupied?GHSLocationInventory::FloorPalletBaseBounds(Record.LocalBounds):Record.LocalBounds;
+        const bool bBaseOnly=Record.Kind==TEXT("material") && !Record.CadId.IsEmpty()
+            && StateOf(Location)!=EGHSInventoryState::Occupied && (!Capacity.IsValid() || !Capacity->ShowsFloorZoneCargo(Record.Component.Get(),Record.InstanceIndex));
+        return bBaseOnly?GHSLocationInventory::FloorPalletBaseBounds(Record.LocalBounds):Record.LocalBounds;
     }
     EGHSInventoryState StateOf(const FGHSLocationInventory::FLocation* Location) const
     {
@@ -871,8 +874,9 @@ struct FGHSTwinSceneData::FImpl
         const bool Hidden=!Record.Actor.IsValid() || Record.Actor->IsHidden();
         const FString ActualMesh=Record.Component.IsValid() && Record.Component->GetStaticMesh()?Record.Component->GetStaticMesh()->GetName():FString();
         const auto InventoryState=StateOf(InventoryLocation(Record));
+        const bool bZoneCargo=Record.Kind==TEXT("material") && Capacity.IsValid() && Capacity->ShowsFloorZoneCargo(Record.Component.Get(),Record.InstanceIndex);
         if(Record.CachedJson.IsValid() && Record.JsonTransform.Equals(Transform,.0001) && Record.bJsonHidden==Hidden &&
-            Record.JsonInventoryState==InventoryState && ActualMesh==Record.MeshName)
+            Record.JsonInventoryState==InventoryState && Record.bJsonZoneCargo==bZoneCargo && ActualMesh==Record.MeshName)
             return Record.CachedJson.ToSharedRef();
         const auto Result=MakeShared<FJsonObject>();
         Result->SetStringField(TEXT("id"),Record.Id);
@@ -922,6 +926,7 @@ struct FGHSTwinSceneData::FImpl
         SetVector(Result,TEXT("worldPosition"),Bounds.GetCenter());
         SetVector(Result,TEXT("extent"),Bounds.GetExtent());
         Record.CachedJson=Result; Record.JsonTransform=Transform; Record.bJsonHidden=Hidden; Record.JsonInventoryState=InventoryState;
+        Record.bJsonZoneCargo=bZoneCargo;
         return Result;
     }
 };
@@ -1219,8 +1224,7 @@ bool FGHSTwinSceneData::PickRay(const FVector& Origin,const FVector& Direction,F
             if(Location && Impl->Capacity.IsValid() && Impl->Capacity->IsReplayLocationHidden(*Location)) return;
             if(!Record.CadId.IsEmpty())
             {
-                if(Impl->StateOf(Location)!=EGHSInventoryState::Occupied && !GHSTwinSelection::IntersectBox(Origin,Direction,Transform,
-                    GHSLocationInventory::FloorPalletBaseBounds(Record.LocalBounds),Distance)) return;
+                if(!GHSTwinSelection::IntersectBox(Origin,Direction,Transform,Impl->SelectionBounds(Record),Distance)) return;
             }
             else if(Impl->Capacity.IsValid() && !Impl->Capacity->IsStorageHitVisible(Record.Component.Get(),Record.InstanceIndex,Transform.TransformPosition(Record.LocalBounds.GetCenter()))) return;
         }

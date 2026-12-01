@@ -49,6 +49,7 @@ public:
     bool ApplyLiveInventory(const FString& Operation,const FJsonObject& Data);
     EGHSInventoryState EffectiveInventoryState(const FGHSLocationInventory::FLocation& Location) const;
     bool IsReplayLocationHidden(const FGHSLocationInventory::FLocation& Location) const;
+    bool ShowsFloorZoneCargo(UPrimitiveComponent* Component,int32 Instance) const;
     /** Called by the existing bounded scene transform audit; no additional tick or world scan. */
     void VerifyInventoryInstance(UInstancedStaticMeshComponent* Component,int32 Instance,const FTransform& WorldTransform);
     /** Resolve a recorded source to its exact CAD slot, independently of current occupancy. */
@@ -69,6 +70,8 @@ private:
         TArray<FGHSInventoryMask> InventoryMasks;
         TArray<FString> InventoryCadIds;
         TMap<int32,uint64> ReplayHiddenSlots;
+        TMap<int32,FString> ZoneByRepresentative;
+        TSet<int32> VisibleZoneRepresentatives;
         TArray<float> OriginalCustomData;
         int32 OriginalCustomDataFloats=0;
         int32 BaseSlot=0, SlotsPerInstance=0, InstanceCount=0;
@@ -86,6 +89,16 @@ private:
         EGHSInventoryState State=EGHSInventoryState::Unknown;
     };
     TMap<FString,FBoundInstance> InstancesByLocation;
+    struct FZoneObservation
+    {
+        FString Code;
+        FDateTime ReadAt;
+        EGHSInventoryState State=EGHSInventoryState::Unknown;
+    };
+    TMap<FString,FZoneObservation> FloorObservationById;
+    TMap<FString,TSet<FString>> FloorIdsByCode;
+    TMap<FString,FIntPoint> FloorRepresentativeByCode;
+    TMap<FString,FString> ReservedFloorCodeById;
     TArray<FGroup> Groups;
     TMap<TWeakObjectPtr<UPrimitiveComponent>,int32> GroupByComponent;
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> RackMaterials;

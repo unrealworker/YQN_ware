@@ -128,7 +128,24 @@ function parse(command, data) {
     emptyCount:buckets[2], unknownCount:buckets[3]}};
 }
 
-function createClient({send, now=Date.now, setTimer=setTimeout, clearTimer=clearTimeout}) {
+// Only consecutive bound zone IDs share a preload. Missing IDs stay on the regular scan.
+function floorZoneRanges(directory){
+  if(directory?.schemaVersion!==1||!object(directory.zones))return [];
+  const ids=new Set();
+  for(const zone of Object.values(directory.zones)){
+    if(validId(zone?.locationId)&&count(zone.palletCount)&&zone.palletCount>0)ids.add(zone.locationId);
+  }
+  const ranges=[];
+  for(const id of [...ids].sort((a,b)=>larger(a,b)?1:-1)){
+    const previous=String(BigInt(id)-1n);
+    const last=ranges[ranges.length-1];
+    if(last&&last.endCursor===previous&&last.limit<20){last.endCursor=id;last.limit++;}
+    else ranges.push({cursor:previous,endCursor:id,limit:1});
+  }
+  return ranges;
+}
+
+function createClient({send, floorZones, now=Date.now, setTimer=setTimeout, clearTimer=clearTimeout}) {
   const cache = new Map(), pending = new Map(), waiting = new Map();
   const spacing = 5000, ttl = 60000;
   // Allow the native 35s inventory and 65s order reads time to deliver their result.
@@ -239,7 +256,10 @@ function createClient({send, now=Date.now, setTimer=setTimeout, clearTimer=clear
   }
   // The native scene applies each page before acknowledging its count and cursor.
   const firstBatch=20;
-  const sync={running:false,inFlight:false,phase:'planning',cursor:'0',limit:firstBatch,rows:0,pages:0,rounds:0,lastCompleteAt:null,lastError:null};
+  const floorRanges=floorZoneRanges(floorZones);
+  const sync={running:false,inFlight:false,phase:'planning',cursor:'0',limit:firstBatch,rows:0,pages:0,rounds:0,lastCompleteAt:null,lastError:null,
+    floorPreload:floorRanges.length?'pending':'none'};
+  let floorDue=false,floorAttempts=0;
   const sceneListeners=new Set();
   const sceneSyncStatus=()=>({...sync,lastError:sync.lastError&&{...sync.lastError}});
   function notifyScene(){for(const callback of sceneListeners)callback(sceneSyncStatus());}
@@ -261,6 +281,26 @@ function createClient({send, now=Date.now, setTimer=setTimeout, clearTimer=clear
     const delay=Math.max(0,sceneDue-now(),nextStart-now());
     sceneTimer=setTimer(readScenePage,Math.min(delay,2147483647));
   }
+  async function scenePage(params){
+    const page=await dispatch({operation:'scenePage',...params});
+    const next=page?.next_after_location_id;
+    if(page?.warehouse_id!=='108'||!count(page.row_count)||page.row_count>params.limit||
+        !(next===null||(page.row_count>0&&validId(next)&&larger(next,params.cursor)&&
+          (!params.endCursor||larger(params.endCursor,next)))))throw failure('invalid_scene_page');
+    return page;
+  }
+  async function preloadFloorRange(){
+    const range=floorRanges[0];
+    floorDue=false;floorAttempts++;sync.floorPreload='reading';notifyScene();
+    try{
+      const page=await scenePage(range);
+      const next=page.next_after_location_id;
+      if(next===null)floorRanges.shift();
+      else{range.cursor=next;range.limit=Number(BigInt(range.endCursor)-BigInt(next));}
+      sync.floorPreload=floorRanges.length?'partial':'complete';
+    }catch{sync.floorPreload='failed';}
+    // Further attempts require another successful main page and a free foreground slot.
+  }
   async function readScenePage(){
     sceneTimer=null;
     if(!sync.running)return;
@@ -273,18 +313,17 @@ function createClient({send, now=Date.now, setTimer=setTimeout, clearTimer=clear
     sync.inFlight=true;
     nextStart=now()+spacing;
     try{
-      const command={operation:'scenePage',cursor:sync.cursor,limit:sync.limit};
+      if(floorDue){await preloadFloorRange();return;}
+      const command={cursor:sync.cursor,limit:sync.limit};
       if(sync.phase==='prefix')command.endCursor=startCursor;
-      const page=await dispatch(command);
-      const next=page?.next_after_location_id;
-      if(page?.warehouse_id!=='108'||!count(page.row_count)||page.row_count>sync.limit||
-          !(next===null||(page.row_count>0&&validId(next)&&larger(next,sync.cursor)&&
-            (!command.endCursor||larger(command.endCursor,next)))))throw failure('invalid_scene_page');
+      const page=await scenePage(command);
+      const next=page.next_after_location_id;
       sync.rows+=page.row_count;sync.pages++;
       sync.lastError=null;failures=0;sync.limit=Math.min(500,sync.limit*2);
       if(next!==null)sync.cursor=next;
       else if(sync.phase==='priority'){sync.phase='prefix';sync.cursor='0';}
       else{sync.phase='complete';sync.rounds++;sync.lastCompleteAt=now();sceneDue=now()+60000;}
+      floorDue=sync.rounds===0&&floorRanges.length>0&&floorAttempts<4;
     }catch(error){
       sync.lastError={code:error.code||'scene_read_failed',status:error.status||0};
       if(error.status===504||/timeout|timed_out|deadline/.test(sync.lastError.code)){
@@ -310,7 +349,7 @@ function createClient({send, now=Date.now, setTimer=setTimeout, clearTimer=clear
 }
 if (typeof module !== 'undefined' && module.exports) module.exports = {createClient,parse};
 else {
-  const client = createClient({send:command => root.ue.twin.command(JSON.stringify(command))});
+  const client = createClient({floorZones:root.GHSFloorZones,send:command => root.ue.twin.command(JSON.stringify(command))});
   root.GHSLiveInventory = client;
   root.twinInventoryResponse = client.receive;
 }
