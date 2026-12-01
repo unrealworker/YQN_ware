@@ -204,6 +204,7 @@ TSharedRef<SWidget> UGHSTwinHUDWidget::RebuildWidget()
     Panel=WidgetTree->ConstructWidget<UGHSTwinBrowser>(UGHSTwinBrowser::StaticClass(),TEXT("BusinessPanel"));
     Panel->Document += Panel->Document.Contains(TEXT("?")) ? TEXT("&liveInventory=1") : TEXT("?liveInventory=1");
     Panel->Document+=TEXT("&warehouseId=")+ActiveWarehouseId;
+    if(UsesGHSScene()) Panel->Document+=TEXT("&replayExitHost=viewport");
     PanelSlot=Root->AddChildToCanvas(Panel);
     PanelSlot->SetPosition(FVector2D(1332,68)); PanelSlot->SetSize(FVector2D(588,1012));
     Panel->SetVisibility(ESlateVisibility::Hidden);
@@ -241,7 +242,7 @@ void UGHSTwinHUDWidget::NativeConstruct()
     NextRefresh=GetWorld()->GetTimeSeconds()+2;
     UE_LOG(LogTemp,Display,TEXT("GHS_TWIN_UI_STARTED %s"),*GetWorld()->GetMapName());
 }
-void UGHSTwinHUDWidget::NativeDestruct() { InventoryApi.Reset(); SceneData.Refresh(nullptr); PreviousPositions.Empty(); LabelAges.Empty(); Labels.Empty(); VisibleLabels.Empty(); PreviousVisibleLabels.Empty(); Super::NativeDestruct(); }
+void UGHSTwinHUDWidget::NativeDestruct() { RemoveReplayExitLayer(); InventoryApi.Reset(); SceneData.Refresh(nullptr); PreviousPositions.Empty(); LabelAges.Empty(); Labels.Empty(); VisibleLabels.Empty(); PreviousVisibleLabels.Empty(); Super::NativeDestruct(); }
 
 void UGHSTwinHUDWidget::ReceiveInventoryResponse(const FString& Operation, const TSharedRef<FJsonObject>& Envelope)
 {

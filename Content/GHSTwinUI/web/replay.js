@@ -65,8 +65,60 @@ function renderActive(ui){
  const actions='<footer class="replay-footer">'+button('重新选择时段','range')+button('结束追溯','end')+'</footer>';
  return '<div class="replay-panel">'+header+session+preparing+error+complete+'<section class="replay-info">'+tabs+list+'</section>'+actions+'</div>';
 }
+function createExitDialog(element,choose){
+ let signature='',previousFocus=null,submitted=false;
+ function submit(choice){
+  if(!signature||submitted)return;
+  submitted=true;
+  if(choose(choice)===false)submitted=false;
+ }
+ document.addEventListener('click',event=>{
+  if(!signature)return;
+  const button=event.target.closest('[data-exit-choice]');
+  if(!button||!button.dataset.exitChoice)return;
+  event.preventDefault();event.stopImmediatePropagation();submit(button.dataset.exitChoice);
+ });
+ document.addEventListener('keydown',event=>{
+  if(!signature)return;
+  if(event.key==='Escape')submit('cancel-exit');
+  else if(event.key==='Tab'){
+   element.classList.add('replay-exit-keyboard');
+   const buttons=Array.from(element.querySelectorAll('button'));
+   const index=buttons.indexOf(document.activeElement);
+   buttons[(index+(event.shiftKey?-1:1)+buttons.length)%buttons.length].focus();
+  }else{return;}
+  event.preventDefault();event.stopImmediatePropagation();
+ });
+ return function receiveExit(s){
+  if(!s.exitPending){
+   if(!signature)return;
+   signature='';submitted=false;element.hidden=true;element.innerHTML='';
+   if(previousFocus&&previousFocus.isConnected)previousFocus.focus();
+   previousFocus=null;return;
+  }
+  const action=s.exitActionLabel||'停止并恢复场景';
+  const prefix='停止并前往';
+  const destination=action.startsWith(prefix)?action.slice(prefix.length):'';
+  const title=s.exitTitle||'停止追溯？';
+  const pausedMs=Date.parse(s.startUtc)+s.time*1000;
+  const zone=Number.isFinite(pausedMs)?C.offsetLabel(new Date(Math.floor(pausedMs/1000)*1000).toISOString()).split(' ')[0]:'';
+  const clock=C.dateText(s.startUtc,s.time,false);
+  const next=JSON.stringify([title,action,s.orderId,clock,zone]);
+  if(next===signature)return;
+  if(!signature){previousFocus=document.activeElement;element.classList.remove('replay-exit-keyboard');}
+  signature=next;submitted=false;element.hidden=false;
+  const copy='停止后将恢复进入追溯前的场景'+(destination?'，并前往'+destination:'')+'。';
+  const recordIcon='<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 1-8.3 5.5M3 4v5h5M12 7v5l3 2"/></svg>';
+  element.innerHTML='<section class="replay-exit-card" role="alertdialog" aria-modal="true" aria-labelledby="replay-exit-title" aria-describedby="replay-exit-copy">'+
+   '<header class="replay-exit-head"><h2 id="replay-exit-title">'+esc(title)+'</h2><span class="replay-exit-status">'+icon('pause')+'已暂停</span></header>'+
+   '<div class="replay-exit-record"><span class="replay-exit-record-icon">'+recordIcon+'</span><strong>'+esc(s.orderId||'—')+'</strong><time>'+esc(clock)+(zone?'&nbsp; '+esc(zone):'')+'</time></div>'+
+   '<p id="replay-exit-copy">'+esc(copy)+'<br>继续追溯将恢复原来的播放状态。</p>'+
+   '<footer class="replay-exit-actions"><button type="button" data-exit-choice="cancel-exit">继续追溯</button><button type="button" data-exit-choice="confirm-exit">'+esc(action)+'</button></footer></section>';
+  const first=element.querySelector('button');if(first)first.focus();
+ };
+}
 function install(options){
- let state=C.normalizeState({active:false}),query=C.defaultRange(),errors={},queried=false,pendingOrder='',tab='devices',notice='',lastKey='',modalKey='',previousModalFocus=null;
+ let state=C.normalizeState({active:false}),query=C.defaultRange(),errors={},queried=false,pendingOrder='',tab='devices',notice='',lastKey='';
  const changed=()=>options.onChange&&options.onChange();
  const send=p=>options.send(p);
  const guard=C.createLeaveGuard(send,()=>state.active||state.preparing);
@@ -74,8 +126,10 @@ function install(options){
  function view(){return{state,query,errors,queried,pendingOrder,tab,notice}}
  function key(){const s=state;return JSON.stringify([s.active,s.preparing,s.playing,s.completed,s.orderId,s.startUtc,s.endUtc,s.followId,s.selectedId,s.devices.map(d=>[d.id,d.type,d.title,d.state,d.loaded,d.visible,d.trip,d.load,d.capacity,d.trailVisible]),s.events.map(e=>[e.id,e.time,e.deviceId,e.type,e.title]),s.eventsWindow,s.error,query,errors,queried,pendingOrder,tab,notice]);}
  function cancelExit(){guard.cancel();send({action:'replayExitCancel'});options.onCancelled&&options.onCancelled();}
- function modal(){const el=document.getElementById('replay-exit-modal');if(!el)return;const next=state.exitPending?[state.exitTitle,state.exitActionLabel].join('|'):'';if(next===modalKey)return;modalKey=next;if(state.exitPending){previousModalFocus=document.activeElement;el.hidden=false;el.innerHTML='<div class="replay-exit-card" role="alertdialog" aria-modal="true" aria-labelledby="replay-exit-title" aria-describedby="replay-exit-copy"><span class="replay-exit-icon">'+icon('pause')+'</span><h2 id="replay-exit-title">结束当前追溯？</h2><p id="replay-exit-copy">'+esc(state.exitTitle||'结束追溯并恢复现场。')+'</p><div class="replay-exit-actions">'+button('继续回放','cancel-exit')+button(esc(state.exitActionLabel||'结束并继续'),'confirm-exit','',true)+'</div></div>';const first=el.querySelector('button');if(first)first.focus();}else{el.hidden=true;el.innerHTML='';if(previousModalFocus&&previousModalFocus.isConnected)previousModalFocus.focus();previousModalFocus=null;}}
- function receive(value){const next=C.normalizeState(value);if(!next)return;const was=state;state=next;if(next.eventsWindow&&JSON.stringify(next.eventsWindow)!==JSON.stringify(was.eventsWindow))tab='events';guard.receive(next);if(was.exitPending&&!next.exitPending&&next.active&&options.onCancelled)options.onCancelled();if(next.active||next.preparing||next.error)pendingOrder='';if((next.active||next.preparing)&&!was.active&&!was.preparing&&options.onEnter)options.onEnter();if(was.active&&!next.active&&!next.preparing)queried=true;modal();const k=key();if(k!==lastKey){lastKey=k;changed();}}
+ const externalExit=/(?:^|[?&])replayExitHost=viewport(?:&|$)/.test(window.location.search);
+ const exitElement=document.getElementById('replay-exit-modal');
+ const modal=!externalExit&&exitElement?createExitDialog(exitElement,action=>handle(action)):null;
+ function receive(value){const next=C.normalizeState(value);if(!next)return;const was=state;state=next;if(next.eventsWindow&&JSON.stringify(next.eventsWindow)!==JSON.stringify(was.eventsWindow))tab='events';guard.receive(next);if(was.exitPending&&!next.exitPending&&next.active&&options.onCancelled)options.onCancelled();if(next.active||next.preparing||next.error)pendingOrder='';if((next.active||next.preparing)&&!was.active&&!was.preparing&&options.onEnter)options.onEnter();if(was.active&&!next.active&&!next.preparing)queried=true;if(modal)modal(state);const k=key();if(k!==lastKey){lastKey=k;changed();}}
  function field(name,value,commit=true){if(!Object.prototype.hasOwnProperty.call(query,name))return;query[name]=value;if(name==='start'||name==='end')query[name+'Offset']='';queried=false;pendingOrder='';errors={};notice='';if(commit)changed();}
  function handle(action,data={}){switch(action){
  case'query':{const result=C.validateRange(query.start,query.end,query.startOffset,query.endOffset);errors=result.errors;queried=result.ok;notice='';changed();break;}
@@ -96,9 +150,8 @@ function install(options){
  document.addEventListener('click',e=>{const el=e.target.closest&&e.target.closest('[data-replay-action]');if(!el||!el.dataset.replayAction||el.disabled)return;handle(el.dataset.replayAction,el.dataset);e.preventDefault();e.stopImmediatePropagation();});
  document.addEventListener('input',e=>{if(e.target.dataset&&e.target.dataset.replayField)field(e.target.dataset.replayField,e.target.value,false);});
  document.addEventListener('change',e=>{if(e.target.dataset&&e.target.dataset.replayField)field(e.target.dataset.replayField,e.target.value,true);if(e.target.dataset&&String(e.target.dataset.filter||'').startsWith('replay.')){field(e.target.dataset.filter.slice(7),e.target.value,true);e.stopImmediatePropagation();}});
- document.addEventListener('keydown',e=>{if(!state.exitPending)return;if(e.key==='Escape'){cancelExit();e.preventDefault();e.stopImmediatePropagation();}else if(e.key==='Tab'){const el=document.getElementById('replay-exit-modal'),buttons=el&&Array.from(el.querySelectorAll('button'));if(!buttons||!buttons.length)return;const i=buttons.indexOf(document.activeElement),next=(i+(e.shiftKey?-1:1)+buttons.length)%buttons.length;buttons[next].focus();e.preventDefault();e.stopImmediatePropagation();}});
  window.twinReplayReceive=receive;window.twinReplayContinue=token=>guard.continue(token);
  const api={view,key,receive,field,handle,isActive:()=>state.active||state.preparing,leave:(title,run)=>guard.request(title,run),cancelExit,render:()=>renderPanel(view()),resetQuery(){queried=false;notice='';errors={};pendingOrder='';},guard};window.twinReplayUI=api;return api;
 }
-window.TwinReplay={install,renderPanel,esc,icon};
+window.TwinReplay={install,renderPanel,createExitDialog,esc,icon};
 })();

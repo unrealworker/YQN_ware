@@ -12,6 +12,7 @@
 #include "GHSTwinHUDWidget.generated.h"
 
 class SWebBrowser;
+class UGameViewportClient;
 class UCanvasPanelSlot;
 class UCanvasPanel;
 class SGHSTwinEditableText;
@@ -157,6 +158,8 @@ private:
     bool GuardReplayOperation(const FString& Json,const FString& Title=TEXT(""));
     bool HandleReplayCommand(const FString& Action,const TSharedPtr<FJsonObject>& Object);
     void PushReplayState();
+    void SyncReplayExitLayer(const FString& StateScript);
+    void RemoveReplayExitLayer();
     void ReplayOverview();
     bool IsReplayActive() const;
     double NextReplayPush=0;
@@ -166,6 +169,12 @@ private:
     bool bLastReplayTransportMoving=false;
     FString PreReplaySelectedId,PreReplayRegionId;
     UPROPERTY(Transient) TObjectPtr<UGHSTwinBrowser> ReplayOverlay;
+    UPROPERTY(Transient) TObjectPtr<UGHSTwinBrowser> ReplayExitBrowser;
+    TSharedPtr<SWidget> ReplayExitLayer;
+    TWeakPtr<SWidget> BeforeReplayExitFocus;
+    TWeakObjectPtr<UGameViewportClient> ReplayExitViewport;
+    FVector2D LastReplayExitSize=FVector2D::ZeroVector;
+    bool bReplayExitReady=false;
     UPROPERTY(Transient) TObjectPtr<UCanvasPanel> ReplayOverlayClip;
     UPROPERTY(Transient) TObjectPtr<UCanvasPanelSlot> ReplayOverlaySlot;
     UPROPERTY(Transient) TObjectPtr<UCanvasPanelSlot> ReplayBrowserSlot;

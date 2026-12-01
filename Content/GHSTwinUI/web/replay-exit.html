@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+ <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+ <title>停止追溯</title><link rel="stylesheet" href="replay.css">
+</head>
+<body class="replay-exit-viewport">
+ <div id="replay-exit-modal" class="replay-exit-modal" hidden></div>
+ <script src="viewport.js"></script><script src="replay-core.js"></script><script src="replay.js"></script>
+ <script>
+ const bridge=window.ue&&window.ue.twin;
+ const renderExit=TwinReplay.createExitDialog(document.getElementById('replay-exit-modal'),choice=>{
+  if(!bridge)return false;
+  bridge.command(JSON.stringify({action:choice==='confirm-exit'?'replayExitConfirm':'replayExitCancel'}));
+ });
+ window.twinReplayReceive=value=>{const state=TwinReplayCore.normalizeState(value);if(state)renderExit(state);};
+ if(bridge)bridge.command(JSON.stringify({action:'replayExitReady'}));
+ </script>
+</body></html>

@@ -3,6 +3,28 @@ const assert=require('node:assert/strict');
 const {boot}=require('./harness');
 const active={active:true,playing:true,time:230,duration:3600,rate:1,startUtc:'2026-10-23T16:00:00.000Z',endUtc:'2026-10-23T17:00:00.000Z',orderId:'TEST-OUT-001',devices:[{id:'REPLAY-FORK-01',type:'forklift',title:'人工叉车',state:'pickup',visible:true}],events:[],markers:[]};
 function replay(){const a=boot();assert.equal(typeof a.window.twinReplayReceive,'function','Production replay is not wired');a.window.twinReplayReceive(active);a.flush();return a;}
+test('exit confirmation shows the destination, actual order and paused Los Angeles clock',()=>{
+ const a=replay(),modal=a.elements['replay-exit-modal'];
+ a.window.twinReplayReceive({...active,playing:false,exitPending:true,exitTitle:'停止追溯并前往库存？',exitActionLabel:'停止并前往库存'});
+ assert.equal(modal.hidden,false);
+ assert.match(modal.innerHTML,/停止追溯并前往库存？/);
+ assert.match(modal.innerHTML,/停止后将恢复进入追溯前的场景，并前往库存。/);
+ assert.match(modal.innerHTML,/TEST-OUT-001/);assert.match(modal.innerHTML,/09:03:50&nbsp; PDT/);
+ a.window.twinReplayReceive({...active,exitPending:false});assert.equal(modal.hidden,true);
+ a.window.twinReplayReceive({...active,startUtc:'2026-11-01T08:30:00Z',time:3600,playing:false,exitPending:true,exitTitle:'停止追溯？',exitActionLabel:'停止并恢复场景'});
+ assert.match(modal.innerHTML,/01:30:00&nbsp; PST/);assert.doesNotMatch(modal.innerHTML,/并前往/);
+ a.listeners.keydown({key:'Escape'});a.listeners.keydown({key:'Escape'});
+ assert.equal(a.commands.filter(c=>c.action==='replayExitCancel').length,1);
+});
+test('native viewport hosts exactly one exit dialog and confirms the pending operation once',()=>{
+ const hosted=boot({search:'?replayExitHost=viewport'});
+ hosted.window.twinReplayReceive({...active,exitPending:true});
+ assert.ok(hosted.elements['replay-exit-modal'].hidden);
+ const a=replay();a.window.twinReplayReceive({...active,exitPending:true});
+ const clicked={target:{closest:selector=>selector==='[data-exit-choice]'?{dataset:{exitChoice:'confirm-exit'}}:null}};
+ a.listeners.click(clicked);a.listeners.click(clicked);
+ assert.equal(a.commands.filter(c=>c.action==='replayExitConfirm').length,1);
+});
 test('trace replaces the old material lookup with time-indexed test orders',()=>{
  const a=boot();a.window.twinNavigate('trace');a.flush();assert.match(a.html(),/选择时间段/);assert.ok(!a.html().includes('物料追溯'));
  const r=a.window.twinReplayUI;r.field('start','2026-10-23T09:00:00');r.field('end','2026-10-23T10:00:00');r.handle('query');a.flush();assert.equal((a.html().match(/data-id="TEST-OUT-/g)||[]).length,4);

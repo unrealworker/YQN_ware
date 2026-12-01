@@ -6,6 +6,8 @@
 #include "Serialization/JsonSerializer.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Camera/CameraComponent.h"
+#include "Engine/GameViewportClient.h"
+#include "Framework/Application/SlateApplication.h"
 
 namespace
 {
@@ -24,6 +26,43 @@ void UGHSTwinHUDWidget::PushReplayState()
     const FString Script=TEXT("window.twinReplayReceive && window.twinReplayReceive(")+GetReplayState()+TEXT(");");
     if(Panel && bBrowserReady) Panel->Evaluate(Script);
     if(ReplayOverlay && bReplayOverlayReady) ReplayOverlay->Evaluate(Script);
+    SyncReplayExitLayer(Script);
+}
+
+void UGHSTwinHUDWidget::SyncReplayExitLayer(const FString& StateScript)
+{
+    auto* Session=ReplaySession();
+    if(!Session || !Session->IsExitPending()) { RemoveReplayExitLayer();return; }
+    if(!ReplayExitLayer)
+    {
+        auto* ViewportClient=GetWorld()?GetWorld()->GetGameViewport():nullptr;
+        if(!ViewportClient) return;
+        ReplayExitBrowser=NewObject<UGHSTwinBrowser>(this);
+        ReplayExitBrowser->Document=TEXT("replay-exit.html");
+        ReplayExitBrowser->bTransparent=true;
+        ReplayExitLayer=ReplayExitBrowser->TakeWidget();
+        ReplayExitBrowser->Bind(this);
+        BeforeReplayExitFocus=FSlateApplication::Get().GetKeyboardFocusedWidget();
+        ReplayExitViewport=ViewportClient;
+        // The warehouse paints its native header and POIs above its own widget tree.
+        ViewportClient->AddViewportWidgetContent(ReplayExitLayer.ToSharedRef(),52);
+        FSlateApplication::Get().SetKeyboardFocus(ReplayExitLayer,EFocusCause::SetDirectly);
+    }
+    if(bReplayExitReady && !LastReplayExitSize.Equals(ViewSize,.01))
+    {
+        LastReplayExitSize=ViewSize;
+        ReplayExitBrowser->Evaluate(FString::Printf(TEXT("window.twinSetViewport(%.4f,%.4f);"),ViewSize.X,ViewSize.Y)+StateScript);
+    }
+}
+
+void UGHSTwinHUDWidget::RemoveReplayExitLayer()
+{
+    if(!ReplayExitLayer) return;
+    if(auto* ViewportClient=ReplayExitViewport.Get()) ViewportClient->RemoveViewportWidgetContent(ReplayExitLayer.ToSharedRef());
+    if(FSlateApplication::IsInitialized())
+        if(auto Focus=BeforeReplayExitFocus.Pin()) FSlateApplication::Get().SetKeyboardFocus(Focus,EFocusCause::SetDirectly);
+    ReplayExitLayer.Reset();ReplayExitBrowser=nullptr;BeforeReplayExitFocus.Reset();ReplayExitViewport.Reset();
+    LastReplayExitSize=FVector2D::ZeroVector;bReplayExitReady=false;
 }
 bool UGHSTwinHUDWidget::GuardReplayOperation(const FString& Json,const FString& Title)
 {
@@ -77,6 +116,7 @@ bool UGHSTwinHUDWidget::HandleReplayCommand(const FString& Action,const TSharedP
     FString Id;Object->TryGetStringField(TEXT("id"),Id);
     const FVector4 Rect=GetReplaySceneRect();const FVector2D Center(Rect.X+Rect.Z*.5,Rect.Y+Rect.W*.5);
     if(Action==TEXT("replayReady")) {bReplayOverlayReady=true;LastReplayViewport=FVector2D::ZeroVector;PushReplayState();return true;}
+    if(Action==TEXT("replayExitReady")) {bReplayExitReady=true;LastReplayExitSize=FVector2D::ZeroVector;PushReplayState();return true;}
     if(Action==TEXT("replayStart"))
     {
         if(Session->IsReplaying()) {GuardReplayOperation(TEXT("{\"action\":\"navigate\",\"page\":\"trace\"}"),TEXT("重新选择订单"));return true;}
@@ -104,7 +144,7 @@ bool UGHSTwinHUDWidget::HandleReplayCommand(const FString& Action,const TSharedP
     {double Start=0,End=0;bool Reset=false;Object->TryGetNumberField(TEXT("start"),Start);Object->TryGetNumberField(TEXT("end"),End);Object->TryGetBoolField(TEXT("reset"),Reset);Session->SetEventWindow(Start,End,Reset);}
     else if(Action==TEXT("replayOverview")) ReplayOverview();
     else if(Action==TEXT("replayEndRequest"))
-    {Session->RequestExit(TEXT("{\"action\":\"replayEnd\"}"),TEXT("结束追溯？"),TEXT("结束并恢复场景"));SetPanelCollapsed(false);}
+    {Session->RequestExit(TEXT("{\"action\":\"replayEnd\"}"),TEXT("停止追溯？"),TEXT("停止并恢复场景"));SetPanelCollapsed(false);}
     else if(Action==TEXT("replayLeave"))
     {
         FString Title;Object->TryGetStringField(TEXT("title"),Title);
