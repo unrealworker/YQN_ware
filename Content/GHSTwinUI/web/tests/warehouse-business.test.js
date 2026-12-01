@@ -31,7 +31,7 @@ test('order queries use the exact code and UTC window; a changed order clears pr
  ui.input('orderStart','2026-11-30T08:00');ui.input('orderEnd','2026-11-30T08:30');
  await ui.searchOrder('NEW');
  assert.deepEqual(calls[1].params,{orderCode:'NEW',operationStartAt:'2026-11-30T08:00:00.000Z',operationEndAt:'2026-11-30T08:30:00.000Z'});
- assert.match(ui.render('orders'),/&lt;unsafe&gt;/);assert.doesNotMatch(ui.render('orders'),/LOC-OLD/);
+ assert.match(ui.render('orders'),/&lt;unsafe&gt;/);assert.doesNotMatch(ui.render('orders'),/LOC-OLD|时效与来源/);
 });
 test('dataset actions use frozen bounds, source order identity and server-issued opaque cursors',async()=>{
  const {ui,act,calls}=harness({datasets:()=>({datasets:[ds],next_cursor:null}),businessOrders:()=>({orders:[{business_type:'picking',order_key:'picking:987',order_id:'987',order_code:'PK-7'}],next_cursor:'opaque+='}),orderActions:()=>({actions:[],observed_action_count:0,segments:[]})});
@@ -61,5 +61,5 @@ test('explicit create and cancel clicks are scoped to the submitted job and neve
 test('dataset storage errors display the actual service code and no invented orders',async()=>{
  const {ui,act}=harness({datasets:()=>{throw Object.assign(Error(),{code:'simulation_storage_not_ready',status:503});}});
  await act('datasets');assert.match(ui.render('trace'),/HTTP 503.*simulation_storage_not_ready/);
- assert.doesNotMatch(ui.render('trace'),/PK-|读取下一页/);
+ assert.doesNotMatch(ui.render('trace'),/PK-|读取下一页|北京时间/);
 });

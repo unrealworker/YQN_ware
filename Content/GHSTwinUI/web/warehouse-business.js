@@ -46,7 +46,7 @@ function create({client,onChange=()=>{}, now=Date.now}){
     if((scoped&&String(data?.warehouse_id)!==warehouseId)||(op==='datasets'&&data.datasets.some(row=>String(row.warehouse_id)!==warehouseId)))throw Error('invalid_business_response');
    }
    state.data=data;return data;
-  }).catch(err=>{if(states[op]===state){state.error=err;state.readAt=now();}}).finally(()=>{
+  }).catch(err=>{if(states[op]===state)state.error=err;}).finally(()=>{
    if(states[op]===state){state.loading=false;changed();}
   });
   changed();return state.promise;
@@ -59,7 +59,7 @@ function create({client,onChange=()=>{}, now=Date.now}){
   if(!s)return '';
   if(s.loading)return note('正在查询…');
   if(s.error){const e=s.error,code=e.code||e.message;
-   return block(op==='order'||op==='orderLocations'?'查询服务':'读取结果','<div class="wb-response"><strong>'+esc(reasons[code]||'业务查询失败')+'</strong><p>'+esc((e.status?'HTTP '+e.status+' · ':'')+code)+'</p>'+(s.readAt?'<small>'+esc(new Date(s.readAt+28800000).toISOString().slice(0,16).replace('T',' ')+' 北京时间')+'</small>':'')+'</div>');}
+   return block(op==='order'||op==='orderLocations'?'查询服务':'读取结果','<div class="wb-response"><strong>'+esc(reasons[code]||'业务查询失败')+'</strong><p>'+esc((e.status?'HTTP '+e.status+' · ':'')+code)+'</p></div>');}
   return render(s.data);
  }
  function paged(op,key,label,rows,render,head=''){
@@ -100,7 +100,7 @@ function create({client,onChange=()=>{}, now=Date.now}){
   }
   const back=btn('返回查询','orderHome');
   if(orderView==='order')return '<header class="page-head"><h1>拣货单详情</h1>'+back+'</header>'+result('order',d=>
-    block(d.order_code,pair('源订单 ID',d.order_id)+statusPair('抽取时状态',statusText(d.status),'info')+details('时效与来源', {freshness:d.freshness,source_metadata:d.source_metadata}))+
+    block(d.order_code,pair('源订单 ID',d.order_id)+statusPair('抽取时状态',statusText(d.status),'info'))+
     paged('order','items','订单明细',d.items,itemTableRow,itemTableHead)+
     paged('order','points','计划访问顺序',d.planned_waypoints,r=>'<div class="wb-waypoint"><span class="wb-sequence">'+esc(display(r.sequence))+'</span><strong>'+esc(display(r.location_code))+'</strong><span>'+esc(display(r.sku))+'</span></div>'+details('计划点',r))+
     paged('order','events','已观察操作',d.observed_events,eventCard)+
@@ -124,7 +124,7 @@ function create({client,onChange=()=>{}, now=Date.now}){
  const datasetViews={businessOrders:'订单',orderActions:'行动',businessLocations:'库位',manifest:'资源',quality:'质量'};
  const datasetTitles={businessOrders:'数据集订单',orderActions:'订单行动记录',businessLocations:'数据集库位',manifest:'资源清单',quality:'数据质量'};
  function datasetResult(op,d){
-  const meta=(d.coverage==null?'':pair('覆盖状态',d.coverage))+(d.freshness_status?pair('时效状态',d.freshness_status):'');
+  const meta=op==='quality'||op==='manifest'?(d.coverage==null?'':pair('覆盖状态',d.coverage))+(d.freshness_status?pair('时效状态',d.freshness_status):''):'';
   if(op==='businessOrders')return block('订单概况',pair('已观察订单数',d.observed_order_count)+meta)+paged(op,'orders','本页订单',d.orders,r=>card(r.order_code??r.order_id,statusText(r.business_type)+' · 源订单 ID '+display(r.order_id),btn('查看该单行动','orderActivity',r.order_key||r.business_type+':'+r.order_id)+details('订单记录',r)))+next(op);
   if(op==='orderActions')return block('行动明细',pair('已观察行动',d.observed_action_count)+pair('有行动的订单',d.observed_order_with_action_count)+meta+details('排除事件计数',d.excluded_event_counts))+paged(op,'actions','本页行动',d.actions,eventCard)+next(op)+paged(op,'segments','时段统计',d.segments,r=>card(r.start_utc,'截至 '+display(r.end_utc)+' · 已观察 '+display(r.observed_action_count)+' 条'));
   if(op==='businessLocations')return block('已观察库位',pair('库位数',d.observed_location_count)+meta)+paged(op,'locations','本页库位',d.locations,locationCard)+next(op);

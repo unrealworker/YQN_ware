@@ -169,7 +169,7 @@ test('GHS overview waits for the native bridge and updates quantities only from 
   source_read_at_utc:'2026-11-30T08:55:00Z',complete_through_utc:null,freshness_status:'unverified',inventory}});
  await new Promise(resolve=>setImmediate(resolve));
  assert.match(app.html(),/4,321/);
- assert.match(app.html(),/数据完整水位待核验/);
+ assert.doesNotMatch(app.html(),/数据完整水位待核验|接口读取|读取来源/);
  assert.doesNotMatch(app.html(),/演示|361,661|337,783/);
  app.window.twinReceive({equipment:[],facilities:[]});
  assert.equal(app.commands.filter(c=>c.action==='inventoryApi').length,2);

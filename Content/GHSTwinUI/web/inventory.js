@@ -7,7 +7,7 @@ const stateText=s=>labels[s]||labels.unknown;
 const urlWarehouse=/(?:^|[?&])warehouseId=([^&]*)/.exec(root.location?.search||'')?.[1];
 const warehouseId=()=>urlWarehouse??liveClient?.warehouseId??'108';
 const ghsScene=()=>warehouseId()==='108';
-const noBinding='<p role="status">当前仓库尚无场景库位绑定，可在库存列表按库位查询。</p>';
+const noBinding='<p role="status">当前仓库尚无场景库位绑定。</p>';
 const offline='<p role="status">当前仓库的库存接口尚未连接。</p>';
 const kv=(k,v)=>'<div class="inventory-field"><span>'+esc(k)+'</span><strong>'+esc(v==null||v===''?'—':v)+'</strong></div>';
 const pendingTag=(label,title=label)=>'<span class="inv-pending" title="'+esc(title)+'">'+esc(label)+'</span>';
@@ -29,14 +29,13 @@ const locationParts=s=>[['有货',s?.occupiedCount,'#2867ff'],['无库存',s?.em
 function renderOverview(state,{ring}){
  if(state?.data?.source?.warehouseId!=null&&state.data.source.warehouseId!==warehouseId())return invHead('仓库运营总览')+offline;
  const s=state?.data?.summary,source=state?.data?.source;
- const caption=source?'接口读取  '+beijing(source.readAt):state?.status==='error'?errorText('整仓库存',state.error):'正在读取整仓库存…';
+ const caption=source?'':state?.status==='error'?errorText('整仓库存',state.error):'正在读取整仓库存…';
  const total=s?.locationCount;
  const parts=locationParts(s);
  const counts='<section class="inv-hero inv-overview-totals"><div class="inv-headline"><span>库存总量（件）</span><strong class="num">'+num(s?.quantity)+'</strong></div>'+invMetric('可用库存（件）',s?.availableQuantity,'占总量 '+percentage(s?.availableQuantity,s?.quantity,2))+invMetric('有货库位',s?.occupiedCount)+invMetric('SKU 编码数',s?.skuCount)+'</section>';
  const breakdown='<table class="inv-breakdown"><thead><tr><th>库位状态</th><th>数量</th><th>占比</th></tr></thead><tbody>'+parts.map(p=>'<tr><th><i style="background:'+p.color+'"></i>'+p.label+'</th><td>'+num(p.value)+'</td><td>'+percentage(p.value,total)+'</td></tr>').join('')+'</tbody></table>';
  const occupancy=invCard('库位占用','<div class="inv-occupancy">'+(s?ring(parts,num(total),'库位总数'):'')+breakdown+'</div>',invAction('查看库位','nav','data-page="inventory"'));
  return '<div class="inv-board">'+invHead('仓库运营总览',invAction('刷新库存','inventory-summary-refresh'),caption)+counts+occupancy+
-  invCard('库存数据时间',kv('读取来源',source?(source.sourceMode||'').toUpperCase()+' · 仓库 '+warehouseId():'—')+watermarkRow(source?.completeThrough))+
   invCard('仓库信息','<div class="inv-links">'+Object.keys(warehouseNames).map(checkLink).join('')+'</div>')+'</div>';
 }
 function renderWarehouseInfo(key,result,summarySource){
@@ -78,10 +77,9 @@ function renderDetail(envelope){
  if(!envelope||envelope.mappingStatus!=='mapped'||!envelope.location)
   return '<div class="notice-row">库位编码未匹配，库存未知。</div>';
  const l=envelope.location,f=l.fields||{},t=l.totals||{},items=l.items||[],source=envelope.source||{};
- const online=source.mode==='api';
- if(online)return renderInventoryRecord(envelope);
- const emptyDetail=l.state==='unknown'?'库存明细待核验。':online?'本次查询无库存明细。':l.emptyReason==='no_inventory_record'?'本次快照未关联库存记录。':'本次快照无库存明细。';
- let html='<header class="page-head"><div class="title-row"><h1>'+esc(envelope.area?'全区库存详情':'库位详情')+'</h1><span class="source scene">'+(online?'库存接口':'库存快照')+'</span></div><p>'+(online?sourceText(source):esc(source.exportedAt||'快照时间未知'))+'</p></header>';
+ if(source.mode==='api')return renderInventoryRecord(envelope);
+ const emptyDetail=l.state==='unknown'?'库存明细待核验。':l.emptyReason==='no_inventory_record'?'本次快照未关联库存记录。':'本次快照无库存明细。';
+ let html='<header class="page-head"><div class="title-row"><h1>'+esc(envelope.area?'全区库存详情':'库位详情')+'</h1><span class="source scene">库存快照</span></div><p>'+esc(source.exportedAt||'快照时间未知')+'</p></header>';
  html+='<div class="selection-card inventory-location"><div class="flex-between"><h2>'+esc(l.code)+'</h2>'+badge(l.state)+'</div></div>';
  html+='<div class="kpis verified-kpis"><div class="kpi"><span>库存总量 / 件</span><strong class="num">'+num(t.quantity)+'</strong></div><div class="kpi"><span>可用数量 / 件</span><strong class="num">'+num(t.availableQuantity)+'</strong></div></div>';
  html+=section('库存构成',kv('已分配 / 件',num(t.allocationQuantity))+kv('冻结 / 件',num(t.freezeQuantity))+kv('待移入 / 件',num(t.waitMoveInQuantity))+kv('待移出 / 件',num(t.waitMoveOutQuantity)));
@@ -90,7 +88,7 @@ function renderDetail(envelope){
  html+=section('数据时间',kv('库存最近更新（UTC+8）',l.updatedAtMax)+kv('库位档案更新（源值）',f.location_updated_at));
  return html;
 }
-function renderInventoryRecord({location:l,source,area,floor,sceneBinding,mappingConfidence,cadId}){
+function renderInventoryRecord({location:l,area,floor,sceneBinding,mappingConfidence,cadId}){
  const t=l.totals||{},f=l.fields||{},items=l.items||[],empty=l.state==='empty';
  const title=area?'地堆区库存':empty?'空货位详情':sceneBinding?'货架区 / 库位详情':'库位详情';
  const part=(k,v)=>kv(k,num(v));
@@ -99,13 +97,13 @@ function renderInventoryRecord({location:l,source,area,floor,sceneBinding,mappin
  const identity='<div class="inv-record-name"><strong>'+esc(l.code||l.id)+'</strong>'+badge(l.state)+'</div>';
  const heading=invHead(title,area?invAction('返回','back'):'');
  const amounts='<div class="inv-metrics">'+invMetric(area?'全区库存（件）':'库存量（件）',t.quantity)+invMetric(area?'全区可用（件）':'可用量（件）',t.availableQuantity)+'</div>';
- const hero=area||empty?invCard('',identity+'<p class="inv-sub">'+esc(beijing(source.readAt))+'</p>'+amounts):
+ const hero=area||empty?invCard('',identity+amounts):
   '<section class="inv-hero">'+identity+'<p class="inv-sub">库位 ID '+esc(l.id)+'</p><h3>空间坐标</h3>'+position+'</section>';
  const inventory=!area&&!empty?invCard('库位库存','<div class="inv-metrics">'+invMetric('件',t.quantity)+invMetric('SKU',l.skuCount)+'</div>'+kv('可用库存',num(t.availableQuantity)+' 件')+kv('冻结 / 分配 / 待出',[t.freezeQuantity,t.allocationQuantity,t.waitMoveOutQuantity].map(num).join(' / ')+' 件')):'';
- const info=area?invCard('地堆区档案',kv('库位 ID',l.id)+kv('区内托位数',floor?.palletCount)+kv('所选托位',floor?.sequence)+kv('库存范围','全区合计，单托明细未提供')+(l.state==='occupied'?'<p class="inv-sub">全区有货时，各托位都显示货箱。库存件数按全区合计。</p>':'')):
+ const info=area?invCard('地堆区档案',kv('库位 ID',l.id)+kv('区内托位数',floor?.palletCount)+kv('所选托位',floor?.sequence)+kv('单托明细','未提供')+(l.state==='occupied'?kv('箱组含义','全区有货'):'')):
   invCard('库位信息',kv('库位 ID',l.id)+kv('库区 ID',f.warehouse_area_id)+kv('仓库',l.warehouseCode||liveClient?.warehouseCode)+(cadId?kv('场景构件',cadId):'')+(sceneBinding?kv('场景匹配',mappingConfidence==='confirmed'?'已确认绑定':'编码匹配 · 待复核'):''));
  const records=invCard('库存明细',items.length?'<div class="inventory-items">'+items.map(i=>'<details class="inv-item"><summary class="inv-stock-row"><div><strong>'+esc(i.sku||'—')+'</strong><small>记录 '+esc(i.id)+'</small></div><b>'+num(i.quantity)+' 件</b></summary>'+part('可用 / 件',i.availableQuantity)+part('已分配 / 件',i.allocationQuantity)+part('冻结 / 件',i.freezeQuantity)+kv('更新时间',i.updatedAt)+'</details>').join('')+'</div>':'<p class="inv-empty">'+(empty?'无库存记录':l.state==='unknown'?'库存明细待核验。':'本次查询无库存明细。')+'</p><p class="inv-sub">'+num(l.recordCount)+' 条明细 · '+num(l.skuCount)+' 个 SKU</p>');
- const extended='<details class="inv-card inv-extended"><summary>库存构成与档案</summary>'+part('可用库存 / 件',t.availableQuantity)+part('已分配 / 件',t.allocationQuantity)+part('冻结 / 件',t.freezeQuantity)+part('待移入 / 件',t.waitMoveInQuantity)+part('待移出 / 件',t.waitMoveOutQuantity)+kv('库存最近更新（UTC+8）',l.updatedAtMax)+kv('库位档案更新',f.location_updated_at)+kv('库位状态（源编码）',f.location_status)+kv('库位类型（源编码）',f.location_type)+kv('长 × 宽 × 高 / 米',[f.location_length_m,f.location_width_m,f.location_height_m].map(v=>v??'—').join(' × '))+kv('接口读取',beijing(source.readAt))+'</details>';
+ const extended='<details class="inv-card inv-extended"><summary>库存构成与档案</summary>'+part('可用库存 / 件',t.availableQuantity)+part('已分配 / 件',t.allocationQuantity)+part('冻结 / 件',t.freezeQuantity)+part('待移入 / 件',t.waitMoveInQuantity)+part('待移出 / 件',t.waitMoveOutQuantity)+kv('库存最近更新（UTC+8）',l.updatedAtMax)+kv('库位档案更新',f.location_updated_at)+kv('库位状态（源编码）',f.location_status)+kv('库位类型（源编码）',f.location_type)+kv('长 × 宽 × 高 / 米',[f.location_length_m,f.location_width_m,f.location_height_m].map(v=>v??'—').join(' × '))+'</details>';
  return '<div class="inv-board">'+heading+hero+inventory+(empty?records+info:info+records)+extended+'</div>';
 }
 let index=null,revision=0;
@@ -317,10 +315,6 @@ function revalidateVisible(view){
  if(view==='floor'&&liveState.floorZone.key)findLiveFloorZone(liveState.floorZone.key,true);
  else if((view==='detail'||view==='floor')&&liveState.detail.key)ensureLiveDetail(liveState.detail.key,true,true);
 }
-function sourceText(source){
- const read=source.readAt||source.exportedAt;
- return '接口读取 '+beijing(read)+' · '+(source.completeThrough && source.freshnessStatus!=='unverified'?'完整至 '+beijing(source.completeThrough):'数据完整水位待核验');
-}
 function errorText(description,error={}){
  if(error.status===404)return '接口未找到该库位。';
  if(error.status===429)return '库存接口请求频繁，请'+(error.retryAfter?'在 '+error.retryAfter+' 秒后':'稍后')+'重试。';
@@ -356,11 +350,11 @@ function renderSelection(envelope){
 const refreshButton='<button class="btn" data-action="inventory-live-refresh">刷新库存</button>';
 function liveSummaryMarkup(request){
  if(request.status!=='ready')return liveStatus(request,'整仓库存','');
- const {summary:s,source}=request.data;
+ const {summary:s}=request.data;
  const parts=locationParts(s),occupied=percentage(s.occupiedCount,s.locationCount);
  const segments=parts.filter(p=>p.value>0).map(p=>'<i style="flex:'+p.value+';background:'+p.color+'"></i>').join('');
  const legend=parts.filter((p,i)=>i<2||p.value>0).map((p,i)=>'<span><i style="background:'+p.color+'"></i>'+['有货库位','空货位','待核验'][i]+' '+num(p.value)+'</span>').join('');
- return '<div class="inv-metrics">'+invMetric('库存总量（件）',s.quantity)+invMetric('可用数量（件）',s.availableQuantity)+'</div><div class="inv-stock-distribution"><strong>库位占用</strong><b>'+occupied+'</b><div class="inv-distribution-bar" aria-hidden="true">'+segments+'</div><div class="inv-distribution-key">'+legend+'</div></div><p class="inv-sub">整仓库位 '+num(s.locationCount)+' 个 · '+sourceText(source)+'</p>';
+ return '<div class="inv-metrics">'+invMetric('库存总量（件）',s.quantity)+invMetric('可用数量（件）',s.availableQuantity)+'</div><div class="inv-stock-distribution"><strong>库位占用</strong><b>'+occupied+'</b><div class="inv-distribution-bar" aria-hidden="true">'+segments+'</div><div class="inv-distribution-key">'+legend+'</div></div><p class="inv-sub">整仓库位 '+num(s.locationCount)+' 个</p>';
 }
 function locationButton(row,subtitle){
  return '<button class="list-row inventory-result" data-action="inventory-location" data-id="'+esc(row.id)+'" data-code="'+esc(row.code)+'"><span class="row-title"><strong>'+esc(row.code||row.id)+'</strong>'+(subtitle?'':badge(row.state))+'</span><span class="row-foot"><span>'+esc(subtitle||num(row.quantity)+' 件 · '+num(row.skuCount)+' 个 SKU')+'</span><span class="link">查看详情 →</span></span></button>';
@@ -403,7 +397,7 @@ function scheduleLookup(query){
 function liveCandidates(query,rows){
  if(!query)return '';
  const numeric=/^[1-9]\d{0,18}$/.test(query);
- if(numeric)return rows.some(row=>row.id===query)?'':locationButton({id:query},'按 ID 查询库存接口');
+ if(numeric)return rows.some(row=>row.id===query)?'':locationButton({id:query},'按 ID 查询库存');
  const ids=new Set(rows.map(r=>r.id)),candidates=[];
  const native=liveState.lookup?.rows||[];
  for(const row of [...native,...liveIdentities()]){
@@ -424,13 +418,12 @@ function renderLiveList(filters={}){
  scheduleLookup(query);
  let html='<div class="inv-board">'+invHead('库存与货位',refreshButton);
  const rows=request.data?.rows||[];
- const searchScope=ghsScene()?'按编码搜索已同步库位和已绑定的货架、地堆区，也可按库位 ID 直接查询。':'按编码搜索已浏览的接口库位，也可按库位 ID 直接查询。';
- html+=invCard('查询库位','<label class="search inventory-search"><input type="search" aria-label="搜索库位编码或 ID" data-search="inventory" value="'+esc(filters.query)+'" placeholder="搜索库位编码 / ID" autocomplete="off"></label>'+(query?liveCandidates(query,rows)+'<p class="inv-sub">'+searchScope+'</p>':''));
+ html+=invCard('查询库位','<label class="search inventory-search"><input type="search" aria-label="搜索库位编码或 ID" data-search="inventory" value="'+esc(filters.query)+'" placeholder="搜索库位编码 / ID" autocomplete="off"></label>'+(query?liveCandidates(query,rows):''));
  html+='<section class="inv-card"><h2>本页库存</h2>';
  html+='<div class="inventory-filters" aria-label="本页库存状态">'+[['all','全部'],['occupied','有货'],['empty','空货位'],['unknown','待核验']].map(([v,t])=>'<button class="btn '+(state===v?'primary':'')+'" data-action="inventory-state" data-value="'+v+'">'+t+'</button>').join('')+'</div>';
  if(request.status==='ready'){
   const matches=rows.filter(row=>(state==='all'||state===row.state)&&(!query||row.id===query||String(row.code||'').toLowerCase().includes(query)));
-  html+='<p class="small muted">本页 '+num(rows.length)+' 个库位 · '+sourceText(request.data.source)+'</p>';
+  html+='<p class="small muted">本页 '+num(rows.length)+' 个库位</p>';
   html+='<div class="row-list">'+(matches.length?matches.map(r=>locationButton(r)).join(''):'<p>本页没有符合条件的库位。</p>')+'</div>';
   const next=request.data.nextCursor;
   if(next!==cursors[page]){cursors.length=page;if(next)cursors.push(next);}

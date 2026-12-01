@@ -38,11 +38,11 @@ test('MPR only accepts its WMS directory, live details and overview metrics, inc
  const client={warehouseId:'66',summary:async()=>summary,page:async()=>({rows:[{id:'90',code:'MPR-A',state:'occupied',quantity:91}],nextCursor:null,source}),detail:async()=>record};
  ui.setLiveClient(client);ui.renderList({});await finish();
  assert.equal(ui.hasLocation('GHS-F'),false);assert.equal(ui.hasLocation('MPR-A'),true);
- assert.match(ui.renderList({query:'mpr'}),/已浏览的接口库位/);
+ assert.match(ui.renderList({query:'mpr'}),/MPR-A/);
  assert.match(ui.renderSelection({mappingStatus:'mapped',locationId:'70',locationCode:'GHS-F'}),/尚无场景库位绑定/);
  ui.renderLocation('90','MPR-A');await finish();assert.match(ui.renderLocation('90','MPR-A'),/MPR_NJ_US/);
  const chart={ring:()=>'',legend:()=>''};
- assert.match(ui.renderOverview(ui.summaryState(),chart),/仓库 66/);
+ assert.match(ui.renderOverview(ui.summaryState(),chart),/>502</);
  const directory={data:{total:2,warehouses:[{warehouse_id:'108',warehouse_code:'GHS_CA_US'},{warehouse_id:'66',warehouse_code:'MPR_NJ_US'}]}};
  assert.match(ui.renderWarehouseInfo('warehouses',directory),/MPR_NJ_US/);assert.doesNotMatch(ui.renderWarehouseInfo('warehouses',directory),/GHS_CA_US/);
  ui.setLiveClient({...client,warehouseId:'108'});assert.match(ui.renderList({}),/尚未连接/);
@@ -57,7 +57,7 @@ test('cursor pages use live rows and preserve null codes; filters describe only 
  await finish();
  const first=inventory.renderList({page:1});
  assert.match(first,/整仓库位 3/);assert.match(first,/本页 1 个库位/);
- assert.match(first,/完整水位待核验/);assert.match(first,/data-id="91"/);
+ assert.doesNotMatch(first,/完整水位待核验|接口读取|北京时间/);assert.match(first,/data-id="91"/);
  assert.doesNotMatch(first,/库存快照/);
  inventory.renderList({page:2});await finish();
  const second=inventory.renderList({page:2});
@@ -116,10 +116,11 @@ test('floor selections check both area ID and code before rendering area totals'
  const selected={kind:'material',cadId:'p'};
  inventory.renderFloorZone(selected);await finish();
  assert.match(inventory.renderFloorZone(selected),/库区.*不一致/);
- assert.doesNotMatch(inventory.renderFloorZone(selected),/>527<|各托位都显示货箱/);
+ assert.doesNotMatch(inventory.renderFloorZone(selected),/>527<|全区有货/);
  area='513';inventory.loadLocation('91',true);await finish();
  const result=inventory.renderFloorZone(selected);
- assert.match(result,/全区合计，单托明细未提供/);assert.match(result,/各托位都显示货箱/);
+ assert.match(result,/单托明细<\/span><strong>未提供/);assert.match(result,/全区有货/);
+ assert.doesNotMatch(result,/接口读取|北京时间/);
  assert.match(result,/全区库存（件）/);assert.match(result,/>527</);
 });
 test('background refresh keeps the current detail visible, coalesces ticks and clears failed quantities',async()=>{
@@ -181,14 +182,14 @@ test('an unbound floor area excludes IDs reserved for other areas and rechecks c
  const draw=()=>inventory.renderFloorZone(selected);
  draw();await finish();assert.match(draw(),/没有唯一匹配/);assert.deepEqual(reads,[]);
  matches=['41','42'];inventory.revalidateVisible('floor');await finish();
- draw();await finish();assert.match(draw(),/各托位都显示货箱/);assert.deepEqual(reads,['42']);
+ draw();await finish();assert.match(draw(),/全区有货/);assert.deepEqual(reads,['42']);
  query=pending();inventory.revalidateVisible('floor');inventory.revalidateVisible('floor');
  assert.match(draw(),/>731</);await finish();assert.deepEqual(lookups,['B','B','B']);
  query.resolve(['42']);await finish();assert.match(draw(),/>731</);assert.deepEqual(reads,['42']);
  query=null;now+=60000;inventory.revalidateVisible('floor');await finish();
  assert.match(draw(),/>731</);assert.deepEqual(reads,['42','42']);
  now+=60000;matches=['42','43'];inventory.revalidateVisible('floor');await finish();
- assert.match(draw(),/没有唯一匹配/);assert.doesNotMatch(draw(),/>731<|各托位都显示货箱/);assert.deepEqual(reads,['42','42']);
+ assert.match(draw(),/没有唯一匹配/);assert.doesNotMatch(draw(),/>731<|全区有货/);assert.deepEqual(reads,['42','42']);
 });
 test('background list revalidates the current cursor and summary; overview only requests a summary',async()=>{
  const calls=[],pageUpdate=pending(),summaryUpdate=pending();
