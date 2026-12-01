@@ -52,15 +52,15 @@
       animate(element,[{opacity:0,transform:'translateY(12px)'},{opacity:1,transform:'translateY(0)'}],{duration:360,delay:index*45,easing:'cubic-bezier(.22,1,.36,1)',fill:'backwards'});
     });
   }
-  function title(row){return row.id==='ghs-ca'?'GHS 仓库':'MPR 仓库';}
   function card(row){
     const image=policy.imagePath(row.thumbnail);
-    return '<div class="card-reveal"><button class="warehouse-card" type="button" data-enter="'+escape(row.id)+'" aria-label="进入'+escape(title(row))+'">'+
-      '<span class="card-photo">'+(image?'<img src="'+escape(image)+'" alt="'+escape(title(row))+'场景预览" decoding="async">':'')+'</span>'+
-      '<span class="card-content"><span class="card-title">'+icon('warehouse-icon')+escape(title(row))+'</span>'+
-      '<span class="card-city">'+escape(row.cityShort||row.city)+' · '+escape(row.country)+'</span>'+
-      '<span class="card-address">'+escape(row.address)+'</span>'+
-      '<span class="card-footer"><span class="card-status"><i class="status-dot" aria-hidden="true"></i><span class="card-status-label">场景已接入</span></span><svg class="card-arrow" aria-hidden="true"><use href="#arrow-icon"/></svg><i class="spinner card-spinner" aria-hidden="true"></i></span></span></button></div>';
+    const name=escape(row.name);
+    const address=String(row.address||'').replace(/,\s*USA$/i,'');
+    return '<div class="card-reveal"><button class="warehouse-card" type="button" data-enter="'+escape(row.id)+'" aria-label="进入'+name+'">'+
+      '<span class="card-photo">'+(image?'<img src="'+escape(image)+'" alt="'+name+'场景预览" decoding="async">':'')+'</span>'+
+      '<span class="card-title">'+name+'</span><span class="card-city">'+escape(row.cityShort||row.city)+'</span>'+
+      '<span class="card-footer"><span class="card-address">'+icon('location-icon')+escape(address)+'</span>'+
+      '<span class="card-cta"><span class="card-status-label">进入仓库</span><svg class="card-arrow" aria-hidden="true"><use href="#arrow-icon"/></svg><i class="spinner card-spinner" aria-hidden="true"></i></span></span></button></div>';
   }
   function renderCards(){
     const previous=document.activeElement&&document.activeElement.dataset.enter;
@@ -98,7 +98,7 @@
       button.disabled=busy;
       button.setAttribute('aria-disabled',String(busy));
       button.setAttribute('aria-busy',String(selected));
-      button.querySelector('.card-status-label').textContent=selected?'正在进入仓库':'场景已接入';
+      button.querySelector('.card-status-label').textContent=selected?'正在进入仓库':'进入仓库';
     }
   }
   function enter(id,event){
