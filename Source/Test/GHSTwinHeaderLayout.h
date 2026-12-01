@@ -4,11 +4,13 @@
 /** Drawing, world picking and the return browser all use these logical coordinates. */
 struct FGHSTwinHeaderLayout
 {
+    static constexpr int32 ClockFontSize=12;
+    static constexpr double ClockLabelInset=26, ClockTextGap=8;
     double Height=68, BrandRowHeight=68;
     FVector2D AddressPosition, ClockPosition, PanelButtonPosition, RegionPosition;
     FVector2D BrandPosition=FVector2D(211,15), BrandSize=FVector2D(166,38);
     FVector2D ReturnButtonPosition=FVector2D(20,14), ReturnButtonSize=FVector2D(152,40);
-    FVector2D AddressSize=FVector2D(410,38), ClockSize=FVector2D(358,38);
+    FVector2D AddressSize=FVector2D(410,38), ClockSize=FVector2D(212,38);
     FVector2D PanelButtonSize=FVector2D(148,38), RegionSize=FVector2D(178,38);
     bool bSingleRow=false,bCompactBrand=false;
     static FGHSTwinHeaderLayout Calculate(double Width)
@@ -19,14 +21,14 @@ struct FGHSTwinHeaderLayout
         if(L.bSingleRow)
         {
             L.AddressPosition=FVector2D(404,15);
-            L.ClockPosition=FVector2D(Width-562,15);
+            L.ClockPosition=FVector2D(L.PanelButtonPosition.X-20-L.ClockSize.X,15);
             L.RegionPosition=FVector2D(FMath::Clamp(Width*.477,824.,Width-746),15);
-            if(Width<1700) {L.AddressSize.X=374;L.RegionPosition.X=786;L.ClockPosition.X=Width-552;}
+            if(Width<1700) {L.AddressSize.X=374;L.RegionPosition.X=786;}
             return L;
         }
         L.Height=116; L.BrandRowHeight=64;
-        L.AddressSize=FVector2D(270,44);L.ClockSize=FVector2D(296,44);
-        L.AddressPosition=FVector2D(20,64);L.ClockPosition=FVector2D(Width-316,64);
+        L.AddressSize=FVector2D(270,44);
+        L.AddressPosition=FVector2D(20,64);L.ClockPosition=FVector2D(Width-20-L.ClockSize.X,67);
         L.RegionPosition=FVector2D(Width-378,15);
         if(Width<760)
         {
@@ -36,7 +38,14 @@ struct FGHSTwinHeaderLayout
         {
             L.BrandPosition=FVector2D(20,64);L.BrandSize.X=150;
             L.RegionPosition=FVector2D(Width-162,64);
-            L.AddressPosition=FVector2D(20,111);L.ClockPosition=FVector2D(20,156);L.Height=208;
+            L.AddressPosition=FVector2D(20,111);
+            if(L.AddressPosition.X+L.AddressSize.X+12<=L.ClockPosition.X)
+                L.ClockPosition.Y=114;
+            else
+            {
+                L.ClockPosition=FVector2D(20,156);
+                L.Height=208;
+            }
         }
         if(Width<400)
         {

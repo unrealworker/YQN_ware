@@ -1383,21 +1383,17 @@ int32 UGHSTwinHUDWidget::NativePaint(const FPaintArgs& Args,const FGeometry& G,c
         Caption(Address,WarehouseStreet,11,22,Ink);
         Caption(Address+FVector2D(0,22),WarehouseCity,10,20,Muted);
     }
-    const FVector2D ClockIcon=Clock+FVector2D(9,19);
+    const FVector2D ClockIcon=Clock+FVector2D(9,Header.ClockSize.Y*.5);
     Box(ClockIcon-FVector2D(8,8),FVector2D(16,16),FLinearColor::White,8,Muted,1.5);
     Line(ClockIcon,ClockIcon+FVector2D(0,-5),Muted,1.5);Line(ClockIcon,ClockIcon+FVector2D(4,2),Muted,1.5);
-    const double ClockY=Header.bSingleRow?0.:1.;
-    Caption(Clock+FVector2D(26,ClockY),TEXT("仓库当地时间"),10,Header.bSingleRow?38:22,Muted);
-    double DigitX=Clock.X+(Header.bSingleRow?116:118);
-    for(const TCHAR Ch:WarehouseClock.TimeText)
-    {
-        const FString Glyph=FString::Chr(Ch);const double Cell=Ch==TEXT(':')?7:13;
-        const double W=GHSTwinTypography::Measure(Glyph,Font(16)).Size.X;
-        Caption(FVector2D(DigitX+(Cell-W)*.5,Clock.Y+ClockY),Glyph,16,Header.bSingleRow?38:22,Ink);DigitX+=Cell;
-    }
-    FString Date=WarehouseClock.DateText;
-    int32 Offset=INDEX_NONE;if(Date.FindChar(TEXT('('),Offset)) Date=Date.Left(Offset).TrimEnd();
-    Caption(Clock+(Header.bSingleRow?FVector2D(224,0):FVector2D(26,23)),Date,10,Header.bSingleRow?38:19,Muted);
+    const FString ClockLabel=TEXT("仓库当地时间");
+    const auto& ClockFont=Font(Header.ClockFontSize);
+    // A fixed reference line keeps both text runs on the same baseline as the seconds change.
+    const auto ClockLine=GHSTwinTypography::Measure(TEXT("仓库当地时间 08:08:08"),ClockFont);
+    const FVector2D ClockLabelAt=Clock+FVector2D(Header.ClockLabelInset,ClockLine.CenteredOriginY(Header.ClockSize.Y));
+    const double TimeOffset=GHSTwinTypography::Measure(ClockLabel,ClockFont).Size.X+Header.ClockTextGap;
+    Text(ClockLabelAt,ClockLabel,Header.ClockFontSize,Muted);
+    Text(ClockLabelAt+FVector2D(TimeOffset,0),WarehouseClock.TimeText,Header.ClockFontSize,Ink);
     const auto Region=Header.RegionPosition;
     Box(Region,Header.RegionSize,FLinearColor::White,14,bWarehouseMenuOpen?Blue:EdgeColor);
     Box(Region+FVector2D(6,5),FVector2D(28,28),Pale,10);
