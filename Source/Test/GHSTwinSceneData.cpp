@@ -703,7 +703,7 @@ struct FGHSTwinSceneData::FImpl
     FBox SelectionBounds(const FRecord& Record) const
     {
         const auto* Location=InventoryLocation(Record);
-        return Record.Kind==TEXT("material") && !Record.CadId.IsEmpty() && StateOf(Location)!=EGHSInventoryState::Occupied?GHSLocationInventory::EmptyPickBounds(Record.LocalBounds):Record.LocalBounds;
+        return Record.Kind==TEXT("material") && !Record.CadId.IsEmpty() && StateOf(Location)!=EGHSInventoryState::Occupied?GHSLocationInventory::FloorPalletBaseBounds(Record.LocalBounds):Record.LocalBounds;
     }
     EGHSInventoryState StateOf(const FGHSLocationInventory::FLocation* Location) const
     {
@@ -1220,7 +1220,7 @@ bool FGHSTwinSceneData::PickRay(const FVector& Origin,const FVector& Direction,F
             if(!Record.CadId.IsEmpty())
             {
                 if(Impl->StateOf(Location)!=EGHSInventoryState::Occupied && !GHSTwinSelection::IntersectBox(Origin,Direction,Transform,
-                    GHSLocationInventory::EmptyPickBounds(Record.LocalBounds),Distance)) return;
+                    GHSLocationInventory::FloorPalletBaseBounds(Record.LocalBounds),Distance)) return;
             }
             else if(Impl->Capacity.IsValid() && !Impl->Capacity->IsStorageHitVisible(Record.Component.Get(),Record.InstanceIndex,Transform.TransformPosition(Record.LocalBounds.GetCenter()))) return;
         }

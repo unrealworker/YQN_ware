@@ -42,6 +42,37 @@ def prepare_ground():
     write(DATA / 'storage-capacity.json', capacity)
 
 
+def keep_floor_base():
+    """Keep the bottom blue pallet visible in the current CAD inventory material."""
+    import unreal
+    lib = unreal.EditorAssetLibrary
+    editor = unreal.MaterialEditingLibrary
+    capacity = '/Game/GHSZcoolSmartFactory/CAD24/Materials/M_Capacity_Floor_M_Zcool_Cobalt'
+    key = capacity + '.' + capacity.rsplit('/', 1)[1]
+    target = read(DATA / 'inventory-materials.json')['materials'][key]
+    material = lib.load_asset(target)
+    assert material and material.get_path_name() == target and '/CAD24/Materials/' in target
+    masks = [expr for expr in unreal.ObjectIterator(unreal.MaterialExpressionCustom)
+             if expr.get_outer() == material and 'KnownLow' in expr.get_editor_property('code')]
+    assert len(masks) == 1, target
+    mask = masks[0]
+    code = mask.get_editor_property('code')
+    # The blue bases occupy 0–17 cm and 98.8–115.8 cm in the two-tier Mid mesh.
+    prefix = 'if (PalletLocalPosition.z < 30.0) return 1.0;\n'
+    if code.startswith(prefix):
+        return
+    pin = unreal.CustomInput()
+    pin.set_editor_property('input_name', 'PalletLocalPosition')
+    mask.set_editor_property('inputs', list(mask.get_editor_property('inputs')) + [pin])
+    position = editor.create_material_expression(material, unreal.MaterialExpressionLocalPosition)
+    position.set_editor_property('local_origin', unreal.LocalPositionOrigin.INSTANCE)
+    assert editor.connect_material_expressions(position, '', mask, 'PalletLocalPosition')
+    mask.set_editor_property('code', prefix + code)
+    errors = editor.recompile_material(material)
+    assert not errors, (target, list(errors))
+    assert lib.save_loaded_asset(material, only_if_is_dirty=False)
+
+
 def apply_ground():
     import unreal
     from apply_cad24_racks import make_capacity_materials
@@ -49,6 +80,7 @@ def apply_ground():
     scene = read(DATA / 'scene-bindings.json')
     capacity = read(DATA / 'storage-capacity.json')
     materials = make_capacity_materials('floor',capacity['floor_total_slots'])
+    keep_floor_base()
     actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
     by_label = {a.get_actor_label():a for a in actors.get_all_level_actors()}
     retired = []
@@ -89,4 +121,8 @@ def apply_ground():
 
 
 if __name__=='__main__':
-    prepare_ground()
+    import sys
+    if 'unreal' in sys.modules and '-GHSFloorBaseOnly' in sys.modules['unreal'].SystemLibrary.get_command_line():
+        keep_floor_base()
+    else:
+        prepare_ground()

@@ -16,6 +16,7 @@ struct TEST_API FGHSInventoryMask
 namespace GHSLocationInventory
 {
     TEST_API FBox EmptyPickBounds(const FBox& CargoBounds);
+    TEST_API FBox FloorPalletBaseBounds(const FBox& CargoBounds);
     TEST_API bool ReadLiveState(const FJsonObject& Stock, EGHSInventoryState& State);
 }
 

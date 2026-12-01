@@ -84,6 +84,14 @@ FBox GHSLocationInventory::EmptyPickBounds(const FBox& CargoBounds)
     if(!CargoBounds.IsValid) return CargoBounds;
     FBox Result=CargoBounds;Result.Max.Z=FMath::Min(Result.Max.Z,Result.Min.Z+4.);return Result;
 }
+FBox GHSLocationInventory::FloorPalletBaseBounds(const FBox& CargoBounds)
+{
+    if(!CargoBounds.IsValid) return CargoBounds;
+    // All double-pallet meshes share the original 17 cm lower pallet.
+    FBox Base=CargoBounds;
+    Base.Max.Z=FMath::Min(Base.Max.Z,Base.Min.Z+17.);
+    return Base;
+}
 bool GHSLocationInventory::ReadLiveState(const FJsonObject& Stock, EGHSInventoryState& State)
 {
     double Records=0;

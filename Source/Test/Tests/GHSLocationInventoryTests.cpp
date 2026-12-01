@@ -79,6 +79,11 @@ bool FGHSInventoryMaskAndPicking::RunTest(const FString&)
     double Distance=0;
     TestFalse(TEXT("Horizontal ray passes through empty slot"),GHSTwinSelection::IntersectBox(FVector(-100,0,550),FVector(1,0,0),FTransform::Identity,Empty,Distance));
     TestTrue(TEXT("Top down click still selects empty slot"),GHSTwinSelection::IntersectBox(FVector(0,0,800),FVector(0,0,-1),FTransform::Identity,Empty,Distance));
+    const FBox FloorBase=GHSLocationInventory::FloorPalletBaseBounds(Cargo);
+    TestTrue(TEXT("A horizontal click on the lower pallet deck selects its floor position"),
+        GHSTwinSelection::IntersectBox(FVector(-100,0,465),FVector::ForwardVector,FTransform::Identity,FloorBase,Distance));
+    TestFalse(TEXT("An unobserved floor position has no hovering upper pallet to select"),
+        GHSTwinSelection::IntersectBox(FVector(-100,0,555),FVector::ForwardVector,FTransform::Identity,FloorBase,Distance));
     return true;
 }
 

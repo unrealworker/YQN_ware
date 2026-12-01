@@ -426,10 +426,16 @@ bool UGHSStorageCapacityComponent::IsStorageHitVisible(UPrimitiveComponent* Comp
         if(!Group.InventoryMasks.IsValidIndex(InstanceIndex) || !Group.InventoryMasks[InstanceIndex].IsKnown(Slot)) return false;
         return (uint32(Group.InventoryMasks[InstanceIndex].Values[Slot/18])&(1u<<(Slot%18)))!=0;
     };
-    if(!Group.bRack) return InventoryVisible(0);
     FTransform Transform;
     if(!Group.Component.IsValid() || !Group.Component->GetInstanceTransform(InstanceIndex,Transform,true)) return false;
     const FVector Point=Transform.InverseTransformPosition(WorldPoint);
+    if(!Group.bRack)
+    {
+        const UStaticMesh* Mesh=Group.Component->GetStaticMesh();
+        if(!Mesh || Transform.GetScale3D().GetAbsMin()<UE_SMALL_NUMBER) return false;
+        const FBox Bounds=Mesh->GetBoundingBox();
+        return InventoryVisible(0)?Bounds.IsInsideOrOn(Point):GHSLocationInventory::FloorPalletBaseBounds(Bounds).IsInsideOrOn(Point);
+    }
     for(const FSlot& Slot:Group.Slots)
         if(Slot.Bounds.ExpandBy(.02).IsInsideOrOn(Point))
             return InventoryVisible(Slot.Index);
