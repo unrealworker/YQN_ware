@@ -16,7 +16,7 @@ const section=(title,body)=>'<section class="section"><div class="section-head">
 const badge=s=>'<span class="inventory-state '+(labels[s]?s:'unknown')+'">'+stateText(s)+'</span>';
 const invAction=(title,action,attributes='')=>'<button type="button" class="inv-action" data-action="'+action+'" '+attributes+'>'+esc(title)+'</button>';
 const invHead=(title,action='',caption='')=>'<header class="inv-heading"><div><h1>'+esc(title)+'</h1>'+(caption?'<p>'+esc(caption)+'</p>':'')+'</div>'+action+'</header>';
-const invCard=(title,body,action='')=>'<section class="inv-card">'+(title?'<div class="section-head"><h2>'+esc(title)+'</h2>'+action+'</div>':'')+body+'</section>';
+const invCard=(title,body,action='',className='')=>'<section class="inv-card'+(className?' '+className:'')+'">'+(title?'<div class="section-head"><h2>'+esc(title)+'</h2>'+action+'</div>':'')+body+'</section>';
 const invMetric=(label,value,extra='')=>'<div class="inv-metric"><span>'+esc(label)+'</span><strong class="num">'+num(value)+'</strong>'+(extra?'<small>'+esc(extra)+'</small>':'')+'</div>';
 function beijing(value){
  if(!value||!Number.isFinite(Date.parse(value)))return '—';
@@ -25,18 +25,31 @@ function beijing(value){
 const warehouseNames={warehouse:'仓库档案',warehouses:'仓库目录',integrity:'库存完整性',healthLive:'服务状态',healthReady:'数据源状态'};
 const checkLink=key=>invAction(warehouseNames[key],'warehouse-check','data-id="'+key+'"');
 const percentage=(value,total,places=1)=>Number.isFinite(value)&&total>0?(value===0?'0':(100*value/total).toFixed(places))+'%':'—';
-const locationParts=s=>[['有货',s?.occupiedCount,'#2867ff'],['无库存',s?.emptyCount,'#d9e5ff'],['待核验',s?.unknownCount,'#9aabbe']].map(([label,value,color])=>({label,value,color}));
+const locationParts=s=>[['有货',s?.occupiedCount,'#2569F0'],['无库存',s?.emptyCount,'#D8E3FC'],['待核验',s?.unknownCount,'#A2A6AF']].map(([label,value,color])=>({label,value,color}));
+const overviewIconPaths={
+ refresh:'M20 7v5h-5 M4 17v-5h5 M5 8a8 8 0 0 1 13-3l2 3 M19 16a8 8 0 0 1-13 3l-2-3',
+ open:'M6 18 18 6 M6 6h12v12',next:'m9 18 6-6-6-6'
+};
+function overviewAction(title,action,attributes,icon){
+ const glyph='<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="'+overviewIconPaths[icon]+'"/></svg>';
+ return '<button type="button" class="inv-action" data-action="'+action+'" '+attributes+'>'+
+  (icon==='next'?esc(title)+glyph:glyph+esc(title))+'</button>';
+}
 function renderOverview(state,{ring}){
  if(state?.data?.source?.warehouseId!=null&&state.data.source.warehouseId!==warehouseId())return invHead('仓库运营总览')+offline;
  const s=state?.data?.summary,source=state?.data?.source;
- const caption=source?'':state?.status==='error'?errorText('整仓库存',state.error):'正在读取整仓库存…';
+ const caption=source?'接口读取　'+beijing(source.readAt):state?.status==='error'?errorText('整仓库存',state.error):'正在读取整仓库存…';
+ const origin=source?.sourceMode&&source.warehouseId?String(source.sourceMode).toUpperCase()+' · 仓库 '+source.warehouseId:null;
  const total=s?.locationCount;
  const parts=locationParts(s);
- const counts='<section class="inv-hero inv-overview-totals"><div class="inv-headline"><span>库存总量（件）</span><strong class="num">'+num(s?.quantity)+'</strong></div>'+invMetric('可用库存（件）',s?.availableQuantity,'占总量 '+percentage(s?.availableQuantity,s?.quantity,2))+invMetric('有货库位',s?.occupiedCount)+invMetric('SKU 编码数',s?.skuCount)+'</section>';
+ const wideValues=num(s?.quantity).length>8||num(s?.availableQuantity).length>8;
+ const counts='<section class="inv-hero inv-overview-totals'+(wideValues?' inv-wide-values':'')+'"><div class="inv-headline"><span>库存总量（件）</span><strong class="num">'+num(s?.quantity)+'</strong></div>'+invMetric('可用库存（件）',s?.availableQuantity,'占总量 '+percentage(s?.availableQuantity,s?.quantity,2))+invMetric('有货库位',s?.occupiedCount)+invMetric('SKU 编码数',s?.skuCount)+'</section>';
  const breakdown='<table class="inv-breakdown"><thead><tr><th>库位状态</th><th>数量</th><th>占比</th></tr></thead><tbody>'+parts.map(p=>'<tr><th><i style="background:'+p.color+'"></i>'+p.label+'</th><td>'+num(p.value)+'</td><td>'+percentage(p.value,total)+'</td></tr>').join('')+'</tbody></table>';
- const occupancy=invCard('库位占用','<div class="inv-occupancy">'+(s?ring(parts,num(total),'库位总数'):'')+breakdown+'</div>',invAction('查看库位','nav','data-page="inventory"'));
- return '<div class="inv-board">'+invHead('仓库运营总览',invAction('刷新库存','inventory-summary-refresh'),caption)+counts+occupancy+
-  invCard('仓库信息','<div class="inv-links">'+Object.keys(warehouseNames).map(checkLink).join('')+'</div>')+'</div>';
+ const occupancy=invCard('库位占用','<div class="inv-occupancy">'+(s?ring(parts,num(total),'库位总数'):'')+breakdown+'</div>',overviewAction('查看库位','nav','data-page="inventory"','open'));
+ const dataTime=invCard('库存数据时间','<div class="inv-overview-time">'+kv('读取来源',origin)+watermarkRow(source?.completeThrough)+'</div>','','inv-time-card');
+ const links=Object.entries(warehouseNames).map(([key,label])=>overviewAction(label,'warehouse-check','data-id="'+key+'"','next')).join('');
+ return '<div class="inv-board inv-overview">'+invHead('仓库运营总览',overviewAction('刷新库存','inventory-summary-refresh','','refresh'),caption)+counts+occupancy+
+  dataTime+invCard('仓库信息','<div class="inv-links">'+links+'</div>')+'</div>';
 }
 function renderWarehouseInfo(key,result,summarySource){
  const name=warehouseNames[key],d=result?.data,back=invAction('返回','warehouse-check-back');

@@ -28,6 +28,13 @@ test('overview derives stock shares from the active warehouse and shows a count 
  const html=draw({quantity:355701,availableQuantity:355433,locationCount:91106,occupiedCount:22771,emptyCount:68335,unknownCount:0});
  assert.deepEqual(calls[0],['91,106','库位总数']);assert.match(html,/占总量 99\.92%/);assert.match(html,/25\.0%/);assert.match(html,/75\.0%/);assert.match(html,/>0%<\/td>/);
  assert.doesNotMatch(draw({quantity:0,availableQuantity:0,locationCount:0,emptyCount:0,occupiedCount:0,unknownCount:0}),/NaN|Infinity|100%/);
+ const timed=ui.renderOverview({data:{source:{...source,sourceMode:'adb',warehouseId:'108',completeThrough:'2026-11-30T06:45:00Z'},summary:summary.summary}},chart);
+ assert.equal((timed.match(/接口读取/g)||[]).length,1);
+ assert.match(timed,/接口读取\s+2026\.11\.30 16:00:00 北京时间/);
+ assert.match(timed,/读取来源<\/span><strong>ADB · 仓库 108/);
+ assert.match(timed,/完整数据截至<\/span><strong>2026\.11\.30 14:45:00 北京时间/);
+ assert.match(html,/完整数据截至<\/span>.*待核验/);
+ assert.equal((html.match(/data-action="warehouse-check"/g)||[]).length,5);
 });
 test('MPR only accepts its WMS directory, live details and overview metrics, including before connection',async()=>{
  const extra={location:{search:'?liveInventory=1&warehouseId=66'},GHSFloorZones:{schemaVersion:1,instances:{old:{zoneCode:'GHS-F'}},zones:{'GHS-F':{locationId:'70',palletCount:3}}}};

@@ -73,7 +73,7 @@ function barsLayout(parts, width) {
   return { left, right };
 }
 
-function optionFor(spec, width, animate, isUpdate) {
+function optionFor(spec, width, animate, isUpdate, occupancyOverview) {
   const parts = partsFor(spec);
   const duration = spec.type === 'ring' ? 320 : spec.type === 'trend' ? 360 : 280;
   const base = {
@@ -89,8 +89,8 @@ function optionFor(spec, width, animate, isUpdate) {
   };
   if (spec.type === 'ring') {
     base.series = [{
-      id: 'ring:capacity', type: 'pie', radius: ['82%', '94%'], center: ['50%', '50%'], startAngle: 90,
-      clockwise: true, animationType: 'expansion', animationTypeUpdate: 'transition',
+      id: 'ring:capacity', type: 'pie', radius: occupancyOverview ? ['79%', '100%'] : ['82%', '94%'], center: ['50%', '50%'], startAngle: 90,
+      clockwise: !occupancyOverview, animationType: 'expansion', animationTypeUpdate: 'transition',
       label: { show: false }, labelLine: { show: false },
       emphasis: { scale: false }, select: { disabled: true },
       showEmptyCircle: true, emptyCircleStyle: { color: '#e8eef8' },
@@ -212,7 +212,7 @@ export function createChart(host, spec, { animate = true } = {}) {
     if (disposed) return;
     currentSpec = nextSpec;
     const width = host.clientWidth || host.parentElement && host.parentElement.clientWidth || 180;
-    chart.setOption(optionFor(currentSpec, width, enabled, rendered), {
+    chart.setOption(optionFor(currentSpec, width, enabled, rendered, !!host.closest?.('.inv-occupancy')), {
       notMerge: false, replaceMerge: ['series', 'xAxis', 'yAxis', 'grid'], lazyUpdate: false, silent: true
     });
     layoutWidth = width;

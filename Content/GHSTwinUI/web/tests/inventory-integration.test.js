@@ -23,7 +23,7 @@ test('normal index.html loads no legacy business data and keeps local replay as 
  app.window.twinNavigate('orders');assert.match(app.html(),/已完成拣货单号/);
  assert.doesNotMatch(app.html(),/今日出入库订单|SKU2038/);
  app.window.twinNavigate('trace');
- assert.match(app.html(),/本地回放/);assert.match(app.html(),/选择时间段/);
+ assert.match(app.html(),/本地回放/);assert.match(app.html(),/选择回放时段/);
  const replay=app.window.twinReplayUI;
  replay.field('start','2026-10-23T09:00:00');replay.field('end','2026-10-23T10:00:00');replay.handle('query');
  assert.equal((app.html().match(/data-id="TEST-OUT-/g)||[]).length,4);
@@ -169,7 +169,10 @@ test('GHS overview waits for the native bridge and updates quantities only from 
   source_read_at_utc:'2026-11-30T08:55:00Z',complete_through_utc:null,freshness_status:'unverified',inventory}});
  await new Promise(resolve=>setImmediate(resolve));
  assert.match(app.html(),/4,321/);
- assert.doesNotMatch(app.html(),/数据完整水位待核验|接口读取|读取来源/);
+ assert.equal((app.html().match(/接口读取/g)||[]).length,1);
+ assert.match(app.html(),/接口读取\s+2026\.11\.30 16:55:00 北京时间/);
+ assert.match(app.html(),/读取来源<\/span><strong>ADB · 仓库 108/);
+ assert.match(app.html(),/完整数据截至<\/span>.*待核验/);
  assert.doesNotMatch(app.html(),/演示|361,661|337,783/);
  app.window.twinReceive({equipment:[],facilities:[]});
  assert.equal(app.commands.filter(c=>c.action==='inventoryApi').length,2);
