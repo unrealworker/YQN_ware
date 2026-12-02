@@ -260,6 +260,17 @@ private:
         double BadgeWidth=0;
         FGHSTwinTextMetrics TitleMetrics,StateMetrics;
     };
+    struct FDeviceHover
+    {
+        FString Id;
+        FVector2D Card=FVector2D::ZeroVector, Size=FVector2D::ZeroVector;
+        double Started=0;
+        bool bOpen=false;
+    };
+    FDeviceHover DeviceHover;
+    TOptional<FVector2D> LastHoverPointer;
+    void UpdateDeviceHover();
+    const FLabel* HoveredDeviceLabel() const;
     FGHSTwinPOIRefreshPolicy POICadence;
     TArray<FLabel> Labels;
     TArray<int32> VisibleLabels,PreviousVisibleLabels;

@@ -48,6 +48,14 @@ namespace
 {
 FLinearColor C(const TCHAR* Hex) { return FLinearColor::FromSRGBColor(FColor::FromHex(Hex)); }
 bool Inside(FVector2D P, FVector2D At, FVector2D Size) { return P.X>=At.X && P.Y>=At.Y && P.X<At.X+Size.X && P.Y<At.Y+Size.Y; }
+const FString* DeviceTypeLabel(const FString& Kind)
+{
+    static const TMap<FString,FString> Names = {
+        {TEXT("agv"),TEXT("AGV")},{TEXT("forklift"),TEXT("人工叉车")},{TEXT("stacker"),TEXT("堆高车")},
+        {TEXT("truck"),TEXT("装卸车")},{TEXT("charger"),TEXT("充电设施")}
+    };
+    return Names.Find(Kind);
+}
 const FVector2D WarehousePOISize(200,58);
 const FVector2D WarehouseMenuSize(178,132);
 const FVector2D ReplayRouteSize(285,42);
@@ -841,6 +849,22 @@ bool UGHSTwinHUDWidget::HandleChromeClick(FVector2D Position)
     if(bInitialLayoutPending) return false;
     if(auto* Replay=ReplaySession();Replay && Replay->IsExitPending()) return true;
     Position=Viewport.ToLogical(Position);
+    if(DeviceHover.bOpen && !IsReplayActive() && IsInteriorAvailable() && Inside(Position,DeviceHover.Card,DeviceHover.Size))
+    {
+        if(!HoveredDeviceLabel()) { DeviceHover={};return false; }
+        const FVector2D Local=Position-DeviceHover.Card;
+        const double ButtonWidth=(DeviceHover.Size.X-40.)*.5;
+        const bool bDetails=Inside(Local,{15,100},{ButtonWidth,40});
+        const bool bLocate=Inside(Local,{25+ButtonWidth,100},{ButtonWidth,40});
+        if(bDetails || bLocate)
+        {
+            const FString Id=DeviceHover.Id;
+            DeviceHover={};
+            if(bDetails) SelectObject(Id,false);
+            else Focus(Id);
+        }
+        return true;
+    }
     if(bRoofInspectionOnly)
     {
         const FVector2D At=ViewSize-FVector2D(72,198);
@@ -1077,14 +1101,14 @@ void UGHSTwinHUDWidget::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
         Replay->Advance(DeltaSeconds,ViewSize,FVector2D(Rect.X+Rect.Z*.5,Rect.Y+Rect.W*.5));
         if(Now>=NextReplayPush) {PushReplayState();NextReplayPush=Now+.1;}
         bWarehousePOIVisible=false;bSelectedScreenBoundsValid=false;
-        UpdateReplayPOIs(DeltaSeconds);return;
+        DeviceHover={};LastHoverPointer.Reset();UpdateReplayPOIs(DeltaSeconds);return;
     }
     if(bReplayPOIs) ClearReplayPOIs();
     UpdateWarehousePOI();
     if(!UsesGHSScene()) return;
     UpdateSelectedScreenBounds();
     if(!bInterior || !bShowPOIs || !GetOwningPlayer())
-    { VisibleLabels.Reset();PreviousVisibleLabels.Reset();PreviousPositions.Reset();LabelAges.Reset();return; }
+    { DeviceHover={};LastHoverPointer.Reset();VisibleLabels.Reset();PreviousVisibleLabels.Reset();PreviousPositions.Reset();LabelAges.Reset();return; }
     auto* Cam=Cast<AGHSWarehouseCameraPawn>(GetOwningPlayerPawn());
     const bool bAggregate=Cam && Cam->SpringArmComponent->TargetArmLength>14000 && Density!=TEXT("all");
     const bool bCandidatesChanged=POICadence.Consume(Now,SceneData.GetRevision(),bAggregate);
@@ -1098,6 +1122,7 @@ void UGHSTwinHUDWidget::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
     const bool bRelayout=bCandidatesChanged || bViewportChanged || bFastMovement;
     if(bRelayout) {LastLayoutRotation=Rotation;LastLayoutLocation=Location;}
     UpdateVisiblePOIs(DeltaSeconds,bRelayout);
+    UpdateDeviceHover();
 }
 void UGHSTwinHUDWidget::ClearReplayPOIs()
 {
@@ -1296,6 +1321,63 @@ void UGHSTwinHUDWidget::UpdateVisiblePOIs(float DeltaSeconds,bool bRelayout)
     }
     for(auto It=LabelAges.CreateIterator();It;++It) if(!Current.Contains(It.Key())) {PreviousPositions.Remove(It.Key());It.RemoveCurrent();}
 }
+const UGHSTwinHUDWidget::FLabel* UGHSTwinHUDWidget::HoveredDeviceLabel() const
+{
+    if(DeviceHover.Id.IsEmpty()) return nullptr;
+    for(int32 Index:VisibleLabels)
+        if(Labels.IsValidIndex(Index) && Labels[Index].Id==DeviceHover.Id) return &Labels[Index];
+    return nullptr;
+}
+void UGHSTwinHUDWidget::UpdateDeviceHover()
+{
+    auto* PC=Cast<AGHSWarehousePlayerController>(GetOwningPlayer());
+    FVector2D Pixel;
+    float TouchX=0,TouchY=0;bool bTouch=false;
+    if(PC) PC->GetInputTouchState(ETouchIndex::Touch1,TouchX,TouchY,bTouch);
+    if(!PC || bTouch || PC->DragMode!=EGHSWarehouseDragMode::None || bSearchOpen || bWarehouseMenuOpen || DevicePreviewLayer ||
+        !PC->GetMousePosition(Pixel.X,Pixel.Y))
+    {
+        DeviceHover={};LastHoverPointer.Reset();return;
+    }
+    const FVector2D Pointer=Viewport.ToLogical(Pixel);
+    const bool bMoved=LastHoverPointer.IsSet() && !LastHoverPointer.GetValue().Equals(Pointer,.25);
+    // A stationary cursor at startup or after closing a panel must not open a preview by itself.
+    LastHoverPointer=Pointer;
+    if(!IsScenePoint(Pixel)) { DeviceHover={};return; }
+    const FLabel* Hit=nullptr;
+    if(DeviceHover.bOpen)
+    {
+        Hit=HoveredDeviceLabel();
+        if(Hit && Inside(Pointer,DeviceHover.Card,DeviceHover.Size)) return;
+    }
+    Hit=nullptr;
+    for(int32 I=VisibleLabels.Num()-1;I>=0;--I)
+    {
+        const auto& Label=Labels[VisibleLabels[I]];
+        if(Inside(Pointer,Label.Position,Label.Size))
+        {
+            if(!Label.bGroup && !Label.bRegion && DeviceTypeLabel(Label.Kind)) Hit=&Label;
+            break;
+        }
+    }
+    if(!Hit) { DeviceHover={};return; }
+    if(Hit->Id!=DeviceHover.Id)
+    {
+        DeviceHover={};
+        if(!bMoved) return;
+        DeviceHover.Id=Hit->Id;
+        DeviceHover.Started=FPlatformTime::Seconds();
+    }
+    if(FPlatformTime::Seconds()-DeviceHover.Started<.35) return;
+    const FVector2D Min=Layout.ScenePosition+FVector2D(6,6), Max=Layout.ScenePosition+Layout.SceneSize-FVector2D(6,6);
+    const double Width=FMath::Min(348.,Max.X-Min.X);
+    if(Width<235. || Max.Y-Min.Y<160.) { DeviceHover={};return; }
+    DeviceHover.Size={Width,160};
+    const double Below=Hit->Position.Y+Hit->Size.Y-1;
+    DeviceHover.Card={FMath::Clamp(Hit->Position.X,Min.X,Max.X-Width),
+        FMath::Clamp(Below+160<=Max.Y?Below:Hit->Position.Y-159,Min.Y,Max.Y-160)};
+    DeviceHover.bOpen=true;
+}
 FString UGHSTwinHUDWidget::GetPOIReport() const
 {
     TArray<TSharedPtr<FJsonValue>> Items;
@@ -1328,6 +1410,16 @@ FString UGHSTwinHUDWidget::GetPOIReport() const
         Items.Add(MakeShared<FJsonValueObject>(Item));
     }
     auto Root=MakeShared<FJsonObject>(); Root->SetArrayField(TEXT("labels"),Items); Root->SetNumberField(TEXT("selectionStroke"),6);
+    if(DeviceHover.bOpen)
+        if(const auto* Device=HoveredDeviceLabel())
+        {
+            auto Preview=MakeShared<FJsonObject>();
+            Preview->SetStringField(TEXT("id"),Device->Id);Preview->SetStringField(TEXT("type"),Device->Kind);
+            Preview->SetStringField(TEXT("status"),Device->Status);Preview->SetStringField(TEXT("state"),Device->State);
+            Preview->SetNumberField(TEXT("x"),DeviceHover.Card.X);Preview->SetNumberField(TEXT("y"),DeviceHover.Card.Y);
+            Preview->SetNumberField(TEXT("width"),DeviceHover.Size.X);Preview->SetNumberField(TEXT("height"),DeviceHover.Size.Y);
+            Root->SetObjectField(TEXT("deviceHover"),Preview);
+        }
     Root->SetStringField(TEXT("warehouseId"),ActiveWarehouseId);
     Root->SetBoolField(TEXT("replay"),IsReplayActive());
     Root->SetBoolField(TEXT("interiorAvailable"),IsInteriorAvailable());
@@ -1483,6 +1575,23 @@ int32 UGHSTwinHUDWidget::NativePaint(const FPaintArgs& Args,const FGeometry& G,c
     DrawWarehousePOI();
     // Render stems beneath every card. A tag moved below its anchor connects
     // from the top edge; neither its stem nor its anchor may overwrite text.
+    auto DrawPOIGlyph=[&](const FString& Kind,FVector2D IconAt,FLinearColor IconInk)
+    {
+        auto Path=[&](std::initializer_list<FVector2D> Points)
+        { TArray<FVector2D> P; for(const auto& V:Points) P.Add(IconAt+V*.75); FSlateDrawElement::MakeLines(Elements,++Layer,G.ToPaintGeometry(),P,ESlateDrawEffect::None,IconInk,true,1.5f); };
+        if(Kind==TEXT("agv"))
+        {Path({{4,9},{20,9},{20,19},{4,19},{4,9}});Path({{8,9},{8,5},{16,5},{16,9}});Path({{12,5},{12,2}});Path({{1,12},{4,12}});Path({{20,12},{23,12}});Path({{9,12},{9,16}});Path({{15,12},{15,16}});}
+        else if(Kind==TEXT("forklift") || Kind==TEXT("stacker"))
+        {Path({{3,16},{3,10},{10,10},{10,16},{17,16},{17,2}});Path({{17,18},{23,18}});Path({{5,10},{5,5},{12,5},{12,13}});Path({{2,18},{4,20},{6,18},{4,16},{2,18}});Path({{11,18},{13,20},{15,18},{13,16},{11,18}});}
+        else if(Kind==TEXT("truck"))
+        {Path({{2,17},{2,4},{14,4},{14,17},{2,17}});Path({{14,9},{19,9},{22,13},{22,17},{14,17}});Path({{5,17},{5,20},{8,20},{8,17}});Path({{17,17},{17,20},{20,20},{20,17}});}
+        else if(Kind==TEXT("charger"))
+        {Path({{6,5},{10,9},{6,13},{2,9},{6,5}});Path({{8,3},{11,6}});Path({{3,8},{6,11}});Path({{8,11},{12,15},{9,19},{13,22}});Path({{17,2},{14,8},{20,8},{17,14}});}
+        else if(Kind==TEXT("rack"))
+        {Path({{2,3},{22,3},{22,22}});Path({{2,3},{2,22}});Path({{2,12},{22,12}});Path({{2,21},{22,21}});Path({{5,5},{10,5},{10,10},{5,10},{5,5}});Path({{14,14},{19,14},{19,19},{14,19},{14,14}});}
+        else
+        {Path({{3,7},{12,2},{21,7},{21,18},{12,23},{3,18},{3,7},{12,12},{21,7}});Path({{12,12},{12,23}});Path({{8,4},{17,9}});}
+    };
     if(IsInteriorAvailable()) for(const int32 Index:VisibleLabels)
     {
         const FLabel& L=Labels[Index];
@@ -1507,20 +1616,7 @@ int32 UGHSTwinHUDWidget::NativePaint(const FPaintArgs& Args,const FGeometry& G,c
         Box(L.Position+FVector2D(6,6),FVector2D(33,33),Fade(L.bSelected?Blue:Neutral?C(TEXT("E9ECF0")):Pale),13);
         const FVector2D IconAt=L.Position+FVector2D(13,13);
         const FLinearColor IconInk=Fade(L.bSelected?FLinearColor::White:Neutral?Muted:Blue);
-        auto Path=[&](std::initializer_list<FVector2D> Points)
-        { TArray<FVector2D> P; for(const auto& V:Points) P.Add(IconAt+V*.75); FSlateDrawElement::MakeLines(Elements,++Layer,G.ToPaintGeometry(),P,ESlateDrawEffect::None,IconInk,true,1.5f); };
-        if(L.Kind==TEXT("agv"))
-        {Path({{4,9},{20,9},{20,19},{4,19},{4,9}});Path({{8,9},{8,5},{16,5},{16,9}});Path({{12,5},{12,2}});Path({{1,12},{4,12}});Path({{20,12},{23,12}});Path({{9,12},{9,16}});Path({{15,12},{15,16}});}
-        else if(L.Kind==TEXT("forklift") || L.Kind==TEXT("stacker"))
-        {Path({{3,16},{3,10},{10,10},{10,16},{17,16},{17,2}});Path({{17,18},{23,18}});Path({{5,10},{5,5},{12,5},{12,13}});Path({{2,18},{4,20},{6,18},{4,16},{2,18}});Path({{11,18},{13,20},{15,18},{13,16},{11,18}});}
-        else if(L.Kind==TEXT("truck"))
-        {Path({{2,17},{2,4},{14,4},{14,17},{2,17}});Path({{14,9},{19,9},{22,13},{22,17},{14,17}});Path({{5,17},{5,20},{8,20},{8,17}});Path({{17,17},{17,20},{20,20},{20,17}});}
-        else if(L.Kind==TEXT("charger"))
-        {Path({{6,5},{10,9},{6,13},{2,9},{6,5}});Path({{8,3},{11,6}});Path({{3,8},{6,11}});Path({{8,11},{12,15},{9,19},{13,22}});Path({{17,2},{14,8},{20,8},{17,14}});}
-        else if(L.Kind==TEXT("rack"))
-        {Path({{2,3},{22,3},{22,22}});Path({{2,3},{2,22}});Path({{2,12},{22,12}});Path({{2,21},{22,21}});Path({{5,5},{10,5},{10,10},{5,10},{5,5}});Path({{14,14},{19,14},{19,19},{14,19},{14,14}});}
-        else
-        {Path({{3,7},{12,2},{21,7},{21,18},{12,23},{3,18},{3,7},{12,12},{21,7}});Path({{12,12},{12,23}});Path({{8,4},{17,9}});}
+        DrawPOIGlyph(L.Kind,IconAt,IconInk);
         Text(L.Position+FVector2D(50,L.TitleMetrics.CenteredOriginY(L.Size.Y)),L.DisplayTitle,14,Fade(Ink));
         if(L.bRegion)
         {
@@ -1554,6 +1650,50 @@ int32 UGHSTwinHUDWidget::NativePaint(const FPaintArgs& Args,const FGeometry& G,c
             Caption(ButtonAt+FVector2D((B.Y-TextWidth)*.5,0),LabelsForModes[I],11,30,bSelected?Blue:Muted);
         }
     }
+    if(DeviceHover.bOpen)
+        if(const auto* Device=HoveredDeviceLabel())
+        {
+            const FVector2D At=DeviceHover.Card,Size=DeviceHover.Size;
+            const double W=(Size.X-40.)*.5;
+            Box(At+FVector2D(0,3),Size,FLinearColor(.03,.05,.08,.10),15);
+            Box(At,Size,FLinearColor::White,15,EdgeColor);
+            Box(At+FVector2D(16,16),{38,38},Pale,12);
+            DrawPOIGlyph(Device->Kind,At+FVector2D(26,26),Blue);
+            Caption(At+FVector2D(67,10),Device->Id,15,29,Ink);
+            if(const auto* Type=DeviceTypeLabel(Device->Kind)) Caption(At+FVector2D(67,39),*Type,11,21,Muted);
+            const bool bActive=Device->Status==TEXT("running") || Device->Status==TEXT("charging");
+            const FLinearColor BadgeFill=C(bActive?TEXT("EAF5EC"):Device->Status==TEXT("warning")?TEXT("FFF0D4"):Device->Status==TEXT("fault")?TEXT("FFE6EB"):TEXT("EFF0F2"));
+            const FVector2D StatusAt=At+FVector2D(Size.X-88,19);
+            Box(StatusAt,{70,26},BadgeFill,13);
+            const double StatusWidth=GHSTwinTypography::Measure(Device->State,Font(11)).Size.X;
+            const double StateX=(70.-StatusWidth-15.)*.5;
+            const FVector2D Pulse=StatusAt+FVector2D(StateX,13);
+            Line(Pulse,Pulse+FVector2D(3,0),Device->Accent,1.4);
+            Line(Pulse+FVector2D(3,0),Pulse+FVector2D(5,-4),Device->Accent,1.4);
+            Line(Pulse+FVector2D(5,-4),Pulse+FVector2D(8,4),Device->Accent,1.4);
+            Line(Pulse+FVector2D(8,4),Pulse+FVector2D(10,0),Device->Accent,1.4);
+            Caption(StatusAt+FVector2D(StateX+15,0),Device->State,11,26,Device->Accent);
+            Line(At+FVector2D(16,73),At+FVector2D(Size.X-16,73),EdgeColor,1);
+            for(int32 I=0;I<2;++I)
+            {
+                const FVector2D ButtonAt=At+FVector2D(15+(W+10)*I,100);
+                const FString Label=I==0?TEXT("查看详情"):TEXT("定位设备");
+                Box(ButtonAt,{W,40},I==0?Blue:C(TEXT("F1F5FC")),20);
+                const double LabelWidth=GHSTwinTypography::Measure(Label,Font(12)).Size.X;
+                const double LabelX=(W-LabelWidth+(I==1?24.:0.))*.5;
+                if(I==1)
+                {
+                    const FVector2D Pin=ButtonAt+FVector2D(LabelX-17,20);
+                    Box(Pin-FVector2D(5,5),{10,10},FLinearColor::Transparent,5,Blue,1.3f);
+                    for(const FVector2D Axis : {FVector2D(1,0),FVector2D(0,1)})
+                    {
+                        Line(Pin+Axis*5,Pin+Axis*8,Blue,1.4);
+                        Line(Pin-Axis*5,Pin-Axis*8,Blue,1.4);
+                    }
+                }
+                Caption(ButtonAt+FVector2D(LabelX,0),Label,12,40,I==0?FLinearColor::White:Blue);
+            }
+        }
     if(WarehouseMenuProgress>0)
     {
         DrawOpacity=WarehouseMenuProgress*WarehouseMenuProgress*(3-2*WarehouseMenuProgress);
