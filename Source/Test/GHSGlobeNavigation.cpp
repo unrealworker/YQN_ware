@@ -5,6 +5,7 @@
 #include "GHSWarehouseCameraPawn.h"
 #include "GHSWarehouseRoofComponent.h"
 #include "GHSStorageCapacityComponent.h"
+#include "GHSOrderReplaySession.h"
 #include "GHSTwinHUDWidget.h"
 #include "GHSTwinViewport.h"
 #include "GHSTwinHeaderLayout.h"
@@ -53,6 +54,8 @@ TSharedRef<SWidget> UGHSGlobeHUD::RebuildWidget()
     auto* Canvas=WidgetTree->ConstructWidget<UCanvasPanel>();Canvas->SetVisibility(ESlateVisibility::SelfHitTestInvisible);WidgetTree->RootWidget=Canvas;
     const auto* PortalController=Cast<AGHSGlobePlayerController>(GetOwningPlayer());
     Browser=WidgetTree->ConstructWidget<UGHSTwinBrowser>();Browser->Document=PortalController&&PortalController->bPortalEntry?TEXT("entry.html"):TEXT("globe.html");Browser->bTransparent=true;
+    if(PortalController && PortalController->bPortalEntry && GetWorld()->URL.HasOption(TEXT("WarehouseSelection")))
+        Browser->Document+=TEXT("?view=warehouses");
     BrowserSlot=Canvas->AddChildToCanvas(Browser);BrowserSlot->SetPosition(FVector2D::ZeroVector);BrowserSlot->SetSize(FVector2D(1920,1080));
     return Super::RebuildWidget();
 }
@@ -430,6 +433,12 @@ void AGHSGlobePlayerController::Command(const FString& Json)
             Viewport=FVector2D(W,H);ScenePosition=FVector2D(X,Y);SceneSize=FVector2D(SW,SH);
             if(Changed&&(Phase==EPhase::Idle||Phase==EPhase::Selected||Phase==EPhase::Error))ResetGlobeCamera(true);
         }return;
+    }
+    if(Action==TEXT("back") && Phase==EPhase::Warehouse && OrderReplay && OrderReplay->IsReplaying() && TwinHUDWidget)
+    {
+        TwinHUDWidget->Command(TEXT("{\"action\":\"returnWarehouseSelection\"}"));
+        if(GlobeHUD && GlobeHUD->Browser) GlobeHUD->Browser->Evaluate(TEXT("window.ghsEntry&&window.ghsEntry.returnDeferred()"));
+        return;
     }
     if(Action==TEXT("back")&&Phase==EPhase::Warehouse)
     {AnnotationInputSource=InputSource;bAnnotationSceneTransition=true;if(WarehouseOverlay)WarehouseOverlay->SetPresentation(false,false,bReducedMotion,true);Phase=EPhase::Returning;PhaseTime=0;MaskOpacity=0;bReturningApplied=false;bReturningCommitted=false;bPreloadRequested=false;Error.Empty();if(GlobeHUD)GlobeHUD->SetCompact(false);CancelCameraDrag();BeginCurtain();PushState();return;}

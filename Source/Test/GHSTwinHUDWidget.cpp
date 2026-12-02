@@ -601,8 +601,8 @@ void UGHSTwinHUDWidget::Command(const FString& Json)
     if(Action!=TEXT("report") && Action!=TEXT("ready")) if(auto* PC=Cast<AGHSWarehousePlayerController>(GetOwningPlayer())) PC->CancelCameraDrag();
     if(Action==TEXT("returnWarehouseSelection"))
     {
-        if(!Cast<AGHSGlobePlayerController>(GetOwningPlayer()))
-            UGameplayStatics::OpenLevel(this,TEXT("/Game/Maps/GHS_WarehousePortal"));
+        if(auto* Portal=Cast<AGHSGlobePlayerController>(GetOwningPlayer())) Portal->Command(TEXT("{\"action\":\"back\"}"));
+        else UGameplayStatics::OpenLevel(this,TEXT("/Game/Maps/GHS_WarehousePortal"),true,TEXT("WarehouseSelection"));
     }
     else if(Action==TEXT("ready"))
     {
@@ -1368,9 +1368,9 @@ int32 UGHSTwinHUDWidget::NativePaint(const FPaintArgs& Args,const FGeometry& G,c
     if(!Cast<AGHSGlobePlayerController>(GetOwningPlayer()))
     {
         Box(Header.ReturnButtonPosition,Header.ReturnButtonSize,Pale,20);
-        const auto Back=Header.ReturnButtonPosition+FVector2D(18,20);
+        const auto Back=Header.ReturnButtonPosition+FVector2D(14,20);
         Line(Back,Back+FVector2D(6,-6),Blue,1.5);Line(Back,Back+FVector2D(6,6),Blue,1.5);Line(Back,Back+FVector2D(14,0),Blue,1.5);
-        Caption(Header.ReturnButtonPosition+FVector2D(44,0),TEXT("返回仓库选择"),11,40,Blue);
+        Caption(Header.ReturnButtonPosition+FVector2D(39,0),TEXT("返回仓库选择"),11,40,Blue);
     }
     if(Header.BrandPosition.Y<60) Line({190,21},{190,47},EdgeColor);
     Box(Header.BrandPosition,FVector2D(38,38),Pale,12);

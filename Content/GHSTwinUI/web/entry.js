@@ -30,7 +30,7 @@
     element.toggleAttribute('inert',!active);
     element.setAttribute('aria-hidden',String(!active));
   }
-  async function showPage(next){
+  async function showPage(next,immediate=false){
     if(next===page)return;
     const generation=++pageGeneration;
     const outgoing=$(page==='login'?'login-page':'warehouse-page');
@@ -38,9 +38,10 @@
     page=next;document.body.dataset.page=next;
     $('logout-button').hidden=next==='login';
     markInteractive(outgoing,false);
-    await animate(outgoing,[{opacity:1,transform:'translateY(0)'},{opacity:0,transform:'translateY(-6px)'}],{duration:140,easing:'cubic-bezier(.4,0,1,1)',fill:'both'});
+    if(!immediate)await animate(outgoing,[{opacity:1,transform:'translateY(0)'},{opacity:0,transform:'translateY(-6px)'}],{duration:140,easing:'cubic-bezier(.4,0,1,1)',fill:'both'});
     if(generation!==pageGeneration)return;
     outgoing.hidden=true;incoming.hidden=false;markInteractive(incoming,true);
+    if(immediate){focus($(next==='login'?'login-title':'warehouse-title'));return;}
     const entrance=animate(incoming,[{opacity:0,transform:'translateY(10px)'},{opacity:1,transform:'translateY(0)'}],{duration:320,easing:'cubic-bezier(.22,1,.36,1)'});
     if(next==='warehouses')revealCards();
     focus($(next==='login'?'login-title':'warehouse-title'));
@@ -214,7 +215,10 @@
   if(motionQuery.addEventListener)motionQuery.addEventListener('change',()=>{reduced=motionQuery.matches;applyMotion();});
   else motionQuery.addListener(()=>{reduced=motionQuery.matches;applyMotion();});
   window.ghsGlobe={receive,setMotionPreference,showCluster:()=>{}};
-  window.ghsEntry={getPage:()=>page};
+  window.ghsEntry={getPage:()=>page,returnDeferred(){returnPending=false;$('back-button').disabled=false;}};
+  if(new URLSearchParams(window.location.search).get('view')==='warehouses'){
+    loggedIn=true;showPage('warehouses',true);
+  }
   applyMotion(false);
   // A browser preview uses the same local catalog, but never simulates a successful
   // warehouse load. In UE the authoritative catalog is delivered by the bridge.
