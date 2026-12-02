@@ -123,3 +123,44 @@
  .warehouse-business[data-trace-view="orderActions"] .wb-dataset{padding-bottom:23px}
  .warehouse-business[data-trace-view="orderActions"] .wb-filter-grid label,.warehouse-business[data-trace-view="orderActions"] .wb-action-window{margin-bottom:6px}
 }
+
+.warehouse-business[data-order-view] {gap:16px}
+[data-order-view] .page-head {min-height:40px}
+[data-order-view] .section {padding:16px 17px}
+[data-order-view] .section-head {margin:0 0 18px}
+[data-order-view] .inventory-field {font-size:15px;min-height:36px}
+[data-order-view] .btn {min-height:42px}
+[data-order-view] .wb-order-filter {margin:16px 0;padding:0;border:0}
+[data-order-view] .wb-order-filter summary,.wb-order-location,.wb-event summary {display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:46px;color:#222;font-size:15px}
+[data-order-view] .wb-order-filter summary span,.wb-order-location span,.wb-event summary span {color:#626367;font-size:14px}
+[data-order-view] .wb-actions {gap:14px}
+[data-order-view] .wb-actions .btn {flex:1}
+[data-order-view=query] .section:has(.wb-actions) {padding:15px 17px 18px}
+[data-order-view=query] .section:has(.wb-response) .wb-response {min-height:99px;padding:20px 16px 18px 62px;margin:18px 0 9px}
+[data-order-view=query] .wb-response::before {width:34px;height:34px;left:15px;top:16px}
+[data-order-view=query] .section>.btn {min-width:146px}
+[data-order-view=order] .section:has(.wb-order-items),[data-order-view=order] .section:has(.wb-point) {padding-bottom:17px}
+[data-order-view=order] .wb-order-items {border-radius:10px;background:#f5f7fc;padding:0 13px}
+[data-order-view=order] .wb-item-head,[data-order-view=order] .wb-item summary {min-height:53px;align-items:center;padding:8px 0;font-size:15px}
+[data-order-view=order] .wb-item-head {color:#626367}
+[data-order-view=order] .wb-point,[data-order-view=order] .wb-event {padding:0;margin:0;border:0}
+[data-order-view=order] .wb-waypoint,[data-order-view=order] .wb-event summary {min-height:49px;color:#222}
+[data-order-view=order] .wb-waypoint>span:last-child {color:#626367}
+[data-order-view=order] .wb-event summary {border-bottom:1px solid #eceef2}
+[data-order-view=order] .section>.btn,[data-order-view=orderLocations] .section>.btn {margin-top:28px;min-width:160px}
+[data-order-view=order] .section>[data-cmd=orderLocations] {background:#2569f0;color:white}
+[data-order-view=orderLocations] .section:has(.wb-order-location) {padding-bottom:17px}
+.wb-order-location {width:100%;min-height:52px;padding:7px 12px;border:0;border-bottom:1px solid #eceef2;background:white;cursor:pointer}
+.wb-order-location[aria-pressed=true]:not(:only-of-type) {background:#edf4fe}
+[data-order-view=orderLocations] .section:first-of-type h2 {color:#2569f0}
+@media(min-width:520px){
+ html:not([data-layout~="narrow"]):not([data-layout~="bottom-nav"]) #page.view-orders:has([data-order-view]) {max-width:none;padding:16px}
+ [data-order-view=query] .section:has(.wb-actions){min-height:230px}
+ [data-order-view=order] .section:first-of-type {min-height:153px}
+ [data-order-view=order] .section:has(.wb-order-items) {min-height:186px}
+ [data-order-view=order] .section:has(.wb-point) {min-height:131px}
+ [data-order-view=order] .section:last-of-type {min-height:245px}
+ [data-order-view=orderLocations] .section:first-of-type {min-height:157px}
+ [data-order-view=orderLocations] .section:has(.wb-order-location) {min-height:135px}
+ [data-order-view=orderLocations] .section:last-of-type {min-height:303px}
+}

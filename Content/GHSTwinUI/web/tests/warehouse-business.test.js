@@ -34,6 +34,13 @@ test('order queries use the exact code and UTC window; a changed order clears pr
  assert.deepEqual(calls[1].params,{orderCode:'NEW',operationStartAt:'2026-11-30T08:00:00.000Z',operationEndAt:'2026-11-30T08:30:00.000Z'});
  assert.match(ui.render('orders'),/&lt;unsafe&gt;/);assert.doesNotMatch(ui.render('orders'),/LOC-OLD|时效与来源/);
 });
+test('choosing an order location shows its own coordinates and returning reuses the matching order',async()=>{
+ const rows=[{location_id:'101',location_code:'A',warehouse_area_id:'01'},{location_id:'102',location_code:'B',warehouse_area_id:'02',location_row:2,location_col:3,location_layer:4}];
+ const {ui,act,calls}=harness({order:p=>({order_code:p.orderCode,items:[],observed_events:[],inactive_items:[]}),orderLocations:p=>({order_code:p.orderCode,locations:rows})});
+ await ui.searchOrder('PK-7');await act('orderLocations');await act('pickOrderLocation','1');
+ assert.match(ui.render('orders'),/库区 ID<\/span><strong>02/);assert.match(ui.render('orders'),/2 \/ 3 \/ 4/);
+ await act('returnOrder');assert.match(ui.render('orders'),/拣货单详情/);assert.deepEqual(calls.map(c=>c.op),['order','orderLocations']);
+});
 test('dataset actions use frozen bounds, source order identity and server-issued opaque cursors',async()=>{
  const {ui,act,calls}=harness({datasets:()=>({datasets:[ds],next_cursor:null}),businessOrders:()=>({orders:[{business_type:'picking',order_key:'picking:987',order_id:'987',order_code:'PK-7'}],next_cursor:'opaque+='}),orderActions:()=>({actions:[],observed_action_count:0,segments:[]})});
  await act('datasets');await act('open',ds.dataset_id);await act('next','businessOrders');
