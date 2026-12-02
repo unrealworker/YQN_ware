@@ -31,12 +31,12 @@ test('native panel progress changes content width immediately without scaling th
  const before=JSON.stringify(w.twinReplayOverlay.getState()),rootStyle={...w.document.documentElement.style};
  for(const width of [960,1030,1200,1450,1490,1500]){
   w.twinReplayLayout(width,true);
-  assert.equal(a.card.style.width,(width-8)+'px');
+  assert.equal(a.card.style.width,(width-20)+'px');
   assert.equal(JSON.stringify(w.twinReplayOverlay.getState()),before);
   assert.deepEqual({...w.document.documentElement.style},rootStyle);
  }
  w.twinReplayLayout(1500,false);
- for(const width of [1470,1300,1100,950]){w.twinReplayLayout(width,true);assert.equal(a.card.style.width,(width-8)+'px');}
+ for(const width of [1470,1300,1100,950]){w.twinReplayLayout(width,true);assert.equal(a.card.style.width,(width-20)+'px');}
  w.twinReplayLayout(950,false);
  assert.equal(a.commands.length,0,'Layout must not issue transport commands');
 });
@@ -82,39 +82,41 @@ test('visible overlay width controls compact layout independently of its larger 
  const a=overlay(),w=a.window,root=w.document.documentElement;
  w.twinReplayLayout(640,false);assert.equal(root.getAttribute('data-replay-compact'),'true');
  assert.equal(root.getAttribute('data-replay-condensed'),'true');
- w.twinReplayLayout(750,true);assert.equal(root.getAttribute('data-replay-compact'),'false');
+ w.twinReplayLayout(800,true);assert.equal(root.getAttribute('data-replay-compact'),'false');
  assert.equal(root.getAttribute('data-replay-condensed'),'true');
  w.twinReplayLayout(1000,false);assert.equal(root.getAttribute('data-replay-condensed'),'false');
  for(const width of [0,-1,NaN,Infinity])w.twinReplayLayout(width,false);
- assert.equal(a.card.style.width,'992px');
+ assert.equal(a.card.style.width,'980px');
  assert.equal(w.TwinViewport.getState().width,1500);
 });
 
-test('local timeline lists and seeks only events in its four-minute window, including the final instant',()=>{
- const a=overlay(),w=a.window,lane=w.document.getElementById('replay-local-events');
+test('one timeline uses warehouse local time, seeks individual events, and zooms without changing playback',()=>{
+ const a=overlay(),w=a.window,d=w.document;
  const events=[{id:'first',time:80,title:'叉车到达'},{id:'next',time:240,title:'下一段'},{id:'end',time:3600,title:'完成'}];
- const titles=()=>lane.children.filter(n=>n.tagName==='BUTTON').map(n=>n.textContent);
- const update=time=>w.twinReplayReceive({...a.state,time,events});
- update(80);
- assert.deepEqual(titles(),['叉车到达']);
- a.listeners.click({target:{closest:selector=>selector==='[data-local-event]'?{dataset:{localEvent:'0'}}:null}});
- assert.deepEqual(a.commands,[{action:'replayPause'},{action:'replaySeek',time:80}]);
- update(240);assert.deepEqual(titles(),['下一段']);
- update(3590);assert.deepEqual(titles(),['完成']);
+ w.twinReplayReceive({...a.state,time:80,events,markers:[]});
+ assert.deepEqual(a.marks.children.map(n=>n.title),['09:01:20 · 叉车到达','09:04:00 · 下一段','10:00:00 · 完成']);
+ assert.deepEqual(['replay-start-label','replay-tick-1','replay-tick-2','replay-tick-3','replay-end-label'].map(id=>d.getElementById(id).textContent),['09:00','09:15','09:30','09:45','10:00']);
+ const click=(kind,data)=>a.listeners.click({target:{closest:selector=>selector===kind?{dataset:data}:null}});
+ click('[data-control]',{control:'zoom-in'});assert.equal(a.slider.max,'1800');assert.deepEqual(a.commands,[]);
+ click('[data-marker]',{marker:'0'});assert.deepEqual(a.commands,[{action:'replayPause'},{action:'replaySeek',time:80}]);
+ click('[data-control]',{control:'zoom-reset'});assert.equal(a.slider.max,'3600');
+ w.twinReplayReceive({...a.state,time:3600,completed:true,playing:false});
+ assert.equal(d.getElementById('replay-elapsed').textContent,'60:00 / 60:00');
+ assert.equal(d.getElementById('replay-play-title').textContent,'重播');
 });
 
 test('standalone overlay follows its real viewport until a native content width is supplied',()=>{
  const a=overlay(),w=a.window;
- assert.equal(a.card.style.width,'1492px');
- w.twinSetViewport(600,168);assert.equal(a.card.style.width,'592px');
+ assert.equal(a.card.style.width,'1480px');
+ w.twinSetViewport(600,168);assert.equal(a.card.style.width,'580px');
  assert.equal(w.document.documentElement.getAttribute('data-replay-compact'),'true');
  w.twinReplayLayout(500,false);w.twinSetViewport(1600,168);
- assert.equal(a.card.style.width,'492px','A true browser resize must not override the native visible-width contract');
+ assert.equal(a.card.style.width,'480px','A true browser resize must not override the native visible-width contract');
 });
 
 test('right-hand popup stays inside the visible timeline instead of its full-width browser',()=>{
  const a=overlay(),w=a.window;w.twinReplayLayout(950,false);
- const button=w.document.getElementById('replay-trails').querySelector('button');
+ const button=w.document.getElementById('replay-follow').querySelector('button');
  button.rect={left:850,top:115,right:940,bottom:145,width:90,height:30};
  a.listeners.click({target:button});
  assert.equal(w.TwinDropdown.isOpen(),true);

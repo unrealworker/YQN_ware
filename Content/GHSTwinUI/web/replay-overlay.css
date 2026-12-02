@@ -1,0 +1,71 @@
+/* This is a clipped native browser of constant height. Its visible width follows the drawer. */
+.replay-overlay .replay-transport {
+ inset:7px auto 9px 10px; margin:0; padding:0; min-width:0; display:block;
+ background:white; border:0; border-radius:16px; color:#222; box-shadow:0 0 0 10px #f7f7f7;
+ font:15px/1.35 Arial,"Microsoft YaHei",GHSCJK,sans-serif;
+}
+.replay-overlay .replay-transport[hidden] {display:none}
+.replay-overlay .replay-transport-top {position:absolute;left:18px;top:8px;display:flex;align-items:center;gap:15px;padding:0;background:transparent;white-space:nowrap}
+.replay-overlay .replay-transport-top time {font:600 31px/1.24 Arial,sans-serif;font-variant-numeric:tabular-nums;color:#222;letter-spacing:-.5px}
+.replay-overlay .replay-elapsed {margin:0;font-size:16px;color:#626367;font-variant-numeric:tabular-nums}
+.replay-overlay .replay-transport-status {padding:5px 11px;border-radius:12px;background:#e0eaf8;color:#2569f0;font-size:15px}
+.replay-overlay .replay-date {position:absolute;left:18px;top:50px;color:#626367;font-size:13px}
+.replay-overlay .replay-transport-controls {position:absolute;right:24px;top:18px;display:flex;align-items:center;gap:clamp(6px,1vw,14px);margin:0}
+.replay-overlay .replay-transport-controls button {display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:38px;height:38px;min-width:0;padding:0 14px;color:#222;background:#f7f7f7;border:0;border-radius:12px;font-size:15px}
+.replay-overlay .replay-transport-controls [data-control=back],.replay-overlay .replay-transport-controls [data-control=forward] {min-width:clamp(72px,8vw,120px)}
+.replay-overlay .replay-transport-controls [data-control=back]>span,.replay-overlay .replay-transport-controls [data-control=forward]>span {font-size:22px;line-height:1;color:#2569f0}
+.replay-overlay .replay-transport-controls .replay-play {min-width:96px;color:white;background:#2569f0}
+.replay-overlay .replay-transport-controls .replay-play:hover {background:#194fc2;color:white}
+#replay-play-icon {width:15px;line-height:1}
+.replay-overlay #replay-rate button {min-width:71px}
+.replay-overlay .replay-camera-control {display:flex;align-items:stretch;border-radius:12px;overflow:hidden;background:#f3f7fe}
+.replay-overlay #replay-camera {background:transparent;border-radius:0;padding-right:5px}
+.replay-overlay #replay-camera svg {width:17px;height:17px;color:#2569f0}
+.replay-overlay #replay-follow button {padding:0 8px 0 3px;width:28px;background:transparent}
+.replay-overlay #replay-follow .filter-select span {display:none}
+.replay-overlay .replay-camera-control button:focus-visible {outline-offset:-2px}
+.replay-overlay .replay-timeline {position:absolute;top:70px;left:22px;right:22px;height:64px;margin:0}
+.replay-overlay .replay-timeline input {top:14px;bottom:auto;left:-6.5px;width:calc(100% + 13px);height:18px;touch-action:none}
+.replay-overlay .replay-timeline input::-webkit-slider-runnable-track {height:6px;border-radius:4px;background:linear-gradient(to right,#2569f0 var(--replay-progress,0%),#e0e7f4 var(--replay-progress,0%))}
+.replay-overlay .replay-timeline input::-webkit-slider-thumb {width:13px;height:13px;margin-top:-3.5px;background:#2569f0;border:1px solid white;box-shadow:none}
+.replay-overlay .replay-markers {inset:0 0 auto;height:15px}
+.replay-overlay .replay-marker {bottom:0;width:10px;height:15px;padding:0;display:grid;place-content:end center}
+.replay-overlay .replay-marker:after {height:10px;width:3px;background:#7d9ce4;border-radius:1px;transform:none}
+.replay-overlay .replay-marker:is(.fault,.failure,.warning,.wait,.waiting):after {background:#a76610;transform:none}
+.replay-overlay .replay-marker:hover:after,.replay-overlay .replay-marker:focus-visible:after {height:14px;background:#2569f0}
+.replay-overlay .replay-timeline-labels {display:block;position:absolute;left:0;right:0;top:35px;height:21px;color:#626367;font-size:14px;font-variant-numeric:tabular-nums}
+.replay-timeline-labels span {position:absolute;white-space:nowrap}
+.replay-timeline-labels span:nth-child(2) {left:25%;transform:translateX(-50%)}
+.replay-timeline-labels span:nth-child(3) {left:50%;transform:translateX(-50%)}
+.replay-timeline-labels span:nth-child(4) {left:75%;transform:translateX(-50%)}
+.replay-timeline-labels span:last-child {right:0}
+.replay-overlay .replay-zoom {position:absolute;left:255px;top:49px;display:flex;align-items:center;gap:3px;opacity:0;transition:opacity .14s}
+.replay-overlay .replay-zoom button {border:0;border-radius:5px;background:#f3f7fe;color:#2455bd;padding:1px 6px;font-size:12px;min-height:22px}
+.replay-transport:hover .replay-zoom,.replay-transport:focus-within .replay-zoom,.replay-transport[data-zoomed=true] .replay-zoom {opacity:1}
+.replay-overlay .filter-listbox {font-size:14px;border-radius:10px}
+[data-replay-wide=true] .replay-overlay .replay-transport-controls {gap:13px}
+[data-replay-wide=true] .replay-overlay .replay-transport-controls [data-control=back],
+[data-replay-wide=true] .replay-overlay .replay-transport-controls [data-control=forward] {width:120px}
+[data-replay-wide=true] .replay-overlay .replay-play {width:112px}
+[data-replay-wide=true] .replay-overlay #replay-rate button {width:78px}
+[data-replay-wide=true] .replay-overlay .replay-camera-control {width:171px}
+[data-replay-wide=true] .replay-overlay #replay-camera {flex:1;justify-content:flex-start}
+[data-replay-condensed=true] .replay-overlay .replay-transport-controls {right:13px;gap:5px}
+[data-replay-condensed=true] .replay-overlay .replay-transport-controls button {font-size:13px;min-width:0;padding:0 9px}
+[data-replay-condensed=true] .replay-overlay .replay-transport-top {gap:7px}
+[data-replay-condensed=true] .replay-overlay .replay-transport-top time {font-size:25px}
+[data-replay-condensed=true] .replay-overlay .replay-elapsed {font-size:13px}
+[data-replay-condensed=true] .replay-overlay .replay-transport-status {font-size:12px}
+[data-replay-condensed=true] .replay-overlay .replay-zoom {left:205px}
+[data-replay-compact=true] .replay-overlay .replay-transport-top {left:12px;top:5px}
+[data-replay-compact=true] .replay-overlay .replay-date {top:33px;left:12px;font-size:11px}
+[data-replay-compact=true] .replay-overlay .replay-transport-controls {left:12px;right:12px;top:53px;min-height:0;justify-content:space-between;gap:3px}
+[data-replay-compact=true] .replay-overlay .replay-transport-controls button {height:28px;min-height:28px;min-width:0;width:auto;padding:0 6px;font-size:12px;gap:2px}
+[data-replay-compact=true] .replay-overlay .replay-transport-controls [data-control=back]>span,[data-replay-compact=true] .replay-overlay .replay-transport-controls [data-control=forward]>span {display:none}
+[data-replay-compact=true] .replay-overlay #replay-rate button {min-width:42px}
+[data-replay-compact=true] .replay-overlay #replay-follow button {width:22px}
+[data-replay-compact=true] .replay-overlay .replay-camera-control {flex:none}
+[data-replay-compact=true] .replay-overlay .replay-timeline {top:84px;left:16px;right:16px}
+[data-replay-compact=true] .replay-overlay .replay-timeline-labels {font-size:11px}
+[data-replay-compact=true] .replay-overlay .replay-zoom {left:auto;right:9px;top:28px}
+@media(prefers-reduced-motion:reduce){.replay-overlay .replay-zoom {transition:none}}

@@ -26,9 +26,40 @@ test('native viewport hosts exactly one exit dialog and confirms the pending ope
  assert.equal(a.commands.filter(c=>c.action==='replayExitConfirm').length,1);
 });
 test('trace replaces the old material lookup with time-indexed test orders',()=>{
- const a=boot();a.window.twinNavigate('trace');a.flush();assert.match(a.html(),/选择时间段/);assert.ok(!a.html().includes('物料追溯'));
+ const a=boot();a.window.twinNavigate('trace');a.flush();assert.match(a.html(),/选择回放时段/);assert.ok(!a.html().includes('物料追溯'));
  const r=a.window.twinReplayUI;r.field('start','2026-10-23T09:00:00');r.field('end','2026-10-23T10:00:00');r.handle('query');a.flush();assert.equal((a.html().match(/data-id="TEST-OUT-/g)||[]).length,4);
  r.handle('start',{id:'TEST-OUT-002'});assert.deepEqual(JSON.parse(JSON.stringify(a.commands.at(-1))),{action:'replayStart',orderId:'TEST-OUT-002',startUtc:'2026-10-23T16:00:00.000Z',endUtc:'2026-10-23T17:00:00.000Z'});
+});
+test('active device rows group real IDs and switch the follow action with native state',()=>{
+ const a=replay(),truck={id:'REPLAY-TRUCK-A',title:'装卸卡车 A',type:'truck',visible:true};
+ a.window.twinReplayReceive({...active,devices:[active.devices[0],truck],followId:truck.id,selectedId:truck.id});a.flush();
+ assert.match(a.html(),/人工叉车（1）/);assert.match(a.html(),/装卸卡车（1）/);
+ assert.match(a.html(),/replay-device following selected/);assert.match(a.html(),/取消跟随/);
+});
+test('event waves fetch adjacent 12-minute windows and keep real event identity and follow mode',()=>{
+ const a=replay(),r=a.window.twinReplayUI;
+ r.handle('tab',{tab:'events'});
+ assert.deepEqual(a.commands.at(-1),{action:'replayEvents',start:0,end:720});
+ const event={id:'e-fault',type:'fault',time:66.130956,deviceId:'REPLAY-FORK-01',title:'人工叉车 · 电机过热'};
+ const s={...active,playing:false,time:event.time,events:[event],eventsWindow:{start:0,end:720,total:1},selectedId:event.deviceId,followId:'REPLAY-TRUCK-A'};
+ r.receive(s);a.flush();
+ assert.match(a.html(),/data-id="e-fault" aria-pressed="true"/);
+ const count=a.commands.length;r.handle('event',{id:event.id});
+ assert.deepEqual(a.commands.slice(count),[{action:'replayPause'},{action:'replaySeek',time:event.time},{action:'replaySelect',id:event.deviceId}]);
+ r.handle('wave',{direction:-1});assert.equal(a.commands.length,count+3);
+ r.handle('wave',{direction:1});assert.deepEqual(a.commands.at(-1),{action:'replayEvents',start:720,end:1440});
+ r.receive({...s,eventsWindow:{start:720,end:1440,total:0},events:[]});a.flush();
+ assert.match(a.html(),/该时段暂无关键事件/);
+ r.handle('wave',{direction:-1});assert.deepEqual(a.commands.at(-1),{action:'replayEvents',start:0,end:720});
+});
+test('completed session replaces its list with a restartable end card and resets the event window',()=>{
+ const a=replay(),r=a.window.twinReplayUI;
+ r.receive({...active,playing:false,completed:true,time:3600,eventsWindow:{start:720,end:1440,total:0}});a.flush();
+ assert.match(a.html(),/回放已完成/);assert.match(a.html(),/10:00 PDT/);
+ assert.doesNotMatch(a.html(),/replay-device-pick/);
+ const count=a.commands.length;r.handle('restart');
+ assert.deepEqual(a.commands.slice(count),[{action:'replayEvents',reset:true},{action:'replaySeek',time:0},{action:'replayPlay'}]);
+ assert.equal(r.view().tab,'devices');
 });
 test('active native navigation waits for confirmation and native callback',()=>{
  const a=replay();assert.equal(a.window.twinState.page,'trace');a.click({action:'nav',page:'inventory'});a.flush();assert.equal(a.window.twinState.page,'trace');assert.equal(a.commands.at(-1).action,'navigate');

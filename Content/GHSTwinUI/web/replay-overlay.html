@@ -1,18 +1,26 @@
 <!doctype html>
 <html lang="zh-CN" class="replay-overlay-root">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>GHS 追溯回放时间轴</title><link rel="stylesheet" href="replay.css"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>GHS 追溯回放时间轴</title><link rel="stylesheet" href="replay.css"><link rel="stylesheet" href="replay-overlay.css"></head>
 <body class="replay-overlay">
 <section id="replay-transport" class="replay-transport" aria-label="追溯回放控制" hidden>
- <div class="replay-transport-top"><strong>作业回放</strong><span class="replay-transport-status" id="replay-status">已暂停</span><span class="replay-transport-clock-label">回放时间</span><time id="replay-current"></time><span class="replay-elapsed" id="replay-elapsed"></span></div>
- <div class="replay-timeline"><div class="replay-markers" id="replay-markers" aria-label="关键事件标记"></div><input id="replay-seek" type="range" min="0" max="3600" step="0.1" value="0" aria-label="回放时间轴"></div>
- <div class="replay-timeline-labels"><span id="replay-start-label"></span><span id="replay-end-label"></span></div>
- <div id="replay-local-events" class="replay-local-events" aria-label="当前四分钟内的关键事件"></div>
+ <div class="replay-transport-top">
+  <time id="replay-current"></time><span class="replay-elapsed" id="replay-elapsed"></span><span class="replay-transport-status" id="replay-status">已暂停</span>
+ </div>
+ <span id="replay-date" class="replay-date"></span>
  <div class="replay-transport-controls">
-  <button id="replay-play" class="replay-play" data-control="play">播放</button>
-  <button data-control="back" aria-label="后退 30 秒">−30 秒</button><button data-control="forward" aria-label="前进 30 秒">+30 秒</button>
-  <label class="replay-rate-control"><span>倍率</span><span id="replay-rate"></span></label>
-  <span class="replay-control-separator"></span><label class="replay-follow-control"><span>视角</span><span id="replay-follow"></span></label><button data-control="overview">地堆全景</button>
-  <label class="replay-trail-label"><span>剩余路线</span><span id="replay-trails"></span></label>
+  <button id="replay-play" class="replay-play" data-control="play"><span id="replay-play-icon" aria-hidden="true"></span><span id="replay-play-title">播放</span></button>
+  <button data-control="back" aria-label="后退 30 秒"><span aria-hidden="true">↶</span>−30 秒</button>
+  <button data-control="forward" aria-label="前进 30 秒"><span aria-hidden="true">↷</span>+30 秒</button>
+  <span id="replay-rate"></span>
+  <div class="replay-camera-control"><button id="replay-camera" data-control="overview" aria-label="返回全仓视角"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 8 9-5 9 5-9 5-9-5Zm0 5 9 5 9-5M3 18l9 5 9-5"/></svg><span id="replay-camera-title">全仓视角</span></button><span id="replay-follow"></span></div>
+ </div>
+ <div id="replay-timeline" class="replay-timeline">
+  <div class="replay-markers" id="replay-markers" aria-label="关键事件标记"></div>
+  <input id="replay-seek" type="range" min="0" max="3600" step="0.1" value="0" aria-label="回放时间轴">
+  <div class="replay-timeline-labels" id="replay-ticks"><span id="replay-start-label"></span><span id="replay-tick-1"></span><span id="replay-tick-2"></span><span id="replay-tick-3"></span><span id="replay-end-label"></span></div>
+ </div>
+ <div class="replay-zoom" aria-label="时间轴缩放">
+  <button type="button" data-control="zoom-out" aria-label="缩小时间轴" title="缩小时间轴">−</button><button type="button" data-control="zoom-reset" id="replay-zoom-value" aria-label="恢复全程时间轴">全程</button><button type="button" data-control="zoom-in" aria-label="放大时间轴" title="放大时间轴">＋</button>
  </div>
 </section>
 <script src="viewport.js"></script><script src="dropdown.js"></script><script src="replay-core.js"></script><script src="replay-overlay.js"></script>

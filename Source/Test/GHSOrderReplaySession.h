@@ -70,6 +70,7 @@ public:
     bool IsExitPending() const {return Exit.Pending();}
     bool IsPreparing() const {return bPreparing;}
     const FString& GetFollowId() const {return FollowId;}
+    const FString& GetTrailMode() const {return TrailMode;}
     AGHSOrderReplayActor* GetReplayActor() const {return Replay;}
     const FString& GetSelectedId() const {return SelectedId;}
 private:

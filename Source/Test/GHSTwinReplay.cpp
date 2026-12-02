@@ -78,6 +78,7 @@ bool UGHSTwinHUDWidget::GuardReplayOperation(const FString& Json,const FString& 
             static const TMap<FString,FString> Names{{TEXT("overview"),TEXT("总览")},{TEXT("inventory"),TEXT("库存")},{TEXT("orders"),TEXT("订单")},{TEXT("devices"),TEXT("设备")},{TEXT("alerts"),TEXT("告警")},{TEXT("trace"),TEXT("重新选择时间")},{TEXT("scene"),TEXT("场景设置")},{TEXT("settings"),TEXT("场景设置")}};
             Target=Names.FindRef(Page);
         }
+        else if(Action==TEXT("returnWarehouseSelection")) Target=TEXT("仓库选择");
         else if(Action==TEXT("overview")) Target=TEXT("全景视角");
         else if(Action==TEXT("select") || Action==TEXT("focus")) Target=TEXT("设备定位");
         else if(Action==TEXT("preset")) Target=TEXT("预设视角");
@@ -102,13 +103,13 @@ FVector4 UGHSTwinHUDWidget::GetReplaySceneRect() const
 {
     // Follow framing uses the drawer's current eased edge, not Layout's discrete
     // input bounds. Re-focusing here would reset the user's orbit and zoom.
-    const auto Expanded=FGHSTwinLayout::Calculate(ViewSize);
-    const auto Collapsed=FGHSTwinLayout::Calculate(ViewSize,true);
+    const auto Expanded=PanelMotion.LayoutFor(ViewSize);
+    const auto Collapsed=PanelMotion.LayoutFor(ViewSize,true);
     const FVector2D Size=FMath::Lerp(Collapsed.SceneSize,Expanded.SceneSize,double(PanelMotion.Progress));
     const double Side=FMath::Min(28.,Size.X*.06),Top=FMath::Min(72.,Size.Y*.12);
-    // Timeline begins 192 logical pixels above the bottom; keep another 24px gap.
+    const double Bottom=PanelMotion.ReplayTransportPosition(ViewSize).Y-12;
     return FVector4(Expanded.ScenePosition.X+Side,Expanded.ScenePosition.Y+Top,
-        FMath::Max(64.,Size.X-Side*2),FMath::Max(80.,Size.Y-Top-216));
+        FMath::Max(64.,Size.X-Side*2),FMath::Max(1.,Bottom-Expanded.ScenePosition.Y-Top));
 }
 bool UGHSTwinHUDWidget::HandleReplayCommand(const FString& Action,const TSharedPtr<FJsonObject>& Object)
 {

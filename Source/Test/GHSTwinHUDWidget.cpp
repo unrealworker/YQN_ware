@@ -49,6 +49,14 @@ FLinearColor C(const TCHAR* Hex) { return FLinearColor::FromSRGBColor(FColor::Fr
 bool Inside(FVector2D P, FVector2D At, FVector2D Size) { return P.X>=At.X && P.Y>=At.Y && P.X<At.X+Size.X && P.Y<At.Y+Size.Y; }
 const FVector2D WarehousePOISize(200,58);
 const FVector2D WarehouseMenuSize(178,132);
+const FVector2D ReplayRouteSize(285,42);
+const FVector2D ReplayRouteButtons[]={{110,48},{162,64},{229,44}};
+const TCHAR* const ReplayRouteModes[]={TEXT("all"),TEXT("selected"),TEXT("off")};
+FVector2D ReplayRoutePosition(const FGHSTwinLayout& Layout)
+{
+    // A small scene places search beside its left edge; stack the controls in that case.
+    return Layout.ScenePosition+FVector2D(20,Layout.SceneSize.X<670 ? 70 : 25);
+}
 const FSlateFontInfo& Font(int32 Size)
 {
     static const FString Path=FPaths::ProjectContentDir()/TEXT("GHSNormalWarehouse/HUD/Fonts/DroidSansFallback.ttf");
@@ -215,9 +223,9 @@ TSharedRef<SWidget> UGHSTwinHUDWidget::RebuildWidget()
     ReplayOverlayClip->SetClipping(EWidgetClipping::ClipToBoundsAlways);
     ReplayOverlayClip->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
     ReplayOverlaySlot=Root->AddChildToCanvas(ReplayOverlayClip);
-    ReplayOverlaySlot->SetPosition(FVector2D(24,888));ReplayOverlaySlot->SetSize(FVector2D(1320,168));
+    ReplayOverlaySlot->SetPosition(FVector2D(0,914));ReplayOverlaySlot->SetSize(FVector2D(1332,166));
     ReplayBrowserSlot=ReplayOverlayClip->AddChildToCanvas(ReplayOverlay);
-    ReplayBrowserSlot->SetPosition(FVector2D::ZeroVector);ReplayBrowserSlot->SetSize(FVector2D(1872,168));
+    ReplayBrowserSlot->SetPosition(FVector2D::ZeroVector);ReplayBrowserSlot->SetSize(FVector2D(1920,166));
     ReplayOverlay->SetVisibility(ESlateVisibility::Hidden);
     SearchBox=WidgetTree->ConstructWidget<UGHSTwinSearchInput>(UGHSTwinSearchInput::StaticClass(),TEXT("SceneSearch"));
     SearchBox->Bind(this);
@@ -389,11 +397,11 @@ void UGHSTwinHUDWidget::UpdateBrowserViewport(bool bForce)
 }
 FVector2D UGHSTwinHUDWidget::GetPanelVisualPosition() const
 {
-    return PanelSlot && Panel?PanelSlot->GetPosition()+Panel->GetRenderTransform().Translation:FGHSTwinLayout::Calculate(ViewSize).PanelPosition;
+    return PanelSlot && Panel?PanelSlot->GetPosition()+Panel->GetRenderTransform().Translation:PanelMotion.LayoutFor(ViewSize).PanelPosition;
 }
 FVector2D UGHSTwinHUDWidget::GetPanelVisualSize() const
 {
-    return PanelSlot?PanelSlot->GetSize():FGHSTwinLayout::Calculate(ViewSize).PanelSize;
+    return PanelSlot?PanelSlot->GetSize():PanelMotion.LayoutFor(ViewSize).PanelSize;
 }
 FVector2D UGHSTwinHUDWidget::GetSceneControlsPosition() const
 {
@@ -418,6 +426,7 @@ bool UGHSTwinHUDWidget::IsScenePoint(FVector2D Position) const
     Position=Viewport.ToLogical(Position);
     if(bRoofInspectionOnly) return Layout.IsScenePoint(Position) && !Inside(Position,ViewSize-FVector2D(72,198),FVector2D(52,174));
     if(IsReplayActive() && ReplayOverlaySlot && Inside(Position,ReplayOverlaySlot->GetPosition(),ReplayOverlaySlot->GetSize())) return false;
+    if(IsReplayActive() && Inside(Position,ReplayRoutePosition(Layout),ReplayRouteSize)) return false;
     if(auto* Replay=ReplaySession();Replay && Replay->IsExitPending()) return false;
     if(!Inside(Position,FVector2D(0,Layout.HeaderHeight),FVector2D(ViewSize.X,ViewSize.Y-Layout.HeaderHeight))) return false;
     if(IsSceneSearchVisible() && Inside(Position,GetSceneSearchPosition(),GetSceneSearchSize())) return false;
@@ -454,7 +463,7 @@ void UGHSTwinHUDWidget::SetSearchOpen(bool bOpen)
 FGHSTwinSearchLayout UGHSTwinHUDWidget::SearchLayout() const
 {
     if(SearchQuery.TrimStartAndEnd().IsEmpty()) return {};
-    const auto Expanded=FGHSTwinLayout::Calculate(ViewSize);
+    const auto Expanded=PanelMotion.LayoutFor(ViewSize);
     return FGHSTwinSearchLayout::Calculate(GetSceneSearchPosition(),GetSceneSearchSize(),Expanded.ScenePosition.Y+Expanded.SceneSize.Y,SearchResults.Num());
 }
 void UGHSTwinHUDWidget::RefreshSearch(int32 Offset)
@@ -589,6 +598,16 @@ void UGHSTwinHUDWidget::Command(const FString& Json)
             if(auto* Cam=Cast<AGHSWarehouseCameraPawn>(GetOwningPlayerPawn())) Cam->ZoomSteps(Action==TEXT("zoomIn")?1:-1);
         return;
     }
+    if(Action==TEXT("traceActionPanel"))
+    {
+        bool bWide=false;
+        if(Object->TryGetBoolField(TEXT("wide"),bWide) && PanelMotion.bWide!=bWide)
+        {
+            PanelMotion.bWide=bWide;
+            bPanelWidthChanged=true;
+        }
+        return;
+    }
     if(Action==TEXT("inventoryApi"))
     {
         if(InventoryApi) InventoryApi->Request(*Object);
@@ -669,7 +688,7 @@ bool UGHSTwinHUDWidget::SelectObject(const FString& Id,bool bFocus)
     const bool bOpening=bPanelCollapsed;
     SelectedId=Id; ActiveRegionId.Empty(); POICadence.Invalidate();
     // Selection may open a previously collapsed panel. Use its final content area once.
-    Layout=FGHSTwinLayout::Calculate(ViewSize,false);
+    Layout=PanelMotion.LayoutFor(ViewSize,false);
     if(bFocus) Focus(Id);
     if(bOpening) SetPanelCollapsed(false,true); else PushSnapshot(true);
     return true;
@@ -742,7 +761,7 @@ void UGHSTwinHUDWidget::Overview()
     POICadence.Invalidate();
     if(auto* Cam=Cast<AGHSWarehouseCameraPawn>(GetOwningPlayerPawn()))
     {
-        const auto Destination=bRoofInspectionOnly?FGHSTwinLayout::RoofInspection(ViewSize):FGHSTwinLayout::Calculate(ViewSize,bPanelCollapsed);
+        const auto Destination=bRoofInspectionOnly?FGHSTwinLayout::RoofInspection(ViewSize):PanelMotion.LayoutFor(ViewSize,bPanelCollapsed);
         Cam->FrameOverview(ViewSize,Destination.ScenePosition,Destination.SceneSize,bInitialViewPending?0.f:.85f);
     }
 }
@@ -822,6 +841,19 @@ bool UGHSTwinHUDWidget::HandleChromeClick(FVector2D Position)
         }
     }
     if(bSearchOpen && !Inside(Position,GetSceneSearchPosition(),GetSceneSearchSize())) SetSearchOpen(false);
+    if(auto* Replay=ReplaySession();Replay && Replay->IsReplaying())
+    {
+        const FVector2D Local=Position-ReplayRoutePosition(Layout);
+        if(Inside(Local,FVector2D::ZeroVector,ReplayRouteSize))
+        {
+            for(int32 I=0;I<UE_ARRAY_COUNT(ReplayRouteButtons);++I)
+            {
+                const FVector2D B=ReplayRouteButtons[I];
+                if(Inside(Local,{B.X,6},{B.Y,30})) { Replay->SetTrails(ReplayRouteModes[I]);PushReplayState();break; }
+            }
+            return true;
+        }
+    }
     if(FGHSTwinHeaderLayout::Calculate(ViewSize.X).IsPanelButton(Position))
     { SetPanelCollapsed(!bPanelCollapsed); return true; }
     const int32 TypeIndex=UsesGHSScene() && IsInteriorAvailable() && !IsReplayActive()?FGHSTwinSceneChrome::FilterAt(Position,Layout):INDEX_NONE;
@@ -910,6 +942,8 @@ void UGHSTwinHUDWidget::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
     WarehouseMenuProgress=FMath::FInterpConstantTo(WarehouseMenuProgress,bWarehouseMenuOpen?1.f:0.f,DeltaSeconds,1.f/.16f);
     SearchMenuProgress=bSearchIsRemote?0.f:FMath::FInterpConstantTo(SearchMenuProgress,bSearchOpen?1.f:0.f,DeltaSeconds,1.f/.16f);
     const bool bViewportChanged=!ViewSize.Equals(AllocatedSize,.5);
+    const bool bReframePanel=bPanelWidthChanged && !bPanelCollapsed && AllocatedSize.X>=900;
+    bPanelWidthChanged=false;
     ViewSize=AllocatedSize;
     // Use the actual allocated geometry at the pixel boundary, including any
     // fractional Slate rounding during a window resize.
@@ -919,25 +953,25 @@ void UGHSTwinHUDWidget::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
     UpdateBrowserVisibility();
     if(bViewportChanged) POICadence.Invalidate();
     const FVector2D PreviousSceneSize=Layout.SceneSize;
-    Layout=FGHSTwinLayout::Calculate(ViewSize,bPanelCollapsed && PanelVisibilityProgress<=0);
+    Layout=PanelMotion.LayoutFor(ViewSize,bPanelCollapsed && PanelVisibilityProgress<=0);
     if(!PreviousSceneSize.Equals(Layout.SceneSize,.5)) POICadence.Invalidate();
     if(bInitialViewPending && GetOwningPlayerPawn()) { Overview(); bInitialViewPending=false; }
     // A panel toggle changes UI/input bounds only; it must never initiate camera focus.
-    else if(bViewportChanged && !SelectedId.IsEmpty() && !IsReplayActive()) Focus(SelectedId);
-    else if(bViewportChanged)
+    else if((bViewportChanged || bReframePanel) && !SelectedId.IsEmpty() && !IsReplayActive()) Focus(SelectedId);
+    else if(bViewportChanged || bReframePanel)
     {
         // Packaged windows can tick at a temporary narrow size before -ResX/-ResY
         // is applied. Recompute the untouched overview for the final viewport;
         // do not retain bottom-sheet framing or overwrite a user's orbit/pan/zoom.
         if(auto* Cam=Cast<AGHSWarehouseCameraPawn>(GetOwningPlayerPawn());Cam && Cam->IsOverviewFraming())
         {
-            const auto Destination=FGHSTwinLayout::Calculate(ViewSize,bPanelCollapsed);
+            const auto Destination=PanelMotion.LayoutFor(ViewSize,bPanelCollapsed);
             Cam->FrameOverview(ViewSize,Destination.ScenePosition,Destination.SceneSize,0.f);
         }
     }
     // Keep the CEF viewport at its expanded size throughout and after the slide.
     // Resizing it to zero on close causes a relayout/blank frame on the next open.
-    const auto Expanded=FGHSTwinLayout::Calculate(ViewSize);
+    const auto Expanded=PanelMotion.LayoutFor(ViewSize);
     if(PanelSlot) { PanelSlot->SetPosition(Expanded.PanelPosition); PanelSlot->SetSize(Expanded.PanelSize); }
     UpdateBrowserViewport();
     if(Panel)
@@ -949,8 +983,8 @@ void UGHSTwinHUDWidget::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
     if(ReplayOverlay && ReplayOverlaySlot && ReplayBrowserSlot)
     {
         const FVector2D OverlaySize=PanelMotion.ReplayTransportSize(ViewSize);
-        const FVector2D BrowserSize(FMath::Max(320.,ViewSize.X-48),168);
-        const FVector2D OverlayPosition(Layout.ScenePosition.X+24,ViewSize.Y-192);
+        const FVector2D BrowserSize(ViewSize.X,FGHSTwinPanelMotion::ReplayTransportHeight);
+        const FVector2D OverlayPosition=PanelMotion.ReplayTransportPosition(ViewSize);
         const bool bChanged=!LastReplayViewport.Equals(BrowserSize,.1);
         const bool bMoving=PanelMotion.Progress!=PanelMotion.Target;
         ReplayOverlaySlot->SetPosition(OverlayPosition);ReplayOverlaySlot->SetSize(OverlaySize);
@@ -961,7 +995,7 @@ void UGHSTwinHUDWidget::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
         if(bReplayOverlayReady && IsReplayActive())
         {
             FString Script;
-            if(bChanged) {Script=FString::Printf(TEXT("window.twinSetViewport && window.twinSetViewport(%.4f,168);"),BrowserSize.X);LastReplayViewport=BrowserSize;}
+            if(bChanged) {Script=FString::Printf(TEXT("window.twinSetViewport && window.twinSetViewport(%.4f,%.4f);"),BrowserSize.X,BrowserSize.Y);LastReplayViewport=BrowserSize;}
             if(bChanged || FMath::Abs(LastReplayTransportWidth-OverlaySize.X)>.01 || bMoving!=bLastReplayTransportMoving)
             {
                 Script+=FString::Printf(TEXT("window.twinReplayLayout && window.twinReplayLayout(%.4f,%s);"),OverlaySize.X,bMoving?TEXT("true"):TEXT("false"));
@@ -1053,11 +1087,12 @@ void UGHSTwinHUDWidget::UpdateReplayPOIs(float DeltaSeconds)
     }
     ++VisibleProjectionFrames;VisibleLabels.Reset();
     const double Bottom=FMath::Min(Layout.ScenePosition.Y+Layout.SceneSize.Y-8,
-        ReplayOverlaySlot?ReplayOverlaySlot->GetPosition().Y-12:ViewSize.Y-204);
+        PanelMotion.ReplayTransportPosition(ViewSize).Y-12);
     const FBox2D Bounds(Layout.ScenePosition+FVector2D(8,8),FVector2D(Layout.ScenePosition.X+Layout.SceneSize.X-8,Bottom));
     TArray<FBox2D> Blocked,Occupied;
     Blocked.Reserve(14);Occupied.Reserve(GHSReplay::DeviceCount);
     auto Block=[&](FVector2D At,FVector2D Size){if(Size.X>0 && Size.Y>0) Blocked.Add(FBox2D(At,At+Size));};
+    Block(ReplayRoutePosition(Layout),ReplayRouteSize);
     if(IsSceneSearchVisible()) Block(GetSceneSearchPosition(),GetSceneSearchSize());
     if(bSearchOpen && !bSearchIsRemote && IsSceneSearchVisible()) Block(SearchLayout().Position,SearchLayout().Size);
     if(bWarehouseMenuOpen) Block(FGHSTwinHeaderLayout::Calculate(ViewSize.X).RegionMenuPosition(),WarehouseMenuSize);
@@ -1483,6 +1518,25 @@ int32 UGHSTwinHUDWidget::NativePaint(const FPaintArgs& Args,const FGeometry& G,c
             const FVector2D BadgeAt=L.Position+FVector2D(L.Size.X-L.BadgeWidth-8,(L.Size.Y-25)*.5);
             Box(BadgeAt,FVector2D(L.BadgeWidth,25),Fade(BadgeFill),12.5);
             Text(BadgeAt+FVector2D((L.BadgeWidth-L.StateMetrics.Size.X)*.5,L.StateMetrics.CenteredOriginY(25)),L.State,12,Fade(Accent));
+        }
+    }
+    if(auto* Replay=ReplaySession();Replay && Replay->IsReplaying())
+    {
+        const FVector2D At=ReplayRoutePosition(Layout);
+        Box(At,ReplayRouteSize,FLinearColor::White,14);
+        const FVector2D IconAt=At+FVector2D(12,13);
+        Line(IconAt+FVector2D(1,12),IconAt+FVector2D(6,5),Muted,1.5);
+        Line(IconAt+FVector2D(6,5),IconAt+FVector2D(10,10),Muted,1.5);
+        Line(IconAt+FVector2D(10,10),IconAt+FVector2D(15,2),Muted,1.5);
+        Caption(At+FVector2D(34,0),TEXT("剩余路线"),11,42,Ink);
+        const TCHAR* LabelsForModes[]={TEXT("全部"),TEXT("仅选中"),TEXT("关闭")};
+        for(int32 I=0;I<UE_ARRAY_COUNT(ReplayRouteButtons);++I)
+        {
+            const FVector2D B=ReplayRouteButtons[I],ButtonAt=At+FVector2D(B.X,6);
+            const bool bSelected=Replay->GetTrailMode()==ReplayRouteModes[I];
+            if(bSelected) Box(ButtonAt,FVector2D(B.Y,30),Pale,9);
+            const double TextWidth=GHSTwinTypography::Measure(LabelsForModes[I],Font(11)).Size.X;
+            Caption(ButtonAt+FVector2D((B.Y-TextWidth)*.5,0),LabelsForModes[I],11,30,bSelected?Blue:Muted);
         }
     }
     if(WarehouseMenuProgress>0)

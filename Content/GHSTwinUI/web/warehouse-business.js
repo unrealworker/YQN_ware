@@ -12,14 +12,26 @@ const pair=(label,value)=>'<div class="inventory-field"><span>'+esc(label)+'</sp
 const statusPair=(label,value,tone)=>'<div class="inventory-field"><span>'+esc(label)+'</span><strong class="wb-status '+tone+'">'+esc(display(value))+'</strong></div>';
 const list=(rows,render)=>rows?.length?rows.map(render).join(''):note('本次查询未返回记录。');
 const stamp=ms=>new Date(ms).toISOString().slice(0,23);
-function create({client,onChange=()=>{}, now=Date.now}){
+function interval(start,end){
+ const a=stamp(start),b=stamp(end);
+ const precision=start%1000||end%1000?23:start%60000||end%60000?19:16;
+ const short=s=>s.slice(0,precision).replace(/-/g,'.').replace('T',' ');
+ return short(a)+' – '+(a.slice(0,10)===b.slice(0,10)?b.slice(11,precision):short(b))+' UTC';
+}
+function create({client,onChange=()=>{},setActionPanelWide,now=Date.now}){
  const warehouseId=client.warehouseId;
  const end=now();
  const fields={orderCode:'',orderStart:'',orderEnd:'',start:stamp(end-86400000),end:stamp(end),
   actionStart:'',actionEnd:'',type:'',orderId:'',bucket:'900',jobId:'',scene:'',jobType:'both',key:'',zone:''};
  const states=Object.create(null),offsets=Object.create(null);
  let rev=0,view='datasets',selected=null,notice='',jobOpen=false,orderView='';
+ let actionWide=false;
  const changed=()=>{rev++;onChange();};
+ function updatePanelWidth(wide){
+  if(typeof setActionPanelWide==='function' && actionWide!==wide){
+   actionWide=wide;setActionPanelWide(wide);
+  }
+ }
  const field=(key,label,type='text')=>'<label>'+esc(label)+'<input data-business-field="'+key+'" type="'+type+'"'+(key==='orderCode'?' placeholder="输入完整拣货单号"':'')+(type==='datetime-local'?' step="0.001"':'')+' value="'+esc(fields[key])+'"></label>';
  const select=(key,label,options)=>'<label>'+esc(label)+'<select data-business-field="'+key+'">'+options.map(([v,t])=>'<option value="'+esc(v)+'"'+(v===fields[key]?' selected':'')+'>'+esc(t)+'</option>').join('')+'</select></label>';
  const types=[['','全部'],['picking','拣货'],['sowing','播种']];
@@ -30,6 +42,7 @@ function create({client,onChange=()=>{}, now=Date.now}){
   return {startTsMs,endTsMs};
  }
  function clearDataset(){
+  updatePanelWidth(false);
   selected=null;view='datasets';
   for(const op of ['businessOrders','businessLocations','orderActions','manifest','quality','chunk'])delete states[op];
  }
@@ -62,12 +75,16 @@ function create({client,onChange=()=>{}, now=Date.now}){
    return block(op==='order'||op==='orderLocations'?'查询服务':'读取结果','<div class="wb-response"><strong>'+esc(reasons[code]||'业务查询失败')+'</strong><p>'+esc((e.status?'HTTP '+e.status+' · ':'')+code)+'</p></div>');}
   return render(s.data);
  }
- function paged(op,key,label,rows,render,head=''){
-  if(!Array.isArray(rows))return '';
+ function pageRows(op,key,rows,render){
   const batch=12,group=op+'-'+key,offset=offsets[group]||0;
   const start=offset<rows.length?offset:0;
   const pager=rows.length>batch?'<div class="inventory-pager">'+btn('上一组','slice',group+'|'+Math.max(0,start-batch),start===0)+'<span>'+(start+1)+'–'+Math.min(start+batch,rows.length)+' / '+rows.length+'</span>'+btn('下一组','slice',group+'|'+(start+batch),start+batch>=rows.length)+'</div>':'';
-  return block(label+' · '+rows.length,(rows.length?head:'')+list(rows.slice(start,start+batch),render)+pager);
+  return {body:rows.slice(start,start+batch).map(render).join(''),pager};
+ }
+ function paged(op,key,label,rows,render,head=''){
+  if(!Array.isArray(rows))return '';
+  const page=pageRows(op,key,rows,render);
+  return block(label+' · '+rows.length,(rows.length?head+page.body:note('本次查询未返回记录。'))+page.pager);
  }
  function card(title,description,extra=''){
   return '<article class="list-row"><strong>'+esc(display(title))+'</strong><div class="row-sub">'+esc(description)+'</div>'+extra+'</article>';
@@ -123,40 +140,82 @@ function create({client,onChange=()=>{}, now=Date.now}){
  const next=op=>states[op]?.data?.next_cursor!=null?btn('读取下一页','next',op):'';
  const datasetViews={businessOrders:'订单',orderActions:'行动',businessLocations:'库位',manifest:'资源',quality:'质量'};
  const datasetTitles={businessOrders:'数据集订单',orderActions:'订单行动记录',businessLocations:'数据集库位',manifest:'资源清单',quality:'数据质量'};
+ const viewTabs=()=>'<div class="wb-tabs">'+Object.entries(datasetViews).map(([id,label])=>tabBtn(label,'view',id,view===id)).join('')+'</div>';
+ const rootTabs=()=>'<div class="wb-tabs">'+tabBtn('已发布数据集','tab','datasets',!jobOpen)+tabBtn('准备任务','tab','jobs',jobOpen)+'</div>';
+ function datasetList(op,key,title,rows=[],row,empty='本次查询未返回记录。'){
+  const page=pageRows(op,key,rows,row);
+  return block(title,(page.body||note(empty))+page.pager+next(op));
+ }
+ function qualityItems(value){
+  if(!Array.isArray(value))return display(value);
+  return value.length?value.map(display).join('、'):'—';
+ }
+ function actionTable(d){
+  const rows=d.actions||[];
+  const page=pageRows('orderActions','actions',rows,r=>{
+   const time=r.occurred_at_utc??r.event_time_utc;
+   const cells=[time,statusText(r.action_type??r.event_type),r.order_id,r.location_code??r.location_id];
+   return '<tr>'+cells.map(value=>'<td>'+esc(display(value))+'</td>').join('')+'</tr>';
+  });
+  const empty='<tr><td colspan="4" class="wb-table-empty">所选窗口无已观察行动</td></tr>';
+  const records=rows.length?details('本页行动记录',rows):'';
+  return '<table class="wb-action-table"><thead><tr>'+['行动时间（UTC）','行动类型','源订单 ID','库位'].map(t=>'<th scope="col">'+t+'</th>').join('')+'</tr></thead><tbody>'+(page.body||empty)+'</tbody></table>'+page.pager+records+next('orderActions');
+ }
  function datasetResult(op,d){
-  const meta=op==='quality'||op==='manifest'?(d.coverage==null?'':pair('覆盖状态',d.coverage))+(d.freshness_status?pair('时效状态',d.freshness_status):''):'';
-  if(op==='businessOrders')return block('订单概况',pair('已观察订单数',d.observed_order_count)+meta)+paged(op,'orders','本页订单',d.orders,r=>card(r.order_code??r.order_id,statusText(r.business_type)+' · 源订单 ID '+display(r.order_id),btn('查看该单行动','orderActivity',r.order_key||r.business_type+':'+r.order_id)+details('订单记录',r)))+next(op);
-  if(op==='orderActions')return block('行动明细',pair('已观察行动',d.observed_action_count)+pair('有行动的订单',d.observed_order_with_action_count)+meta+details('排除事件计数',d.excluded_event_counts))+paged(op,'actions','本页行动',d.actions,eventCard)+next(op)+paged(op,'segments','时段统计',d.segments,r=>card(r.start_utc,'截至 '+display(r.end_utc)+' · 已观察 '+display(r.observed_action_count)+' 条'));
-  if(op==='businessLocations')return block('已观察库位',pair('库位数',d.observed_location_count)+meta)+paged(op,'locations','本页库位',d.locations,locationCard)+next(op);
-  if(op==='manifest')return block('数据资源',pair('场景版本',d.scene_revision)+statusPair('质量状态',d.quality_status,'info')+meta)+paged(op,'resources','资源',d.resources,r=>card(r.resource??r.name,'记录 '+display(r.row_count)+' · 字节 '+display(r.bytes),details('资源资料',r)))+paged(op,'chunks','资源分块',d.chunks,r=>card(r.chunk_id,'记录 '+display(r.record_count),btn('读取分块','chunk',r.chunk_id)))+
-   result('chunk',rows=>paged('chunk','records','分块记录',rows,jsonRow));
-  return block('质量状态',statusPair('状态',d.status,'info')+meta)+block('覆盖与限制',pair('覆盖范围',d.coverage)+pair('限制项',d.limitations)+details('原始质量结果',d))+paged(op,'conflicts','冲突记录',d.conflicts,jsonRow);
+  if(op==='businessOrders')return datasetList(op,'orders','本页订单',d.orders,r=>card(r.order_code??r.order_id,statusText(r.business_type)+' · 源订单 ID '+display(r.order_id),btn('查看该单行动','orderActivity',r.order_key||r.business_type+':'+r.order_id)+details('订单记录',r)));
+  if(op==='orderActions'){
+   const observedOrders=d.totals?.observed_order_ids_with_action;
+   const orderCount=d.observed_order_with_action_count??(Array.isArray(observedOrders)?new Set(observedOrders).size:null);
+   const counts='<div class="wb-action-counts">'+pair('已观察行动',d.observed_action_count)+pair('有行动的订单',orderCount)+'</div>';
+   const stats=d.segments?.length?paged(op,'segments','时段统计',d.segments,r=>card(r.start_utc,'截至 '+display(r.end_utc)+' · 已观察 '+display(r.observed_action_count)+' 条')):'';
+   return block('行动明细',counts+actionTable(d)+details('排除事件计数',d.excluded_event_counts))+stats;
+  }
+  if(op==='businessLocations')return datasetList(op,'locations','本页库位',d.locations,r=>'<article class="wb-location"><div class="wb-record-line"><strong>'+esc(display(r.location_code??r.code))+'</strong><span>库位 ID　'+esc(display(r.location_id))+'</span></div>'+pair('库区',r.warehouse_area_id)+pair('行 / 列 / 层',[r.location_row,r.location_col,r.location_layer].map(display).join(' / '))+details('库位资料',r)+'</article>');
+  if(op==='manifest')return datasetList(op,'resources','数据资源',d.resources,r=>{
+   const name=r.resource??r.name;
+   return '<details class="wb-resource"><summary class="wb-record-line" aria-label="查看资源资料"><strong>'+esc(display(name==='order_actions'?'订单行动记录':name))+'</strong><span>'+esc(display(r.row_count))+' 条</span></summary>'+jsonRow(r)+'</details>';
+  })+datasetList(op,'chunks','资源分块',d.chunks,r=>'<div class="wb-record-line"><strong>'+esc(r.chunk_id)+'</strong><span>'+esc(display(r.record_count))+' 条记录</span></div>'+btn('读取分块','chunk',r.chunk_id))+
+   result('chunk',rows=>datasetList('chunk','records','分块记录',rows,jsonRow));
+  return block('覆盖与限制',pair('覆盖范围',qualityItems(d.coverage))+pair('限制项',qualityItems(d.limitations))+details('原始质量结果',d))+datasetList(op,'conflicts','冲突记录',d.conflicts,jsonRow,'—');
  }
  function datasets(){
   if(!selected)return block('数据集时间窗口',field('start','起点自（UTC）','datetime-local')+field('end','至（UTC，不含）','datetime-local')+btn('查询已发布数据集','datasets'))+
-   result('datasets',d=>block('读取结果',list(d.datasets,r=>card(r.dataset_id,stamp(r.start_ts_ms)+' – '+stamp(r.end_ts_ms)+' UTC',btn('打开数据集','open',r.dataset_id)))+next('datasets')));
-  let html=block(selected.dataset_id,'<p class="row-sub">'+esc(stamp(selected.start_ts_ms)+' – '+stamp(selected.end_ts_ms)+' UTC')+'</p><div class="wb-tabs">'+Object.entries(datasetViews).map(([id,label])=>tabBtn(label,'view',id,view===id)).join('')+'</div>');
+   result('datasets',d=>block('读取结果',list(d.datasets,r=>card(r.dataset_id,interval(r.start_ts_ms,r.end_ts_ms),btn('打开数据集','open',r.dataset_id)))+next('datasets')));
+  const summary='<div class="wb-dataset-summary"><strong>'+esc(selected.dataset_id)+'</strong><span>'+esc(interval(selected.start_ts_ms,selected.end_ts_ms))+'</span></div>';
+  const data=states[view]?.data;
+  let context='';
+  if(view==='businessOrders')context='<div class="wb-filter-label">业务类型</div><div class="wb-tabs">'+types.map(([id,label])=>tabBtn(label,'setType',id,fields.type===id)).join('')+'</div>'+btn('应用筛选','apply',view);
+  if(data&&view==='businessLocations')context=pair('已观察库位',data.observed_location_count==null?'—':data.observed_location_count+' 个');
+  if(data&&view==='manifest')context=pair('场景版本',data.scene_revision)+statusPair('质量状态',data.quality_status,'info');
+  if(data&&view==='quality')context='<div class="wb-quality-status">'+statusPair('质量状态',data.status,'info')+'</div>';
+  const head='<section class="section wb-dataset">'+summary+viewTabs()+context+'</section>';
   let filters='';
-  if(view==='businessOrders'||view==='orderActions')filters+=select('type','业务类型',types);
-  if(view==='orderActions')filters+=field('orderId','源订单 ID（可选）')+'<div class="wb-time-range">'+field('actionStart','行动起点（UTC）','datetime-local')+field('actionEnd','截止时间（UTC）','datetime-local')+'</div>'+select('bucket','统计间隔',[['300','5 分钟'],['900','15 分钟'],['1800','30 分钟'],['3600','60 分钟']]);
-  if(filters)html+=block('筛选条件',filters+btn('应用筛选','view',view));
-  return html+result(view,d=>datasetResult(view,d));
+  if(view==='orderActions'){
+   const range='<fieldset class="wb-action-window"><legend>行动窗口（UTC）</legend><div>'+['actionStart','actionEnd'].map((key,i)=>'<input type="datetime-local" step="0.001" aria-label="'+(i?'截止时间（UTC）':'行动起点（UTC）')+'" data-business-field="'+key+'" value="'+esc(fields[key])+'">').join('<span aria-hidden="true">–</span>')+'</div></fieldset>';
+   filters=block('筛选条件','<div class="wb-filter-grid">'+select('type','业务类型',types)+field('orderId','源订单 ID')+range+select('bucket','统计间隔',[['300','5 分钟'],['900','15 分钟'],['1800','30 分钟'],['3600','60 分钟']])+'</div>'+btn('应用筛选','apply',view));
+  }
+  return head+filters+result(view,d=>datasetResult(view,d));
  }
  function jobs(){
-  let html=block('',field('jobId','任务 ID')+btn('查询任务','job'))+result('job',d=>block('任务进度',pair('任务 ID',d.job_id)+statusPair('任务状态',statusText(d.state),d.state==='queued'?'pending':'info')+pair('阶段',d.phase)+pair('已发布数据集',d.dataset_id)+pair('错误码',d.error_code)+details('任务进度',d.progress)+(['queued','running'].includes(d.state)?btn('取消此任务','cancelJob',d.job_id):'')));
+  let html=block('',rootTabs()+field('jobId','任务 ID')+btn('查询任务','job'))+result('job',d=>block('任务进度',pair('任务 ID',d.job_id)+statusPair('任务状态',statusText(d.state),d.state==='queued'?'pending':'info')+pair('阶段',d.phase)+pair('已发布数据集',d.dataset_id)+(d.error_code?pair('错误码',d.error_code):'')+details('任务进度',d.progress)+(['queued','running'].includes(d.state)?btn('取消此任务','cancelJob',d.job_id):'')));
   html+=result('cancelJob',d=>note('取消请求结果 · '+d.job_id+' · '+d.state));
-  html+=block('创建离线准备任务',field('start','开始时间（UTC）','datetime-local')+field('end','结束时间（UTC）','datetime-local')+field('scene','场景版本')+select('jobType','业务范围',[['both','拣货与播种'],...types.slice(1)])+field('zone','展示时区（可选）')+field('key','幂等键')+btn('创建任务','createJob','',!!states.createJob?.loading)+result('createJob',d=>note((d.created?'已登记任务':'已返回原任务')+' · '+d.job_id+' · '+d.state)));
+  const jobFields=field('start','开始时间（UTC）','datetime-local')+field('end','截止时间（UTC）','datetime-local')+select('jobType','业务范围',[['both','拣货与播种'],...types.slice(1)])+field('scene','场景版本')+field('key','幂等键')+field('zone','展示时区（可选）');
+  html+=block('创建离线准备任务','<div class="wb-job-fields">'+jobFields+'</div>'+btn('创建任务','createJob','',!!states.createJob?.loading)+result('createJob',d=>note((d.created?'已登记任务':'已返回原任务')+' · '+d.job_id+' · '+d.state)));
   return html;
  }
- function render(page){
+ function render(page,selectors=''){
   const insideDataset=selected&&!jobOpen;
-  const tabs=insideDataset?'':'<div class="wb-tabs">'+tabBtn('已发布数据集','tab','datasets',!jobOpen)+tabBtn('准备任务','tab','jobs',jobOpen)+'</div>';
-  let body=page==='orders'?orders():'<header class="page-head"><h1>'+esc(jobOpen?'准备任务':selected?datasetTitles[view]:'业务记录追溯')+'</h1>'+(insideDataset?btn('返回数据集','tab','datasets'):'')+'</header>'+tabs+(jobOpen?jobs():datasets());
-  return '<div class="warehouse-business">'+(notice?note(notice):'')+body+'</div>';
+  const tabs=insideDataset||jobOpen?'':block('',(warehouseId==='66'?'':selectors)+rootTabs());
+  const widthControl=insideDataset&&view==='orderActions'&&typeof setActionPanelWide==='function'?btn(actionWide?'收窄面板':'展开面板','actionWidth'):'';
+  const actions=insideDataset?'<div class="wb-head-actions">'+btn('返回数据集','tab','datasets')+widthControl+'</div>':'';
+  const body=page==='orders'?orders():'<header class="page-head"><h1>'+esc(jobOpen?'准备任务':selected?datasetTitles[view]:'业务记录追溯')+'</h1>'+actions+'</header>'+tabs+(jobOpen?jobs():datasets());
+  return '<div class="warehouse-business"'+(page==='trace'?' data-trace-view="'+(jobOpen?'jobs':view)+'"':'')+'>'+(notice?note(notice):'')+body+'</div>';
  }
  async function openView(op){
   if(!Object.hasOwn(datasetViews,op))return;
-  const p=datasetParams(op);view=op;
+  const p=datasetParams(op);
+  if(view!==op)updatePanelWidth(op==='orderActions');
+  view=op;
   if(op==='quality'&&!states.manifest?.data){
    const dataset=selected;
    const manifest=await load('manifest',{datasetId:p.datasetId});
@@ -168,7 +227,7 @@ function create({client,onChange=()=>{}, now=Date.now}){
  async function action({cmd,value=''}){
   notice='';
   try{
-   if(cmd==='tab'){jobOpen=value==='jobs';if(!jobOpen)clearDataset();changed();return;}
+   if(cmd==='tab'){jobOpen=value==='jobs';clearDataset();changed();return;}
    if(cmd==='orderHome'){orderView='';changed();return;}
    if(cmd==='healthReady'){await load(cmd,{},true);return;}
    if(cmd==='slice'){const [key,offset]=value.split('|');if(Number.isSafeInteger(Number(offset))&&Number(offset)>=0)offsets[key]=Number(offset);changed();return;}
@@ -188,7 +247,9 @@ function create({client,onChange=()=>{}, now=Date.now}){
     clearDataset();selected=row;fields.actionStart=stamp(row.start_ts_ms);fields.actionEnd=stamp(row.end_ts_ms);fields.orderId='';fields.type='';
     await openView('businessOrders');return;
    }
-   if(cmd==='view'){await openView(value);return;}
+   if(cmd==='setType'){if(types.some(([id])=>id===value)&&fields.type!==value){fields.type=value;changed();}return;}
+   if(cmd==='actionWidth'&&view==='orderActions'&&!jobOpen){updatePanelWidth(!actionWide);changed();return;}
+   if(cmd==='view'||cmd==='apply'){await openView(value);return;}
    if(cmd==='orderActivity'){
     const row=states.businessOrders?.data?.orders.find(r=>(r.order_key||r.business_type+':'+r.order_id)===value);
     if(row){fields.type=row.business_type;fields.orderId=String(row.order_id);await openView('orderActions');}return;
@@ -218,7 +279,7 @@ function create({client,onChange=()=>{}, now=Date.now}){
   const op=page==='orders'?orderView:(jobOpen?'job':view);
   const s=states[op];if(s?.params&&!s.loading)return load(op,s.params,true);
  }
- return {render,input,action,revision:()=>rev,refresh,searchOrder:value=>{input('orderCode',value);return action({cmd:'order'});}};
+ return {render,input,action,actionPanelWide:()=>actionWide,revision:()=>rev,refresh,searchOrder:value=>{input('orderCode',value);return action({cmd:'order'});}};
 }
 const api={create};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.GHSWarehouseBusiness=api;

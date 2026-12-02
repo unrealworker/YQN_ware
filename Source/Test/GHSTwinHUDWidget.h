@@ -228,6 +228,7 @@ private:
     FString WarehouseTitle=TEXT("GHS · 主仓库");
     bool bInitialViewPending = true;
     bool bInitialLayoutPending = true;
+    bool bPanelWidthChanged = false;
     bool bBrowserActive=true,bDiagnostics=false;
     float PanelVisibilityProgress = 1.f;
     FGHSTwinPanelMotion PanelMotion;

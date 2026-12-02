@@ -7,7 +7,7 @@ struct FGHSTwinLayout
 {
     FVector2D PanelPosition, PanelSize, ScenePosition, SceneSize;
     double HeaderHeight = 64;
-    static FGHSTwinLayout Calculate(FVector2D Viewport, bool bCollapsed = false)
+    static FGHSTwinLayout Calculate(FVector2D Viewport, bool bCollapsed = false, bool bWide = false)
     {
         FGHSTwinLayout L;
         Viewport.X = FMath::Max(1., Viewport.X); Viewport.Y = FMath::Max(1., Viewport.Y);
@@ -28,7 +28,8 @@ struct FGHSTwinLayout
         }
         else
         {
-            const double Width = FMath::Clamp(Viewport.X * (588. / 1920.), 388., 588.);
+            const double Width = bWide ? FMath::Min(FMath::RoundToDouble(Viewport.X * 1014. / 1920.),1014.)
+                                       : FMath::Clamp(Viewport.X * (588. / 1920.),388.,588.);
             L.PanelPosition = FVector2D(Viewport.X-Width, L.HeaderHeight);
             L.PanelSize = FVector2D(Width, Viewport.Y-L.HeaderHeight);
             L.SceneSize = FVector2D(Viewport.X-Width, Viewport.Y-L.HeaderHeight);
@@ -75,6 +76,9 @@ struct FGHSTwinSceneChrome
 /** A full-width drawer; retargeting starts from the current visible position. */
 struct FGHSTwinPanelMotion
 {
+    bool bWide=false;
+    FGHSTwinLayout LayoutFor(FVector2D Viewport,bool bCollapsed=false) const
+    {return FGHSTwinLayout::Calculate(Viewport,bCollapsed,bWide);}
     float Progress=1.f, Start=1.f, Target=1.f, Elapsed=0.f;
     static constexpr float Duration=.42f;
     void Advance(float DeltaSeconds,bool bCollapsed)
@@ -93,7 +97,7 @@ struct FGHSTwinPanelMotion
     }
     FVector2D SceneControlsPosition(FVector2D Viewport) const
     {
-        const auto Expanded=FGHSTwinLayout::Calculate(Viewport);
+        const auto Expanded=LayoutFor(Viewport);
         // Desktop controls follow the same eased drawer edge on every frame.
         // A narrow bottom sheet slides horizontally: keep controls above it so
         // they never travel through the browser or jump when it becomes hidden.
@@ -102,14 +106,22 @@ struct FGHSTwinPanelMotion
     }
     FVector2D SceneSearchPosition(FVector2D Viewport) const
     {
-        const auto Expanded=FGHSTwinLayout::Calculate(Viewport);
+        const auto Expanded=LayoutFor(Viewport);
         const double Right=Viewport.X<900?Viewport.X:Position(Expanded).X;
         return FVector2D(FMath::Max(140.,Right-356),Expanded.HeaderHeight+16);
     }
+    static constexpr double ReplayTransportHeight=166.;
     FVector2D ReplayTransportSize(FVector2D Viewport) const
     {
-        const auto Expanded=FGHSTwinLayout::Calculate(Viewport);
+        const auto Expanded=LayoutFor(Viewport);
         const double Right=Viewport.X<900?Viewport.X:Position(Expanded).X;
-        return FVector2D(FMath::Max(320.,Right-48),168);
+        return FVector2D(FMath::Max(1.,Right),ReplayTransportHeight);
+    }
+    FVector2D ReplayTransportPosition(FVector2D Viewport) const
+    {
+        const auto Expanded=LayoutFor(Viewport);
+        const double SceneBottom=Viewport.X<900?
+            FMath::Lerp(Viewport.Y,Expanded.PanelPosition.Y,double(Progress)):Viewport.Y;
+        return FVector2D(0,FMath::Max(Expanded.HeaderHeight,SceneBottom-ReplayTransportHeight));
     }
 };

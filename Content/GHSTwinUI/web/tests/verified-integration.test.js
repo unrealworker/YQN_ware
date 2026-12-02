@@ -220,7 +220,7 @@ test('legacy design shortcuts reset only design filters while verified sample se
 });
 
 test('order and alert demos stay unchecked while replay is explicitly test-only and the ledger stays verified',()=>{
-  const app=boot();for(const page of ['orders','alerts']){app.window.twinNavigate(page);assert.ok(!app.html().includes('>演示<'),page);}app.window.twinNavigate('trace');assert.ok(app.html().includes('测试回放'));
+  const app=boot();for(const page of ['orders','alerts']){app.window.twinNavigate(page);assert.ok(!app.html().includes('>演示<'),page);}app.window.twinNavigate('trace');app.window.twinReplayUI.handle('query');app.flush();assert.match(app.html(),/测试订单/);
   app.window.twinNavigate('devices');assert.ok(app.html().includes('叉车台账'));assert.ok(!app.html().includes('>演示<'));
 });
 

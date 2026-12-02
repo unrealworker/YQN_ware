@@ -10,7 +10,14 @@ const D=liveWarehouse?null:M.demo;
 if(liveWarehouse)S.filters.devices.view='scene';
 const ghsScene=(window.GHSLiveInventory?.warehouseId ?? '108')==='108';
 let traceSource=ghsScene?'local':'api';
-const business=window.GHSWarehouseBusiness?.create({client:window.GHSLiveInventory,onChange:()=>{
+let actionPanelWide=false;
+function setActionPanelWide(wide){
+ const visible=!!wide && S.page==='trace' && !S.detail && traceSource==='api';
+ if(actionPanelWide===visible)return;
+ actionPanelWide=visible;
+ command({action:'traceActionPanel',wide:visible},true);
+}
+const business=window.GHSWarehouseBusiness?.create({client:window.GHSLiveInventory,setActionPanelWide,onChange:()=>{
  if(S.page==='orders'||(S.page==='trace'&&traceSource==='api'))render();
 }});
 let liveConnected=false;
@@ -134,7 +141,7 @@ function trace(){
  if(!liveWarehouse||replay.isActive())return replay.render();
  const selectors='<div class="tabs" role="tablist">'+[['local','本地回放'],['api','接口记录']].map(([key,label])=>
   '<button role="tab" aria-selected="'+(traceSource===key)+'" data-action="trace-source" data-value="'+key+'">'+label+'</button>').join('')+'</div>';
- return selectors+(traceSource==='local'?replay.render():business?.render('trace')||header('接口记录','业务接口未连接'));
+ return traceSource==='local'?replay.render(selectors):business?.render('trace',selectors)||header('接口记录','业务接口未连接');
 }
 function sceneInventoryText(){
  const sync=window.GHSLiveInventory?.sceneSyncStatus();
@@ -311,6 +318,7 @@ function completeWithoutMotion(){
   paint(restore);if(window.TwinMotion)window.TwinMotion.setTransitioning(false);main.removeAttribute('aria-busy');recordTransitionPhase();scheduleReport();
 }
 function render(animate=false,restore=false){
+  setActionPanelWide(business?.actionPanelWide?.());
   if(window.TwinStartup&&!window.TwinStartup.ready){hiddenRestore=hiddenRestore||restore;return;}
   if(!panelVisible){hiddenRestore=hiddenRestore||restore;return;}
   if(animate){Dropdown.close(false);}

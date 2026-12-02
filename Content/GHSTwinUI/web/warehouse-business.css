@@ -30,6 +30,96 @@
 .wb-sequence{display:inline-grid;place-items:center;min-width:29px;height:29px;border-radius:50%;font-weight:600}
 .warehouse-business .wb-item-grid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) auto;align-items:baseline;gap:11px;overflow-wrap:anywhere}
 .warehouse-business .wb-item-head{padding:8px 0;color:#686b71;font-size:12px}
-.warehouse-business .wb-time-range{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:0 8px}
 .warehouse-business .wb-item{padding:0;margin:0}.warehouse-business .wb-item summary{padding:10px 0;color:#263746;font-size:14px}.warehouse-business .wb-item b{font-variant-numeric:tabular-nums}
 .warehouse-business .btn:is([data-cmd="order"],[data-cmd="datasets"],[data-cmd="createJob"],[data-cmd="job"]):hover:not(:disabled){color:white;background:#215be5}
+.warehouse-business .section>.tabs{display:flex;margin:0 0 4px;gap:4px;border:0}
+.warehouse-business .section>.tabs button{flex:1;background:transparent;border:0;border-bottom:2px solid transparent;border-radius:0;color:#4c535e;padding:8px 2px;min-width:0;font:inherit;font-size:14px}
+.warehouse-business .section>.tabs button[aria-selected="true"]{color:#2867ff;border-bottom-color:#2867ff}
+.warehouse-business .wb-tabs{padding:0}
+.warehouse-business .wb-dataset{overflow:hidden}
+.wb-dataset-summary{display:flex;flex-direction:column;gap:7px;margin:-16px -18px 4px;padding:16px 18px;background:#e1ebfa;overflow-wrap:anywhere}
+.wb-dataset-summary strong{font-size:18px;color:#245bc1}.wb-dataset-summary span,.wb-record-line>span{font-size:13px;color:#626367}
+.wb-dataset .wb-filter-label{margin:14px 0 4px;font-size:14px}
+.wb-head-actions{display:flex;align-items:center;justify-content:end;gap:6px;flex-wrap:wrap}
+.wb-head-actions .btn{white-space:nowrap}
+.warehouse-business .btn[data-cmd="apply"],.warehouse-business .btn[data-cmd="chunk"]{background:#2867ff;color:white;margin-top:10px}
+.wb-quality-status,.warehouse-business .wb-response{background:#f4f7fb;border-radius:10px;padding:14px}
+.wb-quality-status{margin-top:12px}.wb-quality-status .inventory-field{border:0}
+.warehouse-business .wb-response{position:relative;padding-left:48px}
+.wb-response::before{content:"!";position:absolute;top:13px;left:14px;display:grid;place-items:center;width:24px;height:24px;border-radius:9px;background:#fff0cf;color:#835818;font-weight:700}
+.wb-dataset .wb-tabs+.inventory-field,.wb-record-line{margin-top:8px}
+.wb-record-line{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:10px 0;overflow-wrap:anywhere}
+.wb-record-line strong,.wb-record-line span{min-width:0}
+.wb-filter-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr));gap:0 12px}
+.wb-filter-grid label{min-width:0}
+.wb-job-fields label{grid-template-columns:minmax(110px,.85fr) minmax(0,1.5fr);align-items:center}
+.wb-action-counts{display:flex;flex-wrap:wrap;gap:6px 22px}
+.wb-action-counts .inventory-field{display:flex;gap:12px;align-items:center;border:0}
+.wb-action-table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:13px}
+.wb-action-table th,.wb-action-table td{padding:9px 6px;text-align:left;border-bottom:1px solid #edf0f4;overflow-wrap:anywhere;vertical-align:middle}
+.wb-action-table th{background:#f6f7f9;font-weight:500}
+.wb-action-table th:first-child{width:29%}
+.wb-action-table .wb-table-empty{text-align:center;padding:20px 8px}
+.wb-table-empty::before{content:"";display:block;width:36px;height:36px;margin:0 auto 8px;border-radius:50%;background:linear-gradient(#94a7c7,#94a7c7) 50% 43%/13px 1px no-repeat,linear-gradient(#94a7c7,#94a7c7) 50% 56%/8px 1px no-repeat,#f2f5fa}
+.warehouse-business .list-row:has([data-cmd="orderActivity"]){display:block;padding:14px;background:#f4f7fb;border-radius:9px;margin:6px 0 12px}
+@media(min-width:790px){.wb-dataset-summary{flex-direction:row;align-items:baseline;gap:28px}.wb-filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.wb-action-window{padding:0;border:0;margin:8px 0 13px;min-width:0}
+.wb-action-window legend{padding:0;margin-bottom:5px;color:#626367;font-size:14px}
+.wb-action-window>div{display:flex;align-items:center;gap:4px;background:#f7f7f7;border-radius:8px}
+.wb-action-window input{flex:1;min-width:0;width:0}
+.wb-action-window>div>span{color:#626367}
+.warehouse-business[data-trace-view]{gap:16px}
+.warehouse-business[data-trace-view] .page-head{padding:0 4px;min-height:40px}
+.warehouse-business[data-trace-view] .page-head h1{font-size:23px;line-height:33px;font-weight:650}
+.warehouse-business[data-trace-view] .section{padding:16px 17px;border-radius:16px}
+.warehouse-business[data-trace-view] .section-head{margin:2px 0 16px}
+.warehouse-business[data-trace-view] .btn{min-height:42px;padding:8px 24px;border-radius:8px;font-size:14px;font-weight:550}
+.warehouse-business[data-trace-view] .page-head .btn{min-height:32px;padding:4px 14px;background:#e1ebf8}
+.warehouse-business[data-trace-view] label{font-weight:400;color:#626367}
+.warehouse-business[data-trace-view] input,.warehouse-business[data-trace-view] select{min-height:43px;background:#f7f7f7;border-color:transparent;color:#222}
+.warehouse-business[data-trace-view] :is(input,select):focus-visible{outline:2px solid #2867ff;outline-offset:-2px}
+.warehouse-business[data-trace-view] .wb-tabs,.warehouse-business[data-trace-view] .section>.tabs{gap:6px;padding:0 7px}
+.warehouse-business[data-trace-view] :is(.wb-tabs,.tabs)>button{height:42px;color:#626367;font-weight:400}
+.warehouse-business[data-trace-view] :is(.wb-tabs,.tabs)>button:is([aria-pressed="true"],[aria-selected="true"]){font-weight:650;color:#2867ff}
+.warehouse-business[data-trace-view] .section>.tabs{margin-bottom:14px}
+.warehouse-business[data-trace-view] .wb-dataset-summary{margin:-16px -17px 6px;padding:15px 17px;min-height:86px;justify-content:center;background:#e2ebfa;border-radius:12px}
+.warehouse-business[data-trace-view] .wb-dataset-summary strong{color:#2867ff}
+.warehouse-business[data-trace-view] .wb-dataset .wb-tabs+ :is(.inventory-field,.wb-filter-label,.wb-quality-status){margin-top:23px}
+.warehouse-business[data-trace-view] .wb-dataset .wb-filter-label{margin-bottom:8px}
+.warehouse-business[data-trace-view] .wb-dataset .btn[data-cmd="apply"]{margin-top:16px;min-width:128px}
+.warehouse-business[data-trace-view] .wb-quality-status{padding:17px;min-height:105px}
+.warehouse-business[data-trace-view] .wb-quality-status .inventory-field{display:grid;justify-items:start;gap:9px;grid-template-columns:auto 1fr}
+.warehouse-business[data-trace-view] .wb-quality-status .inventory-field::before{content:"✓";grid-row:span 2;align-self:start;color:#56667b;border:1.5px solid currentColor;border-radius:3px;padding:0 3px}
+.warehouse-business[data-trace-view] .wb-quality-status strong{grid-column:2}
+.warehouse-business[data-trace-view] .wb-response{padding:19px 16px 18px 62px;min-height:98px}
+.warehouse-business[data-trace-view] .wb-response::before{top:17px;left:16px;width:34px;height:34px}
+.warehouse-business[data-trace-view] .wb-record-line{padding:16px 12px;border-bottom:1px solid #e5e9ef}
+.warehouse-business[data-trace-view] .wb-action-counts{margin:2px 0 16px;gap:26px}
+.warehouse-business[data-trace-view] .wb-action-counts .inventory-field{gap:24px}
+.warehouse-business[data-trace-view] .wb-action-counts .inventory-field strong{font-size:19px}
+.warehouse-business[data-trace-view] .wb-action-table th{height:48px}
+.warehouse-business[data-trace-view] .wb-action-table .wb-table-empty{padding:12px 8px 30px;color:#415069;font-size:16px;font-weight:600}
+.warehouse-business[data-trace-view] .wb-table-empty::before{width:64px;height:64px;background-size:24px 2px,15px 2px,auto}
+.warehouse-business[data-trace-view] .wb-job-fields label{margin:0;min-height:35px;gap:12px}
+.warehouse-business[data-trace-view] .wb-job-fields :is(input,select){min-height:31px;border-radius:4px;padding:4px;background:transparent;text-align:right}
+.warehouse-business[data-trace-view] .wb-job-fields :is(input,select):is(:hover,:focus){background:#f7f7f7}
+.warehouse-business[data-trace-view] .wb-job-fields+.btn{margin-top:14px}
+@media(min-width:520px){
+ html:not([data-layout~="narrow"]):not([data-layout~="bottom-nav"]) #page.view-trace:has(.warehouse-business){max-width:none;padding:16px 16px 24px}
+ .warehouse-business[data-trace-view="datasets"] .section:has(>.tabs){min-height:129px}
+ .warehouse-business[data-trace-view="datasets"] .section:has([data-cmd="datasets"]){min-height:286px}
+}
+@media(min-width:790px){
+ .warehouse-business[data-trace-view="orderActions"] .wb-dataset-summary{min-height:54px;align-items:center;justify-content:start}
+ .warehouse-business[data-trace-view="orderActions"] .wb-dataset-summary strong{color:#222}
+ .warehouse-business[data-trace-view="orderActions"] .wb-filter-grid{column-gap:26px}
+ .warehouse-business[data-trace-view="orderActions"] .wb-dataset .wb-tabs{margin-top:10px}
+}
+@media(max-width:680px){.wb-action-window{grid-column:1/-1}.wb-action-window>div{flex-wrap:wrap}.wb-action-window input{flex:1 1 165px}}
+.warehouse-business[data-trace-view] .wb-resource{border:0;padding:0;margin:0}
+.warehouse-business[data-trace-view] .wb-resource summary{font-size:14px;color:var(--ink)}
+.warehouse-business[data-trace-view="quality"] .wb-quality-status{margin-top:38px}
+@media(min-width:790px){
+ .warehouse-business[data-trace-view="orderActions"] .wb-dataset{padding-bottom:23px}
+ .warehouse-business[data-trace-view="orderActions"] .wb-filter-grid label,.warehouse-business[data-trace-view="orderActions"] .wb-action-window{margin-bottom:6px}
+}

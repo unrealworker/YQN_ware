@@ -3,9 +3,14 @@
 const C=window.TwinReplayCore;
 const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icons={play:'M8 5l11 7-11 7z',pause:'M8 5v14M16 5v14',clock:'M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',truck:'M2 6h12v11H2zM14 10h4l4 4v3h-8M7 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0M21 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0',forklift:'M3 8h8v10H3zM5 8V4h4v4M15 3v16h6M17 3v13h4M7 19a2 2 0 1 1-4 0 2 2 0 0 1 4 0M13 19a2 2 0 1 1-4 0 2 2 0 0 1 4 0',check:'m5 12 4 4L19 6'};
+icons.calendar='M3 7h18v14H3zM3 11h18M7 3v6M17 3v6M7 15h2M13 15h2';
+icons.search='M15 15l6 6M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0';
+icons.exit='M10 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5 M13 7l5 5-5 5 M8 12h11';
+icons.restart='M3 4v6h6 M3.7 9a9 9 0 1 1-.1 6';
+icons.locate='M12 2v3 M12 19v3 M2 12h3 M19 12h3 M19 12a7 7 0 1 1-14 0 7 7 0 0 1 14 0 M14.5 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0';
+icons.checkCircle='M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0 M7 12l3.5 3.5L17 9';
 const icon=name=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+(icons[name]||icons.clock)+'"/></svg>';
 const button=(label,action,extra='',primary=false)=>'<button type="button" class="replay-btn'+(primary?' primary':'')+'" data-replay-action="'+action+'" '+extra+'>'+label+'</button>';
-const flag='<span class="replay-test">测试回放</span>';
 const stateNames={idle:'等待任务',waiting:'等待装车',wait:'等待让行',moving:'前往取货',pickup:'正在取货',picking:'正在取货',carrying:'载货行驶',loaded:'载货行驶',unload:'正在卸货',unloading:'正在卸货',return:'空载返回',returning:'空载返回',fault:'车辆故障',failure:'车辆故障',recovered:'已恢复',loading:'等待装载',departing:'驶离园区',departed:'已离场',closed:'车门已关闭',complete:'作业完成'};
 function deviceState(d){return d.visible===false?'已离场':stateNames[d.state]||d.state||'等待任务';}
 function deviceTone(d){return /fault|failure|故障/i.test(d.state||'')?'fault':/wait|等待|让行|待命/i.test(d.state||'')?'waiting':'';}
@@ -15,15 +20,20 @@ function rangeField(side,label,q,errors){
  const value=q[side],choices=C.localCandidates(value),offset=q[side+'Offset'],error=errors[side];
  const inputId='replay-'+side,errorId=inputId+'-help';
  const ambiguity=choices.length>1?'<label class="replay-offset-label" for="filter-replay-'+side+'Offset">重复时间的 UTC 偏移</label>'+window.TwinDropdown.render('replay.'+side+'Offset',offset,[['','请选择 PDT / PST'],...choices.map(x=>[x.name,x.label])]):'';
- return '<div class="replay-field"><label for="'+inputId+'">'+label+'</label><input id="'+inputId+'" type="datetime-local" step="1" data-replay-field="'+side+'" value="'+esc(value)+'"'+(error?' aria-invalid="true" aria-describedby="'+errorId+'"':'')+'>'+ambiguity+(error?'<small id="'+errorId+'" class="replay-error">'+esc(error)+'</small>':'')+'</div>';
+ return '<div class="replay-field"><label for="'+inputId+'">'+label+'</label><div class="replay-date-control">'+icon('calendar')+'<span class="replay-date-value" aria-hidden="true">'+esc(value.slice(0,16).replace(/-/g,'.').replace('T','　'))+'</span><input id="'+inputId+'" type="datetime-local" step="1" data-replay-field="'+side+'" value="'+esc(value)+'"'+(error?' aria-invalid="true" aria-describedby="'+errorId+'"':'')+'></div>'+ambiguity+(error?'<small id="'+errorId+'" class="replay-error">'+esc(error)+'</small>':'')+'</div>';
 }
-function renderPanel(ui){
+function renderPanel(ui,selectors=''){
  const s=ui.state,q=ui.query;
  if(s.active||s.preparing)return renderActive(ui);
  const valid=C.validateRange(q.start,q.end,q.startOffset,q.endOffset);
- let html='<div class="replay-panel"><header class="replay-head"><h1>订单追溯</h1>'+flag+'</header>';
- html+='<section class="replay-card"><div class="replay-section-title"><h2>选择时间段</h2><span>至少 1 小时</span></div><div class="replay-zone">'+icon('clock')+'<span>America/Los_Angeles</span></div>'+rangeField('start','开始时间',q,ui.errors)+rangeField('end','结束时间',q,ui.errors);
- html+='<div class="replay-quick" aria-label="快捷时长">'+[1,2,4].map(h=>button(h+' 小时','duration','data-hours="'+h+'" aria-pressed="'+(valid.ok&&valid.duration===h*3600)+'"')).join('')+'</div>'+button('索引订单','query','',true)+'</section>';
+ const offset=valid.startOffset||q.startOffset||'';
+ let html='<div class="replay-panel replay-query"><header class="replay-head"><h1>订单追溯</h1></header>';
+ if(selectors)html+='<section class="replay-card replay-source">'+selectors+'</section>';
+ html+='<section class="replay-card replay-period"><div class="replay-section-title"><h2>选择回放时段</h2><span>至少 1 小时</span></div>'+
+  '<div class="replay-zone">仓库当地时间 · 洛杉矶 '+esc(offset)+'</div><div class="replay-range-fields">'+
+  rangeField('start','开始时间',q,ui.errors)+rangeField('end','结束时间',q,ui.errors)+'</div>'+
+  '<div class="replay-quick" aria-label="快捷时长">'+[1,2,4].map(h=>button(h+' 小时','duration','data-hours="'+h+'" aria-pressed="'+(valid.ok&&valid.duration===h*3600)+'"')).join('')+'</div>'+
+  button(icon('search')+'索引订单','query','',true)+'</section>';
  if(s.error)html+='<div role="alert" class="replay-error-box">'+esc(s.error)+'</div>';
  if(ui.notice)html+='<p role="status" class="replay-notice">'+esc(ui.notice)+'</p>';
  if(ui.queried){
@@ -34,36 +44,74 @@ function renderPanel(ui){
  }
  return html+'</div>';
 }
-function eventWindow(s){const w=s.eventsWindow;if(!w)return '';return '<section class="replay-window"><div class="replay-section-title"><strong>'+Number(w.total||0).toLocaleString()+' 个事件</strong>'+button('返回当前时段','events-reset')+'</div><p>'+C.dateText(s.startUtc,w.start)+'<br>至 '+C.dateText(s.startUtc,w.end)+'</p><small>当前显示 '+s.events.length+' 项</small></section>';}
-function eventWindowMore(s){const w=s.eventsWindow,last=s.events[s.events.length-1];return w&&last&&s.events.length>=100&&w.total>s.events.length&&last.time<w.end?button('查看后续','events-next'):'';}
-function deviceRow(d,s){
- const type=kind(d.type),selected=s.selectedId===d.id,following=s.followId===d.id;
- const label=d.title||(type==='truck'?'装卸卡车':'人工叉车');
- const cargo=type==='truck'?'已装 '+(d.load||0)+' / '+(d.capacity||0)+' 托':d.loaded?'载有托盘':'空载';
- const follow=button(following?'取消跟随':'跟随视角','follow','data-id="'+esc(following?'':d.id)+'"'+(d.visible===false&&!following?' disabled':''));
- return '<article class="replay-device'+(selected?' selected':'')+'"><button class="replay-device-pick" data-replay-action="select" data-id="'+esc(d.id)+'" aria-label="选择 '+esc(d.id)+'"><span class="replay-device-icon">'+icon(type)+trailDot(d)+'</span><span><strong>'+esc(label)+'</strong><small>'+esc(d.id)+'</small></span><span class="replay-device-state '+deviceTone(d)+'">'+esc(deviceState(d))+'</span></button><div class="replay-device-bottom"><span>'+esc(cargo)+(d.trip?' · 第 '+esc(d.trip)+' 趟':'')+'</span>'+follow+'</div></article>';
+const eventWaveSeconds=12*60;
+function rangeText(startUtc,endUtc,includeDate){
+ const a=C.dateText(startUtc),b=C.dateText(endUtc);
+ const local=value=>value.slice(0,16).replace(/-/g,'.');
+ const az=C.offsetLabel(startUtc).split(' ')[0],bz=C.offsetLabel(endUtc).split(' ')[0];
+ const dateChanged=a.slice(0,10)!==b.slice(0,10);
+ const first=includeDate||dateChanged?local(a):a.slice(11,16);
+ const last=dateChanged?local(b):b.slice(11,16);
+ return first+(az!==bz?' '+az:'')+' – '+last+' '+bz;
 }
-function eventList(s){
- const events=s.events.map(e=>{
-  const vehicle=s.devices.find(d=>d.id===e.deviceId);
-  return '<button class="replay-event '+esc(e.type)+'" data-replay-action="event" data-id="'+esc(e.id)+'"><span class="event-dot '+esc(e.type)+'"></span><span><time>'+C.dateText(s.startUtc,e.time)+'</time><strong>'+esc(e.title)+'</strong><small>'+esc(vehicle?.title||e.deviceId)+'</small></span><span class="replay-event-jump">定位 ›</span></button>';
+function eventRange(s){
+ if(s.eventsWindow)return s.eventsWindow;
+ const start=Math.max(0,Math.floor(Math.min(s.time,Math.max(0,s.duration-.001))/eventWaveSeconds)*eventWaveSeconds);
+ return {start,end:Math.min(s.duration,start+eventWaveSeconds)};
+}
+function eventTime(utc,seconds){return new Date(Date.parse(utc)+seconds*1000).toISOString();}
+function deviceRow(d,s){
+ const truck=kind(d.type)==='truck',following=s.followId===d.id,selected=s.selectedId===d.id;
+ const title=d.title||(truck?'装卸卡车':'人工叉车');
+ const summary=truck?'已装 '+(d.load||0)+' / '+(d.capacity||0)+' 托':d.loaded?'载有托盘':'空载';
+ const follow=button(following?'取消跟随':'跟随','follow','data-id="'+esc(following?'':d.id)+'" aria-label="'+esc((following?'取消跟随':'跟随视角')+' · '+title)+'"'+(d.visible===false&&!following?' disabled':''));
+ return '<article class="replay-device'+(following?' following':'')+(selected?' selected':'')+'"><button type="button" class="replay-device-pick" data-replay-action="select" data-id="'+esc(d.id)+'" aria-pressed="'+selected+'" title="'+esc(summary)+'"><span class="replay-device-identity"><strong>'+esc(title)+trailDot(d)+'</strong><small>'+esc(d.id)+'</small></span><span class="replay-device-state '+deviceTone(d)+'">'+esc(deviceState(d))+'</span></button>'+follow+'</article>';
+}
+function deviceGroups(s){
+ return [['forklift','人工叉车'],['truck','装卸卡车']].map(([type,title])=>{
+  const items=s.devices.filter(d=>kind(d.type)===type);
+  if(!items.length)return '';
+  return '<section class="replay-device-group"><h2>'+title+'（'+items.length+'）</h2>'+items.map(d=>deviceRow(d,s)).join('')+'</section>';
  }).join('');
- return eventWindow(s)+'<div class="replay-event-list">'+(events||'<p class="replay-no-events">该时段暂无关键事件。</p>')+'</div>'+eventWindowMore(s);
+}
+function eventIsCurrent(s,event){
+ return !s.playing&&Math.abs(s.time-event.time)<.002&&(!event.deviceId||event.deviceId===s.selectedId);
+}
+function renderEvents(s){
+ const w=eventRange(s);
+ const rows=s.events.filter(e=>e.time>=w.start&&(e.time<w.end||w.end===s.duration&&e.time===w.end)).map(e=>{
+  const vehicle=s.devices.find(d=>d.id===e.deviceId);
+  const name=vehicle?.title||e.deviceId||'';
+  const text=String(e.title||e.text||'');
+  const prefix=name+' · ';
+  const title=name&&text.startsWith(prefix)?text.slice(prefix.length):text;
+  const time=C.dateText(s.startUtc,e.time,false);
+  return '<button type="button" class="replay-event '+esc(e.type)+'" data-replay-action="event" data-id="'+esc(e.id)+'" aria-pressed="'+eventIsCurrent(s,e)+'" aria-label="'+esc('定位并暂停 '+time+' '+title)+'"><time>'+time+'</time><span class="replay-event-text"><strong>'+esc(title)+'</strong><small>'+esc(name)+'</small></span><span class="replay-event-target">'+icon('locate')+'</span></button>';
+ }).join('');
+ const last=s.events[s.events.length-1];
+ const more=last&&s.events.length>=100&&w.total>s.events.length&&last.time<w.end;
+ const subtitle=rangeText(eventTime(s.startUtc,w.start),eventTime(s.startUtc,w.end),false);
+ return '<p class="replay-wave-label">'+esc(subtitle)+(more?' · '+Number(w.total).toLocaleString()+' 个事件':'')+'</p><div class="replay-wave-rows">'+(rows||'<p class="replay-no-events">该时段暂无关键事件。</p>')+(more?button('查看后续','events-next'):'')+'</div><div class="replay-wave-nav">'+button('上一波','wave','data-direction="-1"'+(w.start<=0?' disabled':''))+button('下一波','wave','data-direction="1"'+(w.end>=s.duration?' disabled':''))+'</div>';
 }
 function renderActive(ui){
- const s=ui.state,events=ui.tab==='events';
- const status=s.preparing?'正在准备回放场景':s.completed?'回放完成':s.playing?'正在回放':'已暂停';
- const offset=C.offsetLabel(s.startUtc),endOffset=C.offsetLabel(s.endUtc);
- const dates='<div class="replay-date-range"><span>'+C.dateText(s.startUtc)+'</span><span>至 '+C.dateText(s.endUtc)+'</span><small>'+esc(offset)+(offset!==endOffset?' → '+esc(endOffset):'')+'</small></div>';
- const header='<header class="replay-head"><h1>订单追溯</h1>'+flag+'</header>';
- const session='<section class="replay-session"><div class="replay-section-title"><strong>'+esc(s.orderId||ui.pendingOrder||'测试订单')+'</strong><span>'+status+'</span></div>'+dates+'</section>';
- const preparing=s.preparing?'<div class="replay-preparing" role="status"><span class="replay-spinner"></span><h2>正在加载设备</h2></div>':'';
+ const s=ui.state,events=ui.tab==='events',order=esc(s.orderId||ui.pendingOrder||'测试订单');
+ const status=s.preparing?'正在准备回放场景':s.completed?'已完成':s.playing?'正在回放':'已暂停';
+ const endButton=button('结束追溯','end');
+ const header='<header class="replay-live-head"><h1>订单追溯</h1>'+(s.completed?'':button(icon('exit')+'结束追溯','end'))+'</header>';
+ const period=s.startUtc&&s.endUtc?esc(rangeText(s.startUtc,s.endUtc,true)):'';
+ const session='<section class="replay-live-session" aria-label="'+status+'"><div><strong>'+order+'</strong><span>测试回放</span></div><time>'+period+'</time></section>';
+ let body='';
+ if(s.preparing){
+  body='<section class="replay-preparing" role="status"><span class="replay-spinner"></span><h2>正在加载设备</h2></section>';
+ }else if(s.completed){
+  const endLabel=C.dateText(s.endUtc,0,false).slice(0,5)+' '+C.offsetLabel(s.endUtc).split(' ')[0];
+  body='<section class="replay-finished"><h2>回放已完成</h2><div class="replay-end-time">'+icon('checkCircle')+'<strong>已到达时段终点</strong><time>'+esc(endLabel)+'</time></div><div class="replay-end-actions">'+button(icon('restart')+'从头回放','restart','',true)+endButton+'</div></section>';
+ }else{
+  const tabs='<div class="replay-live-tabs" role="tablist" aria-label="回放信息"><button type="button" role="tab" aria-selected="'+(!events)+'" data-replay-action="tab" data-tab="devices">设备（'+s.devices.length+'）</button><button type="button" role="tab" aria-selected="'+events+'" data-replay-action="tab" data-tab="events">关键事件</button></div>';
+  body='<section class="replay-live-info">'+tabs+(events?renderEvents(s):deviceGroups(s))+'</section>';
+ }
  const error=s.error?'<div class="replay-error-box" role="alert">'+esc(s.error)+'</div>':'';
- const complete=s.completed?'<section class="replay-complete">'+icon('check')+'<div><strong>已到达时段终点</strong><p>'+C.dateText(s.endUtc)+'</p></div>'+button('从头回放','restart')+'</section>':'';
- const tabs='<div class="replay-tabs" role="tablist" aria-label="回放信息"><button role="tab" aria-selected="'+(!events)+'" data-replay-action="tab" data-tab="devices">设备 <span>'+s.devices.length+'</span></button><button role="tab" aria-selected="'+events+'" data-replay-action="tab" data-tab="events">关键事件</button></div>';
- const list=events?eventList(s):'<div class="replay-device-list">'+s.devices.map(d=>deviceRow(d,s)).join('')+'</div>';
- const actions='<footer class="replay-footer">'+button('重新选择时段','range')+button('结束追溯','end')+'</footer>';
- return '<div class="replay-panel">'+header+session+preparing+error+complete+'<section class="replay-info">'+tabs+list+'</section>'+actions+'</div>';
+ return '<div class="replay-panel replay-live'+(s.completed?' is-complete':'')+'">'+header+(s.completed?'<div class="replay-session-card">'+session+'</div>':session)+error+body+'</div>';
 }
 function createExitDialog(element,choose){
  let signature='',previousFocus=null,submitted=false;
@@ -124,7 +172,7 @@ function install(options){
  const guard=C.createLeaveGuard(send,()=>state.active||state.preparing);
  const timeline=C.createTimeline(send,()=>state);
  function view(){return{state,query,errors,queried,pendingOrder,tab,notice}}
- function key(){const s=state;return JSON.stringify([s.active,s.preparing,s.playing,s.completed,s.orderId,s.startUtc,s.endUtc,s.followId,s.selectedId,s.devices.map(d=>[d.id,d.type,d.title,d.state,d.loaded,d.visible,d.trip,d.load,d.capacity,d.trailVisible]),s.events.map(e=>[e.id,e.time,e.deviceId,e.type,e.title]),s.eventsWindow,s.error,query,errors,queried,pendingOrder,tab,notice]);}
+ function key(){const s=state;return JSON.stringify([s.active,s.preparing,s.playing,s.completed,s.orderId,s.startUtc,s.endUtc,s.followId,s.selectedId,s.devices.map(d=>[d.id,d.type,d.title,d.state,d.loaded,d.visible,d.trip,d.load,d.capacity,d.trailVisible]),s.events.map(e=>[e.id,e.time,e.deviceId,e.type,e.title]),s.eventsWindow,tab==='events'&&[eventRange(s).start,s.playing?'':s.time],s.error,query,errors,queried,pendingOrder,tab,notice]);}
  function cancelExit(){guard.cancel();send({action:'replayExitCancel'});options.onCancelled&&options.onCancelled();}
  const externalExit=/(?:^|[?&])replayExitHost=viewport(?:&|$)/.test(window.location.search);
  const exitElement=document.getElementById('replay-exit-modal');
@@ -135,14 +183,25 @@ function install(options){
  case'query':{const result=C.validateRange(query.start,query.end,query.startOffset,query.endOffset);errors=result.errors;queried=result.ok;notice='';changed();break;}
  case'duration':{const r=C.resolve(query.start,query.startOffset);if(r.error){errors={start:r.error};changed();break;}const end=r.choice.ms+Number(data.hours)*3600000;query.end=C.localText(end);query.endOffset=C.localCandidates(query.end).find(c=>c.ms===end).name;errors={};queried=false;changed();break;}
  case'start':{if(pendingOrder||!C.orders().some(o=>o.id===data.id))break;const r=C.validateRange(query.start,query.end,query.startOffset,query.endOffset);errors=r.errors;if(!r.ok){queried=false;changed();break;}pendingOrder=data.id;notice='';const accepted=send({action:'replayStart',orderId:data.id,startUtc:r.startUtc,endUtc:r.endUtc});if(accepted===false){pendingOrder='';notice='网页预览不支持播放。';}changed();break;}
- case'tab':tab=data.tab==='events'?'events':'devices';changed();break;
+ case'tab':{
+  tab=data.tab==='events'?'events':'devices';
+  if(tab==='events'&&state.active&&!state.eventsWindow){const w=eventRange(state);send({action:'replayEvents',start:w.start,end:w.end});}
+  changed();break;
+ }
+ case'wave':{
+  const w=eventRange(state),back=Number(data.direction)<0;
+  if(back?w.start<=0:w.end>=state.duration)break;
+  const start=back?Math.max(0,w.start-eventWaveSeconds):w.end;
+  const end=back?w.start:Math.min(state.duration,start+eventWaveSeconds);
+  send({action:'replayEvents',start,end});break;
+ }
  case'event':{const e=state.events.find(x=>x.id===data.id);if(e)timeline.event(e);break;}
  case'events-next':{const w=state.eventsWindow,last=state.events[state.events.length-1];if(w&&last&&last.time<w.end)send({action:'replayEvents',start:last.time+.001,end:w.end});break;}
  case'events-reset':send({action:'replayEvents',reset:true});break;
  case'select':send({action:'replaySelect',id:data.id});break;
  case'follow':send({action:'replayFollow',id:data.id||''});break;
  case'end':send({action:'replayEndRequest'});break;
- case'restart':send({action:'replaySeek',time:0});send({action:'replayPlay'});break;
+ case'restart':tab='devices';if(state.eventsWindow)send({action:'replayEvents',reset:true});send({action:'replaySeek',time:0});send({action:'replayPlay'});break;
  case'range':guard.request('重新选择追溯时段',()=>{queried=false;notice='';errors={};changed();});break;
  case'confirm-exit':send({action:'replayExitConfirm'});break;
  case'cancel-exit':cancelExit();break;
@@ -151,7 +210,7 @@ function install(options){
  document.addEventListener('input',e=>{if(e.target.dataset&&e.target.dataset.replayField)field(e.target.dataset.replayField,e.target.value,false);});
  document.addEventListener('change',e=>{if(e.target.dataset&&e.target.dataset.replayField)field(e.target.dataset.replayField,e.target.value,true);if(e.target.dataset&&String(e.target.dataset.filter||'').startsWith('replay.')){field(e.target.dataset.filter.slice(7),e.target.value,true);e.stopImmediatePropagation();}});
  window.twinReplayReceive=receive;window.twinReplayContinue=token=>guard.continue(token);
- const api={view,key,receive,field,handle,isActive:()=>state.active||state.preparing,leave:(title,run)=>guard.request(title,run),cancelExit,render:()=>renderPanel(view()),resetQuery(){queried=false;notice='';errors={};pendingOrder='';},guard};window.twinReplayUI=api;return api;
+ const api={view,key,receive,field,handle,isActive:()=>state.active||state.preparing,leave:(title,run)=>guard.request(title,run),cancelExit,render:selectors=>renderPanel(view(),selectors),resetQuery(){queried=false;notice='';errors={};pendingOrder='';},guard};window.twinReplayUI=api;return api;
 }
 window.TwinReplay={install,renderPanel,createExitDialog,esc,icon};
 })();

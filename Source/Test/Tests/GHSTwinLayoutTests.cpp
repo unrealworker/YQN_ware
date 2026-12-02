@@ -2,6 +2,23 @@
 #include "../GHSTwinLayout.h"
 #include "../GHSTwinViewport.h"
 #include "GHSAutomationTestFlags.h"
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGHSTwinActionPanelWidth,"GHS.TwinUI.Layout.TraceActionPanelWidth",GHSAutomationTests::ApplicationContextMask|EAutomationTestFlags::ProductFilter)
+bool FGHSTwinActionPanelWidth::RunTest(const FString&)
+{
+    FGHSTwinPanelMotion Motion;
+    Motion.bWide=true;
+    const FVector2D Desktop(1920,1080),Narrow(840,700);
+    const auto Layout=Motion.LayoutFor(Desktop);
+    TestEqual(TEXT("Action records allocate 936 content and 78 navigation units"),Layout.PanelSize.X,1014.);
+    TestTrue(TEXT("The last scene pixel is before x906"),Layout.IsScenePoint({905,480})&&!Layout.IsScenePoint({906,480}));
+    TestEqual(TEXT("Transport consumes the remaining scene width"),Motion.ReplayTransportSize(Desktop).X,906.);
+    TestEqual(TEXT("Scene controls follow the revised right edge"),Motion.SceneControlsPosition(Desktop).X,846.);
+    TestEqual(TEXT("A collapsed wide panel restores the full scene"),Motion.LayoutFor(Desktop,true).SceneSize.X,1920.);
+    TestTrue(TEXT("Narrow bottom sheet uses its existing layout"),Motion.LayoutFor(Narrow).PanelSize.Equals(FGHSTwinLayout::Calculate(Narrow).PanelSize));
+    Motion.bWide=false;
+    TestEqual(TEXT("Leaving action records restores standard width"),Motion.LayoutFor(Desktop).PanelSize.X,588.);
+    return true;
+}
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGHSTwinDesktopScale,"GHS.TwinUI.Layout.HighResolutionUsesDesignCoordinates",GHSAutomationTests::ApplicationContextMask|EAutomationTestFlags::ProductFilter)
 bool FGHSTwinDesktopScale::RunTest(const FString&)
 {
@@ -190,6 +207,19 @@ bool FGHSRoofInspectionLayout::RunTest(const FString&)
         TestTrue(TEXT("Top and side remain navigable without invisible GHS header"),Layout.IsScenePoint(FVector2D(1,1)) && Layout.IsScenePoint(View.LogicalSize-FVector2D(1,1)));
         TestFalse(TEXT("Outside viewport remains excluded"),Layout.IsScenePoint(View.LogicalSize));
     }
+    return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGHSTwinReplayTransportEdges,"GHS.TwinUI.Layout.ReplayUsesEntireSceneFoot",GHSAutomationTests::ApplicationContextMask|EAutomationTestFlags::ProductFilter)
+bool FGHSTwinReplayTransportEdges::RunTest(const FString&)
+{
+    FGHSTwinPanelMotion Motion;
+    const FVector2D Desktop(1920,1080),Narrow(600,900);
+    TestTrue(TEXT("Design transport spans the desktop scene edge to edge"),Motion.ReplayTransportSize(Desktop).Equals(FVector2D(1332,166)));
+    TestTrue(TEXT("Transport rests on the bottom of the desktop scene"),Motion.ReplayTransportPosition(Desktop).Equals(FVector2D(0,914)));
+    TestEqual(TEXT("Portrait transport rests above the business sheet"),Motion.ReplayTransportPosition(Narrow).Y+166,FGHSTwinLayout::Calculate(Narrow).PanelPosition.Y);
+    Motion.Advance(.42f,true);
+    TestEqual(TEXT("Closed drawer releases its full screen width"),Motion.ReplayTransportSize(Desktop).X,Desktop.X);
+    TestEqual(TEXT("Closed sheet releases its full screen height"),Motion.ReplayTransportPosition(Narrow).Y+166,Narrow.Y);
     return true;
 }
 #endif

@@ -140,7 +140,7 @@ test('order replay query is independent of live device telemetry and does not re
   app.window.twinReceive(snapshot([device(),{...device('AGV-08'),status:'fault'}]));
   assert.equal(metrics(app).htmlBuilds,before);
   app.window.twinReceive(snapshot([{...device(),status:'offline',location:'C 区'},device('AGV-08')]));
-  assert.equal(metrics(app).htmlBuilds,before);assert.ok(app.html().includes('选择时间段'));
+  assert.equal(metrics(app).htmlBuilds,before);assert.ok(app.html().includes('选择回放时段'));
 });
 
 test('diagnostic bridge opt-out cancels an already scheduled report',()=>{
