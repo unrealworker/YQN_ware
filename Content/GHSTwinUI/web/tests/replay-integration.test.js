@@ -3,18 +3,27 @@ const assert=require('node:assert/strict');
 const {boot}=require('./harness');
 const active={active:true,playing:true,time:230,duration:3600,rate:1,startUtc:'2026-10-23T16:00:00.000Z',endUtc:'2026-10-23T17:00:00.000Z',orderId:'TEST-OUT-001',devices:[{id:'REPLAY-FORK-01',type:'forklift',title:'人工叉车',state:'pickup',visible:true}],events:[],markers:[]};
 function replay(){const a=boot();assert.equal(typeof a.window.twinReplayReceive,'function','Production replay is not wired');a.window.twinReplayReceive(active);a.flush();return a;}
-test('exit confirmation shows the destination, actual order and paused Los Angeles clock',()=>{
+test('exit confirmation distinguishes leaving for a destination from ending at the trace entry',()=>{
  const a=replay(),modal=a.elements['replay-exit-modal'];
  a.window.twinReplayReceive({...active,playing:false,exitPending:true,exitTitle:'停止追溯并前往库存？',exitActionLabel:'停止并前往库存'});
  assert.equal(modal.hidden,false);
  assert.match(modal.innerHTML,/停止追溯并前往库存？/);
- assert.match(modal.innerHTML,/停止后将恢复进入追溯前的场景，并前往库存。/);
- assert.match(modal.innerHTML,/TEST-OUT-001/);assert.match(modal.innerHTML,/09:03:50&nbsp; PDT/);
+ assert.match(modal.innerHTML,/停止后将恢复原场景，并前往库存。/);
+ assert.match(modal.innerHTML,/选择继续，将恢复此前的播放状态。/);
  a.window.twinReplayReceive({...active,exitPending:false});assert.equal(modal.hidden,true);
  a.window.twinReplayReceive({...active,startUtc:'2026-11-01T08:30:00Z',time:3600,playing:false,exitPending:true,exitTitle:'停止追溯？',exitActionLabel:'停止并恢复场景'});
- assert.match(modal.innerHTML,/01:30:00&nbsp; PST/);assert.doesNotMatch(modal.innerHTML,/并前往/);
+ assert.match(modal.innerHTML,/结束本次追溯？/);assert.match(modal.innerHTML,/结束并恢复场景/);assert.match(modal.innerHTML,/返回追溯入口/);
  a.listeners.keydown({key:'Escape'});a.listeners.keydown({key:'Escape'});
  assert.equal(a.commands.filter(c=>c.action==='replayExitCancel').length,1);
+});
+test('short ranges explain the disabled search, indexed results preserve the selected time for editing and reset when playback ends',()=>{
+ const a=boot();a.window.twinNavigate('trace');const r=a.window.twinReplayUI;
+ r.field('start','2026-10-23T05:00:00');r.field('end','2026-10-23T05:30:00');a.flush();
+ assert.match(a.html(),/时间范围至少 1 小时，请调整结束时间/);assert.match(a.html(),/data-replay-action="query" disabled/);
+ r.handle('duration',{hours:1});r.handle('query');a.flush();assert.match(a.html(),/修改时段/);assert.match(a.html(),/05:00 – 06:00/);assert.doesNotMatch(a.html(),/选择回放时段/);
+ r.handle('range');a.flush();assert.match(a.html(),/选择回放时段/);assert.match(a.html(),/2026-10-23T05:00/);
+ r.handle('query');r.receive({...active,eventsWindow:{start:0,end:720}});r.receive({active:false});a.flush();
+ assert.match(a.html(),/选择回放时段/);assert.equal(r.view().tab,'devices');
 });
 test('native viewport hosts exactly one exit dialog and confirms the pending operation once',()=>{
  const hosted=boot({search:'?replayExitHost=viewport'});

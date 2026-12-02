@@ -20,7 +20,7 @@ function rangeField(side,label,q,errors){
  const value=q[side],choices=C.localCandidates(value),offset=q[side+'Offset'],error=errors[side];
  const inputId='replay-'+side,errorId=inputId+'-help';
  const ambiguity=choices.length>1?'<label class="replay-offset-label" for="filter-replay-'+side+'Offset">重复时间的 UTC 偏移</label>'+window.TwinDropdown.render('replay.'+side+'Offset',offset,[['','请选择 PDT / PST'],...choices.map(x=>[x.name,x.label])]):'';
- return '<div class="replay-field"><label for="'+inputId+'">'+label+'</label><div class="replay-date-control">'+icon('calendar')+'<span class="replay-date-value" aria-hidden="true">'+esc(value.slice(0,16).replace(/-/g,'.').replace('T','　'))+'</span><input id="'+inputId+'" type="datetime-local" step="1" data-replay-field="'+side+'" value="'+esc(value)+'"'+(error?' aria-invalid="true" aria-describedby="'+errorId+'"':'')+'></div>'+ambiguity+(error?'<small id="'+errorId+'" class="replay-error">'+esc(error)+'</small>':'')+'</div>';
+ return '<div class="replay-field"><label for="'+inputId+'">'+label+'</label><div class="replay-date-control'+(error?' invalid':'')+'">'+icon('calendar')+'<span class="replay-date-value" aria-hidden="true">'+esc(value.slice(0,16).replace(/-/g,'.').replace('T','　'))+'</span><input id="'+inputId+'" type="datetime-local" step="1" data-replay-field="'+side+'" value="'+esc(value)+'"'+(error?' aria-invalid="true" aria-describedby="'+errorId+'"':'')+'></div>'+ambiguity+'</div>';
 }
 function renderPanel(ui,selectors=''){
  const s=ui.state,q=ui.query;
@@ -29,17 +29,22 @@ function renderPanel(ui,selectors=''){
  const offset=valid.startOffset||q.startOffset||'';
  let html='<div class="replay-panel replay-query"><header class="replay-head"><h1>订单追溯</h1></header>';
  if(selectors)html+='<section class="replay-card replay-source">'+selectors+'</section>';
- html+='<section class="replay-card replay-period"><div class="replay-section-title"><h2>选择回放时段</h2><span>至少 1 小时</span></div>'+
+ if(!ui.queried)html+='<section class="replay-card replay-period"><div class="replay-section-title"><h2>选择回放时段</h2><span>至少 1 小时</span></div>'+
   '<div class="replay-zone">仓库当地时间 · 洛杉矶 '+esc(offset)+'</div><div class="replay-range-fields">'+
   rangeField('start','开始时间',q,ui.errors)+rangeField('end','结束时间',q,ui.errors)+'</div>'+
+  Object.entries(ui.errors).map(([side,error])=>'<p class="replay-range-error" id="replay-'+esc(side)+'-help" role="alert">'+esc(side==='end'&&valid.duration>0&&valid.duration<3600?'时间范围至少 1 小时，请调整结束时间。':error)+'</p>').join('')+
   '<div class="replay-quick" aria-label="快捷时长">'+[1,2,4].map(h=>button(h+' 小时','duration','data-hours="'+h+'" aria-pressed="'+(valid.ok&&valid.duration===h*3600)+'"')).join('')+'</div>'+
-  button(icon('search')+'索引订单','query','',true)+'</section>';
+  button(icon('search')+'索引订单','query',valid.ok?'':'disabled',true)+'</section>';
  if(s.error)html+='<div role="alert" class="replay-error-box">'+esc(s.error)+'</div>';
  if(ui.notice)html+='<p role="status" class="replay-notice">'+esc(ui.notice)+'</p>';
  if(ui.queried){
   const orders=C.orders();
-  html+='<section class="replay-card"><div class="replay-section-title"><h2>测试订单</h2><span>'+orders.length+' 个</span></div><div class="replay-order-list">';
-  html+=orders.map(o=>'<div class="replay-order"><strong>'+esc(o.id)+'</strong>'+button(ui.pendingOrder===o.id?'正在准备…':'开始回放','start','data-id="'+esc(o.id)+'"'+(ui.pendingOrder?' disabled':''))+'</div>').join('');
+  const first=q.start.slice(0,10),last=q.end.slice(0,10);
+  const dates=(first===last?first:first+' – '+last).replace(/-/g,'.');
+  const zone=valid.startOffset===valid.endOffset?offset:valid.startOffset+' / '+valid.endOffset;
+  html+='<section class="replay-selected-period"><div><small>'+esc(dates+' · '+zone)+'</small><strong>'+esc(q.start.slice(11,16)+' – '+q.end.slice(11,16))+'</strong></div>'+button('修改时段','range',ui.pendingOrder?'disabled':'')+'</section>';
+  html+='<section class="replay-card replay-results"><div class="replay-section-title"><h2>测试订单</h2><span>'+orders.length+' 个</span></div><div class="replay-order-list">';
+  html+=orders.map(o=>'<div class="replay-order"><strong>'+esc(o.id)+'</strong>'+button(ui.pendingOrder===o.id?'正在准备…':'开始回放'+icon('play'),'start','data-id="'+esc(o.id)+'"'+(ui.pendingOrder?' disabled':''))+'</div>').join('');
   html+='</div></section>';
  }
  return html+'</div>';
@@ -147,21 +152,17 @@ function createExitDialog(element,choose){
   const action=s.exitActionLabel||'停止并恢复场景';
   const prefix='停止并前往';
   const destination=action.startsWith(prefix)?action.slice(prefix.length):'';
-  const title=s.exitTitle||'停止追溯？';
-  const pausedMs=Date.parse(s.startUtc)+s.time*1000;
-  const zone=Number.isFinite(pausedMs)?C.offsetLabel(new Date(Math.floor(pausedMs/1000)*1000).toISOString()).split(' ')[0]:'';
-  const clock=C.dateText(s.startUtc,s.time,false);
-  const next=JSON.stringify([title,action,s.orderId,clock,zone]);
+  const title=destination?(s.exitTitle||'停止追溯并前往'+destination+'？'):'结束本次追溯？';
+  const confirm=destination?action:'结束并恢复场景';
+  const next=JSON.stringify([title,confirm]);
   if(next===signature)return;
   if(!signature){previousFocus=document.activeElement;element.classList.remove('replay-exit-keyboard');}
   signature=next;submitted=false;element.hidden=false;
-  const copy='停止后将恢复进入追溯前的场景'+(destination?'，并前往'+destination:'')+'。';
-  const recordIcon='<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 1-8.3 5.5M3 4v5h5M12 7v5l3 2"/></svg>';
+  const copy=destination?'停止后将恢复原场景，并前往'+(destination==='总览'?'仓库总览':destination)+'。':'结束后将恢复原场景，并返回追溯入口。';
   element.innerHTML='<section class="replay-exit-card" role="alertdialog" aria-modal="true" aria-labelledby="replay-exit-title" aria-describedby="replay-exit-copy">'+
-   '<header class="replay-exit-head"><h2 id="replay-exit-title">'+esc(title)+'</h2><span class="replay-exit-status">'+icon('pause')+'已暂停</span></header>'+
-   '<div class="replay-exit-record"><span class="replay-exit-record-icon">'+recordIcon+'</span><strong>'+esc(s.orderId||'—')+'</strong><time>'+esc(clock)+(zone?'&nbsp; '+esc(zone):'')+'</time></div>'+
-   '<p id="replay-exit-copy">'+esc(copy)+'<br>继续追溯将恢复原来的播放状态。</p>'+
-   '<footer class="replay-exit-actions"><button type="button" data-exit-choice="cancel-exit">继续追溯</button><button type="button" data-exit-choice="confirm-exit">'+esc(action)+'</button></footer></section>';
+   '<h2 id="replay-exit-title">'+esc(title)+'</h2>'+
+   '<p id="replay-exit-copy">'+esc(copy)+'<br>选择继续，将恢复此前的播放状态。</p>'+
+   '<footer class="replay-exit-actions"><button type="button" data-exit-choice="cancel-exit">继续追溯</button><button type="button" data-exit-choice="confirm-exit">'+esc(confirm)+'</button></footer></section>';
   const first=element.querySelector('button');if(first)first.focus();
  };
 }
@@ -177,8 +178,8 @@ function install(options){
  const externalExit=/(?:^|[?&])replayExitHost=viewport(?:&|$)/.test(window.location.search);
  const exitElement=document.getElementById('replay-exit-modal');
  const modal=!externalExit&&exitElement?createExitDialog(exitElement,action=>handle(action)):null;
- function receive(value){const next=C.normalizeState(value);if(!next)return;const was=state;state=next;if(next.eventsWindow&&JSON.stringify(next.eventsWindow)!==JSON.stringify(was.eventsWindow))tab='events';guard.receive(next);if(was.exitPending&&!next.exitPending&&next.active&&options.onCancelled)options.onCancelled();if(next.active||next.preparing||next.error)pendingOrder='';if((next.active||next.preparing)&&!was.active&&!was.preparing&&options.onEnter)options.onEnter();if(was.active&&!next.active&&!next.preparing)queried=true;if(modal)modal(state);const k=key();if(k!==lastKey){lastKey=k;changed();}}
- function field(name,value,commit=true){if(!Object.prototype.hasOwnProperty.call(query,name))return;query[name]=value;if(name==='start'||name==='end')query[name+'Offset']='';queried=false;pendingOrder='';errors={};notice='';if(commit)changed();}
+ function receive(value){const next=C.normalizeState(value);if(!next)return;const was=state;state=next;if(next.eventsWindow&&JSON.stringify(next.eventsWindow)!==JSON.stringify(was.eventsWindow))tab='events';guard.receive(next);if(was.exitPending&&!next.exitPending&&next.active&&options.onCancelled)options.onCancelled();if(next.active||next.preparing||next.error)pendingOrder='';if((next.active||next.preparing)&&!was.active&&!was.preparing&&options.onEnter)options.onEnter();if(was.active&&!next.active&&!next.preparing){queried=false;tab='devices';notice='';}if(modal)modal(state);const k=key();if(k!==lastKey){lastKey=k;changed();}}
+ function field(name,value,commit=true){if(!Object.prototype.hasOwnProperty.call(query,name))return;query[name]=value;if(name==='start'||name==='end')query[name+'Offset']='';queried=false;pendingOrder='';errors=commit?C.validateRange(query.start,query.end,query.startOffset,query.endOffset).errors:{};notice='';if(commit)changed();}
  function handle(action,data={}){switch(action){
  case'query':{const result=C.validateRange(query.start,query.end,query.startOffset,query.endOffset);errors=result.errors;queried=result.ok;notice='';changed();break;}
  case'duration':{const r=C.resolve(query.start,query.startOffset);if(r.error){errors={start:r.error};changed();break;}const end=r.choice.ms+Number(data.hours)*3600000;query.end=C.localText(end);query.endOffset=C.localCandidates(query.end).find(c=>c.ms===end).name;errors={};queried=false;changed();break;}
