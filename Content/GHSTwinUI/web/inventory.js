@@ -27,7 +27,7 @@ const checkLink=key=>invAction(warehouseNames[key],'warehouse-check','data-id="'
 const percentage=(value,total,places=1)=>Number.isFinite(value)&&total>0?(value===0?'0':(100*value/total).toFixed(places))+'%':'—';
 const locationParts=s=>[['有货',s?.occupiedCount,'#2569F0'],['无库存',s?.emptyCount,'#D8E3FC'],['待核验',s?.unknownCount,'#A2A6AF']].map(([label,value,color])=>({label,value,color}));
 const overviewIconPaths={
- refresh:'M20 7v5h-5 M4 17v-5h5 M5 8a8 8 0 0 1 13-3l2 3 M19 16a8 8 0 0 1-13 3l-2-3',
+ refresh:'M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8 M21 3v5h-5 M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16 M3 21v-5h5',
  open:'M6 18 18 6 M6 6h12v12',next:'m9 18 6-6-6-6'
 };
 function overviewAction(title,action,attributes,icon){

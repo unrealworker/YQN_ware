@@ -63,8 +63,27 @@
 .loc-rack .loc-rack-info .inventory-field{min-height:63px}
 .loc-rack .loc-rack-info .inventory-field+.inventory-field{border-top:1px solid #e6e7ea}
 .loc-rack .loc-updated{padding:0 2px}.loc-record .inv-extended{font-size:15px}
-.loc-list .inv-heading{height:41px}.loc-list .inv-heading h1{font-size:23px}
-.loc-list .inv-heading .inv-action{width:125px}
+.loc-list .inv-heading{height:41px;padding-right:0}.loc-list .inv-heading h1{font-size:23px}
+.loc-list .inv-heading .inv-action {
+  display: inline-grid;
+  grid-template-columns: 16px 1fr;
+  align-items: center;
+  align-self: flex-start;
+  flex: none;
+  width: 125px;
+  height: 39px;
+  margin-top: -1px;
+  padding: 0 8px 0 14px;
+  border-radius: 20px;
+  background: white;
+  font-family: 'Noto Sans SC','Microsoft YaHei UI',GHSCJK,sans-serif;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 22px;
+  text-align: center;
+  white-space: nowrap;
+}
+.loc-list .inv-heading .inv-action .icon { display: block; width: 16px; height: 16px; stroke-width: 2; }
 .loc-list .inv-card,.loc-list .loc-summary{padding:14px 18px 18px}
 .loc-list .inventory-search{margin-top:15px}
 .loc-list .inventory-search input{height:43px;border:0;background:#f5f7fc;font-size:17px}
@@ -88,7 +107,6 @@
  .loc-record .loc-code,.loc-candidate strong{font-size:21px}
  .loc-record .inv-metric,.loc-rack .inv-coordinates>div{padding:9px}
  .loc-rack .inv-coordinates strong{font-size:24px}
- .loc-list .inv-heading .inv-action{min-width:84px;width:auto}
  .loc-record .inventory-field strong{font-size:14px}
 }
 .loc-glyph{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
