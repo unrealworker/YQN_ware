@@ -25,7 +25,7 @@ START = time.monotonic()
 world = pc = pawn = widget = handle = None
 step = 0
 current_size = (1920, 1080)
-pending_capture = title_watch = filter_watch = None
+pending_capture = title_watch = None
 rack_geometry = None
 initial_resize_requested = None
 result = dict(success=False, checks=[], captures=[], assets_saved=False,
@@ -139,7 +139,7 @@ def layout_ready():
     assert not widget.is_scene_point(unreal.Vector2D(panel.x+size.x*.5, panel.y+size.y*.5))
     record('responsive_layout', resolution=list(current_size), panel=[panel.x, panel.y, size.x, size.y],
            expected_title_path=[32, header()+25], expected_title=[32, header()+50],
-           expected_filter_row=[32, header()+147, 96, 40, 104])
+           has_scene_filter_row=False)
 
 
 def select_agv():
@@ -201,48 +201,11 @@ def reset_ready():
     record('visible_reset_restores_overview_and_clears_all_selection', pose=pose())
 
 
-def filter_start(index):
-    global filter_watch
-    before = poi()
-    assert 'pointFilter' in before, 'Native POI report needs pointFilter diagnostic to verify empty filtered results'
-    x, y = 32+index*104+48, header()+147+20
-    assert widget.handle_chrome_click(unreal.Vector2D(x, y)), ('New filter button is not clickable', index, x, y)
-    filter_watch = dict(index=index, expected=('all', 'rack', 'truck', 'charger')[index],
-                        before_builds=before['performance']['candidateBuilds'], started=time.monotonic())
-
-
-def filter_ready():
-    report = poi()
-    if report['performance']['candidateBuilds'] <= filter_watch['before_builds'] or time.monotonic()-filter_watch['started'] < .25:
-        return False
-    expected = filter_watch['expected']
-    assert report['pointFilter'] == expected, (expected, report)
-    if expected != 'all':
-        assert all(row['icon'] == expected or row['id'] == selected() for row in report['labels']), (expected, report['labels'])
-    else:
-        assert report['performance']['candidateCount'] > 1, 'All filter unexpectedly lost the point catalogue'
-    before = report['pointFilter']
-    for gap in range(3):
-        assert not widget.handle_chrome_click(unreal.Vector2D(32+gap*104+96+4, header()+147+20)), '8px filter gap still changes filter'
-    for index in range(4):
-        assert not widget.handle_chrome_click(unreal.Vector2D(20+index*104+48, header()+84)), 'Old filter row still accepts clicks'
-    assert poi()['pointFilter'] == before, 'Gap or old filter row changed filter state'
-    record('filter_'+expected+'_and_noninteractive_gaps', resolution=list(current_size),
-           visible_labels=report['labels'], candidate_count=report['performance']['candidateCount'])
-
-
-def check_hidden_filters():
-    assert current_size == (600, 900) or current_size == (800, 480)
-    before = poi()
-    panel, size = widget.get_panel_visual_position(), widget.get_panel_visual_size()
-    for index in range(4):
-        for offset in (20, 39):
-            point = unreal.Vector2D(32+index*104+48, header()+147+offset)
-            assert not widget.handle_chrome_click(point), ('Hidden filter still accepts clicks', current_size, index, offset)
-            if panel.x <= point.x < panel.x+size.x and panel.y <= point.y < panel.y+size.y:
-                assert not widget.is_scene_point(point), ('Hidden filter position leaks through bottom panel', current_size, point)
-    assert poi()['pointFilter'] == before['pointFilter']
-    record('hidden_filter_row_has_no_hit_targets_or_panel_input_leak', resolution=list(current_size))
+def check_removed_filters():
+    for i in range(4):
+        point = unreal.Vector2D(20+i*94+44, header()+34)
+        assert not widget.handle_chrome_click(point), ('Removed filter intercepted click', current_size, point)
+    record('former_filter_targets_release_input', resolution=list(current_size))
 
 
 def check_poi_clearance():
@@ -256,8 +219,6 @@ def check_poi_clearance():
     scene_width = current_size[0] if current_size[0] < 900 else panel.x
     scene_height = panel.y-header() if current_size[0] < 900 else current_size[1]-header()
     protected = [('heading', (24, header()+16, 220, 80))]
-    if scene_width > 660 and scene_height >= 195:
-        protected.append(('filters', (24, header()+108, 424, 87)))
     stats = result['poi_clearance']
     stats['frames'] += 1
     for label in poi()['labels']:
@@ -377,17 +338,14 @@ steps = [('discover', discover), ('layout', layout_ready), ('rack_geometry', ins
          ('selection_ready', selected_ready), ('agv_capture', lambda: capture('agv01')),
          ('static_title_input', title_input), ('static_title_settled', title_settled),
          ('reset_button', reset_button), ('reset_ready', reset_ready)]
-for index in range(4):
-    steps += [(f'filter_{index}_click', lambda i=index: filter_start(i)), (f'filter_{index}_ready', filter_ready)]
-steps += [('filter_restore_all', lambda: filter_start(0)), ('filter_restore_ready', filter_ready),
-          ('racks', rack_view), ('racks_ready', rack_ready), ('racks_capture', lambda: capture('racks')),
+steps += [('removed_filter_input', check_removed_filters), ('racks', rack_view), ('racks_ready', rack_ready), ('racks_capture', lambda: capture('racks')),
           ('overview_again', overview), ('overview_ready', reset_ready)]
 for width, height in ((1366, 768), (600, 900), (800, 480)):
     steps += [(f'resize_{width}', lambda w=width, h=height: resize(w, h)),
               (f'layout_{width}', layout_ready), (f'overview_{width}', overview),
               (f'overview_{width}_ready', reset_ready), (f'region_anchor_{width}', check_region_anchor)]
     if width in (600, 800):
-        steps += [(f'filters_hidden_{width}', check_hidden_filters)]
+        steps += [(f'removed_filter_input_{width}', check_removed_filters)]
     steps += [(f'capture_{width}', lambda: capture('overview'))]
 
 

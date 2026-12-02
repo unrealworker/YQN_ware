@@ -233,7 +233,6 @@ private:
     float PanelVisibilityProgress = 1.f;
     FGHSTwinPanelMotion PanelMotion;
     FString Density = TEXT("auto");
-    FString PointFilter = TEXT("all");
     FString ActiveRegionId;
     FString SearchQuery,PendingSearchText,LastSearchState,SearchClientId;
     TArray<FGHSTwinSearchResult> SearchResults;

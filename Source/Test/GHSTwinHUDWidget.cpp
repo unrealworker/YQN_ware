@@ -856,13 +856,6 @@ bool UGHSTwinHUDWidget::HandleChromeClick(FVector2D Position)
     }
     if(FGHSTwinHeaderLayout::Calculate(ViewSize.X).IsPanelButton(Position))
     { SetPanelCollapsed(!bPanelCollapsed); return true; }
-    const int32 TypeIndex=UsesGHSScene() && IsInteriorAvailable() && !IsReplayActive()?FGHSTwinSceneChrome::FilterAt(Position,Layout):INDEX_NONE;
-    if(TypeIndex!=INDEX_NONE)
-    {
-        PointFilter=TypeIndex==1?TEXT("rack"):TypeIndex==2?TEXT("truck"):TypeIndex==3?TEXT("charger"):TEXT("all");
-        POICadence.Invalidate();
-        return true;
-    }
     return false;
 }
 bool UGHSTwinHUDWidget::HandleSceneClick(FVector2D Position)
@@ -1152,7 +1145,6 @@ void UGHSTwinHUDWidget::RebuildPOICandidates(bool bAggregate)
     auto Points=SceneData.Points();
     if(!SelectedId.IsEmpty() && !Points.ContainsByPredicate([this](const FGHSTwinPoint& P){return P.Id==SelectedId;}))
     { FVector Location; if(SceneData.ResolvePoint(SelectedId,Location)) Points.Add({SelectedId,TEXT("选中物料"),TEXT("material"),TEXT("scene"),Location,false}); }
-    Points.RemoveAll([this](const FGHSTwinPoint& P){return P.Id!=SelectedId && PointFilter!=TEXT("all") && P.Kind!=PointFilter;});
     if(bAggregate)
     {
         TMap<FString,FGHSTwinPoint> Groups; TMap<FString,int32> Counts; TArray<FGHSTwinPoint> Chosen;
@@ -1239,7 +1231,6 @@ void UGHSTwinHUDWidget::UpdateVisiblePOIs(float DeltaSeconds,bool bRelayout)
         {
             At=Original+FVector2D(0,Attempt==0?0:((Attempt+1)/2)*60*(Attempt%2?-1:1));
             Overlap=!Layout.IsScenePoint(At) || !Layout.IsScenePoint(At+Size) || At.Y<Layout.HeaderHeight+66;
-            Overlap|=FGHSTwinSceneChrome::Overlaps(At,Size,Layout);
             if(Inside(Screen,At-FVector2D(14,14),Size+FVector2D(28,28))) Overlap=true;
             if(!Selected && bSelectedScreenBoundsValid && At.X<SelectedMax.X && At.X+Size.X>SelectedMin.X && At.Y<SelectedMax.Y && At.Y+Size.Y>SelectedMin.Y) Overlap=true;
             for(int32 ExistingIndex:VisibleLabels)
@@ -1251,9 +1242,8 @@ void UGHSTwinHUDWidget::UpdateVisiblePOIs(float DeltaSeconds,bool bRelayout)
         }
         if(Overlap && !Selected) continue;
         // Check the final smoothed point against the same view and UI constraints as placement.
-        if(FGHSTwinSceneChrome::Overlaps(At,Size,Layout)) continue;
         if(auto* Previous=PreviousPositions.Find(L.Id)) At=GHSHUDMotion::FollowPosition(*Previous,At,DeltaSeconds);
-        if(FGHSTwinSceneChrome::Overlaps(At,Size,Layout) || !Layout.IsScenePoint(At) || !Layout.IsScenePoint(At+Size)) continue;
+        if(!Layout.IsScenePoint(At) || !Layout.IsScenePoint(At+Size)) continue;
         bool bCovered=false;
         for(const int32 ExistingIndex:VisibleLabels)
         {
@@ -1301,7 +1291,7 @@ FString UGHSTwinHUDWidget::GetPOIReport() const
         Items.Add(MakeShared<FJsonValueObject>(Item));
     }
     auto Root=MakeShared<FJsonObject>(); Root->SetArrayField(TEXT("labels"),Items); Root->SetNumberField(TEXT("selectionStroke"),6);
-    Root->SetStringField(TEXT("pointFilter"),PointFilter);Root->SetStringField(TEXT("warehouseId"),ActiveWarehouseId);
+    Root->SetStringField(TEXT("warehouseId"),ActiveWarehouseId);
     Root->SetBoolField(TEXT("replay"),IsReplayActive());
     Root->SetBoolField(TEXT("interiorAvailable"),IsInteriorAvailable());
     Root->SetStringField(TEXT("pendingNavigation"),PendingInteriorAction);
@@ -1446,18 +1436,6 @@ int32 UGHSTwinHUDWidget::NativePaint(const FPaintArgs& Args,const FGeometry& G,c
     Box(PanelIcon,FVector2D(17,16),FLinearColor::White,3,Ink,1.4);
     Line(PanelIcon+FVector2D(11,1),PanelIcon+FVector2D(11,15),Ink,1.4);
     Caption(Header.PanelButtonPosition+FVector2D(41,0),bPanelCollapsed?TEXT("展开面板"):TEXT("收起面板"),11,38,Ink);
-    if(UsesGHSScene() && IsInteriorAvailable() && !IsReplayActive() && FGHSTwinSceneChrome::FiltersVisible(Layout))
-    {
-        const TCHAR* Names[]={TEXT("全部设备"),TEXT("货架区域"),TEXT("装卸车辆"),TEXT("充电设施")};
-        const TCHAR* Filters[]={TEXT("all"),TEXT("rack"),TEXT("truck"),TEXT("charger")};
-        for(int I=0;I<4;++I)
-        {
-            const auto At=FGHSTwinSceneChrome::FilterPosition(Layout.HeaderHeight,I);
-            const bool Selected=PointFilter==Filters[I];
-            Box(At,FGHSTwinSceneChrome::FilterSize(),Selected?Pale:FLinearColor::White,16,Selected?Blue:EdgeColor);
-            Caption(At+FVector2D(13,0),Names[I],11,36,Selected?Blue:Ink);
-        }
-    }
     if(IsInteriorAvailable() && bSelectedScreenBoundsValid && Layout.IsScenePoint((SelectedScreenMin+SelectedScreenMax)*.5))
     {
         // Tick already projected the eight model corners for POI avoidance.

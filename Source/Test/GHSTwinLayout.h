@@ -48,31 +48,6 @@ struct FGHSTwinLayout
     }
 };
 
-/** Shared geometry for the non-interactive scene heading and native type filters. */
-struct FGHSTwinSceneChrome
-{
-    static constexpr float CornerRadius=15.f;
-    static FVector2D FilterPosition(double HeaderHeight,int32 Index)
-    { return FVector2D(20+Index*94,HeaderHeight+16); }
-    static FVector2D FilterSize() { return FVector2D(88,36); }
-    static bool Contains(FVector2D P,FVector2D At,FVector2D Size)
-    { return P.X>=At.X && P.Y>=At.Y && P.X<At.X+Size.X && P.Y<At.Y+Size.Y; }
-    static bool FiltersVisible(const FGHSTwinLayout& Layout)
-    { return Layout.SceneSize.X>=760 && Layout.SceneSize.Y>=104; }
-    static int32 FilterAt(FVector2D P,const FGHSTwinLayout& Layout)
-    {
-        if(FiltersVisible(Layout))
-            for(int32 I=0;I<4;++I) if(Contains(P,FilterPosition(Layout.HeaderHeight,I),FilterSize())) return I;
-        return INDEX_NONE;
-    }
-    static bool Overlaps(FVector2D At,FVector2D Size,const FGHSTwinLayout& Layout)
-    {
-        auto Intersects=[&](FVector2D P,FVector2D S)
-        { return At.X<P.X+S.X && At.X+Size.X>P.X && At.Y<P.Y+S.Y && At.Y+Size.Y>P.Y; };
-        return FiltersVisible(Layout) && Intersects(FilterPosition(Layout.HeaderHeight,0),FVector2D(370,36));
-    }
-};
-
 /** A full-width drawer; retargeting starts from the current visible position. */
 struct FGHSTwinPanelMotion
 {

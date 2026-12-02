@@ -57,7 +57,7 @@ bool FGHSTwinViewportCoordinates::RunTest(const FString&)
         const FVector2D ProjectedPixel(Pixels.X*.42,Pixels.Y*.53);
         const FVector2D Label=View.ToLogical(ProjectedPixel)-FVector2D(118,70);
         const FVector2D MousePixel=View.ToPixels(Label+FVector2D(118,21));
-        TestTrue(TEXT("Physical mouse hits the label positioned from a world projection"),FGHSTwinSceneChrome::Contains(View.ToLogical(MousePixel),Label,FVector2D(236,42)));
+        TestTrue(TEXT("Physical mouse hits the label positioned from a world projection"),FBox2D(Label,Label+FVector2D(236,42)).IsInside(View.ToLogical(MousePixel)));
         TestTrue(TEXT("Scene trace retains the exact physical mouse position"),View.ToPixels(View.ToLogical(MousePixel)).Equals(MousePixel,.0001));
         TestFalse(TEXT("Physical sidebar clicks stay outside scene hit region"),L.IsScenePoint(View.ToLogical(View.ToPixels(L.PanelPosition+L.PanelSize*.5))));
         const FGHSTwinPanelMotion Motion;
