@@ -130,7 +130,17 @@ h1:focus{outline:none}
  .warehouse-page{padding:.75rem}
  .card-footer{margin-top:1rem}
 }
-.spinner{display:inline-block;width:18px;height:18px;border:2px solid #c6d1e4;border-top-color:var(--blue);border-radius:50%;animation:entry-spin .75s linear infinite;flex-shrink:0}.back-button{position:fixed;inset:0;width:100%;height:100%;background:#fff;border:1px solid #d8e3f1;border-radius:7px;color:#234568;display:flex;align-items:center;justify-content:center;gap:10px;font-size:15px;transition:background-color 160ms var(--ease-standard)}.back-button:hover{background:#eef3ff}.back-button:active{background:#e1e9fc}.back-button[data-in-header=true]{justify-content:flex-start;background:#e0eaf8;border:0;border-radius:20px;color:#2569f0;font-size:15px;font-weight:500;line-height:22px;gap:9px;padding:0 12px;white-space:nowrap}.back-button svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7}.back-button[data-in-header=true]:hover{background:#d6e5fb;color:#2569f0}.back-button[data-in-header=true]:active{background:#cbdcf6}.back-button[data-in-header=true]:focus-visible{outline-color:#81a9ff;outline-offset:-3px}body[data-scene-visible=true] #portal{display:none}
+.spinner{display:inline-block;width:18px;height:18px;border:2px solid #c6d1e4;border-top-color:var(--blue);border-radius:50%;animation:entry-spin .75s linear infinite;flex-shrink:0}.back-button{position:fixed;inset:0;width:100%;height:100%;background:#fff;border:1px solid #d8e3f1;border-radius:7px;color:#234568;display:flex;align-items:center;justify-content:center;gap:10px;font-size:15px;transition:background-color 160ms var(--ease-standard)}.back-button:hover{background:#eef3ff}.back-button:active{background:#e1e9fc}
+/* In warehouse mode the browser surface itself is the 152 × 40 design button. */
+.back-button[data-in-header=true]{
+ --unit:calc(100vw / 152);
+ justify-content:flex-start;background:#e0eaf8;border:0;border-radius:100vh;color:#2569f0;
+ font-family:"Noto Sans SC","Microsoft YaHei",TwinChinese,sans-serif;
+ font-size:calc(15 * var(--unit));font-weight:500;line-height:calc(22 * var(--unit));
+ gap:calc(9 * var(--unit));padding:0 calc(12 * var(--unit));white-space:nowrap;
+}
+.back-button[data-in-header=true] svg{width:calc(18 * var(--unit));height:calc(18 * var(--unit))}
+.back-button svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7}.back-button[data-in-header=true]:hover{background:#d6e5fb;color:#2569f0}.back-button[data-in-header=true]:active{background:#cbdcf6}.back-button[data-in-header=true]:focus-visible{outline-color:#81a9ff;outline-offset:-3px}body[data-scene-visible=true] #portal{display:none}
 @keyframes entry-spin{to{transform:rotate(360deg)}}
 body[data-reduced=true] *,body[data-reduced=true] *::before,body[data-reduced=true] *::after{animation:none!important;transition:none!important}body[data-reduced=true] .warehouse-card:hover,body[data-reduced=true] .warehouse-card:active,body[data-reduced=true] .warehouse-card:hover .card-photo img,body[data-reduced=true] .warehouse-card:hover .card-arrow,body[data-reduced=true] .button:active,body[data-reduced=true] .header-button:active,body[data-reduced=true] .icon-button:active,body[data-reduced=true] .text-button:active{transform:none}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.warehouse-card:hover,.warehouse-card:active,.warehouse-card:hover .card-photo img,.warehouse-card:hover .card-arrow,.button:active,.header-button:active,.icon-button:active,.text-button:active{transform:none}}
