@@ -19,7 +19,7 @@
 <div class="list-section"><h3>可选仓库 <span id="count">0</span></h3><div class="filters"><select id="region" aria-label="仓库区域"><option value="">全部区域</option></select><label class="search"><svg><use href="#search-icon"/></svg><input id="search" type="search" placeholder="搜索仓库名称" aria-label="搜索仓库名称"></label></div><div id="warehouse-list"></div></div>
 </section>
 <section id="detail" class="panel-view" data-active="false" aria-hidden="true" inert>
-<button class="breadcrumb" id="clear"><svg><use href="#pin"/></svg><span id="breadcrumb">全球 / 北美 / 美国</span></button>
+<button class="breadcrumb" id="clear" aria-label="返回可选仓库"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></svg><span id="breadcrumb">全球 / 北美 / 美国</span></button>
 <article class="warehouse-card"><div class="photo-wrap"><img id="thumbnail" alt="仓库三维场景预览"></div><div class="card-title"><h3 id="name" tabindex="-1"></h3><span class="available"><i></i>已接入</span></div><p id="city"></p><p id="address"></p><div class="metrics"><div><small>现存数量</small><strong id="inventory">—</strong></div><div><small>库容占用</small><strong id="occupancy">—</strong></div></div><button id="enter" class="primary"><span class="state-slot"><i class="spinner"></i></span><span class="button-label">进入仓库</span><svg><use href="#chevron"/></svg></button></article>
 <div class="recent"><h3>最近访问</h3><div id="recent-list"></div><p id="recent-empty" class="list-hint">暂无最近访问</p></div>
 </section></div></aside>
