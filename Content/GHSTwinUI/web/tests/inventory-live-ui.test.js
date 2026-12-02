@@ -54,6 +54,13 @@ test('MPR only accepts its WMS directory, live details and overview metrics, inc
  assert.match(ui.renderWarehouseInfo('warehouses',directory),/MPR_NJ_US/);assert.doesNotMatch(ui.renderWarehouseInfo('warehouses',directory),/GHS_CA_US/);
  ui.setLiveClient({...client,warehouseId:'108'});assert.match(ui.renderList({}),/尚未连接/);
 });
+test('service availability and query readiness remain independent when a health endpoint fails',()=>{
+ const ui=view(null),source={completeThrough:null};
+ const a=ui.renderWarehouseInfo('healthLive',{parts:{healthLive:{data:{status:'ok'}},healthReady:{error:'HTTP 503'}}},source);
+ assert.match(a,/服务与数据源/);assert.match(a,/正常/);assert.match(a,/HTTP 503/);assert.doesNotMatch(a,/已加载|未就绪/);
+ const b=ui.renderWarehouseInfo('healthReady',{parts:{healthLive:{error:'HTTP 503'},healthReady:{data:{status:'ok',query_source_ready:false,apollo_config_loaded:true}}}},source);
+ assert.match(b,/HTTP 503/);assert.match(b,/未就绪/);assert.match(b,/已加载/);assert.doesNotMatch(b,/正常/);
+});
 test('cursor pages use live rows and preserve null codes; filters describe only the displayed page',async()=>{
  const cursors=[];
  const inventory=view({summary:async()=>summary,page:async(cursor,limit)=>{
@@ -64,7 +71,7 @@ test('cursor pages use live rows and preserve null codes; filters describe only 
  await finish();
  const first=inventory.renderList({page:1});
  assert.match(first,/整仓库位 3/);assert.match(first,/本页 1 个库位/);
- assert.doesNotMatch(first,/完整水位待核验|接口读取|北京时间/);assert.match(first,/data-id="91"/);
+ assert.doesNotMatch(first,/完整水位待核验|接口读取/);assert.match(first,/读取于 2026\.11\.30 16:00:00 北京时间/);assert.match(first,/data-id="91"/);
  assert.doesNotMatch(first,/库存快照/);
  inventory.renderList({page:2});await finish();
  const second=inventory.renderList({page:2});
@@ -127,7 +134,7 @@ test('floor selections check both area ID and code before rendering area totals'
  area='513';inventory.loadLocation('91',true);await finish();
  const result=inventory.renderFloorZone(selected);
  assert.match(result,/单托明细<\/span><strong>未提供/);assert.match(result,/全区有货/);
- assert.doesNotMatch(result,/接口读取|北京时间/);
+ assert.doesNotMatch(result,/接口读取/);assert.match(result,/2026\.11\.30 16:00:00 北京时间/);
  assert.match(result,/全区库存（件）/);assert.match(result,/>527</);
 });
 test('background refresh keeps the current detail visible, coalesces ticks and clears failed quantities',async()=>{

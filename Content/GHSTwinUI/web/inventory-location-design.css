@@ -1,0 +1,119 @@
+/* Location panels share the warehouse shell, with their own card spacing. */
+#page>.back:has(+ .loc-record){display:none}
+.loc-record,.loc-list{gap:16px;margin:0 -4px;color:#222}
+.loc-record .inv-card,.loc-list .inv-card,.loc-list .loc-summary{background:white;border-radius:14px}
+.loc-record .inv-heading{min-height:48px;padding:0 16px}
+.loc-record .inv-heading h1{font-size:25px}
+.loc-record .inv-action,.loc-list .inv-action{min-width:100px;height:40px;background:#f5f7fc;color:#2569f0;font-size:15px}
+.loc-record .inv-card{padding:12px 16px 19px}
+.loc-record .loc-identity .inv-sub{margin:12px 0 24px;font-size:15px}
+.loc-record .loc-code{display:block;font-size:25px;line-height:35px;overflow-wrap:anywhere}
+.loc-record .inv-metrics{padding:0;gap:0;min-height:104px;align-items:center;background:#f5f7fc;border-radius:12px}
+.loc-record .inv-metric{padding:7px 18px;gap:8px;border-radius:0}
+.loc-record .inv-metric+.inv-metric{border-left:1px solid #dce0e9}
+.loc-record .inv-metric span,.loc-record .inv-coordinates span{font-size:15px}
+.loc-record .inv-metric strong{font-size:29px}
+.loc-record .inventory-field{align-items:center;min-height:48px;font-size:15px}
+.loc-record .inventory-field strong{font-size:16px;font-weight:500}
+.loc-record .loc-identity{min-height:228px}
+.loc-record .section-head h2{font-size:20px}
+.loc-floor .loc-floor-info,.loc-vacant .loc-items{margin-top:3px}
+.loc-floor .loc-floor-info{padding-top:14px;min-height:264px}
+.loc-floor .loc-floor-info .section-head{margin-bottom:21px}
+.loc-floor .loc-items{margin-top:15px;min-height:180px;padding-top:13px}
+.loc-floor .loc-sku-bar{display:flex;height:10px;border-radius:5px;overflow:hidden;margin:14px 0 5px;background:#edf1f8}
+.loc-sku-bar i,.loc-floor .inv-stock-row>i{background:var(--group)}
+.loc-record .inv-stock-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:start;min-height:85px;padding:12px 0;cursor:pointer}
+.loc-record .inv-stock-row>i{width:9px;height:9px;border-radius:50%;margin:10px 0 0}
+.loc-record .inv-stock-row strong,.loc-record .inv-stock-row b{font-size:18px;color:#222}
+.loc-record .inv-stock-row small{font-size:15px;margin-top:7px}
+.loc-vacant .loc-items{min-height:211px;padding-top:14px}
+.loc-vacant .loc-empty{display:flex;align-items:center;gap:16px;min-height:108px;padding:14px 16px;margin-top:37px;border-radius:12px;background:#f5f7fc}
+.loc-empty>span{display:grid;place-items:center;width:46px;height:46px;background:#e0eaf8;color:#2569f0;border-radius:13px}
+.loc-empty strong{font-size:19px}.loc-empty p{font-size:15px;color:#636367;margin:6px 0 0}
+.loc-vacant .loc-empty-info{margin-top:22px;min-height:376px;padding-top:13px;display:flex;flex-direction:column}
+.loc-vacant .loc-empty-info .section-head,.loc-unmatched .loc-scene-selection .section-head{margin-bottom:25px}
+.loc-vacant .loc-empty-info .inventory-field{min-height:54px}
+.loc-record .loc-empty-info .inv-action,.loc-record .loc-scene-selection .inv-action{margin-top:auto;width:fit-content;min-width:137px}
+.loc-record .loc-unknown{min-height:208px;padding-top:42px}
+.loc-unmatched-status{display:flex;align-items:flex-start;gap:16px;background:#f5f7fc;border-radius:12px;min-height:147px;padding:18px}
+.loc-unmatched-status>.icon{width:26px;height:26px;color:#687384}
+.loc-unmatched-status strong{font-size:20px}
+.loc-unmatched-status p{width:fit-content;margin:26px 0 0;padding:5px 12px;background:#e8edf2;border-radius:16px;color:#515967;font-size:15px}
+.loc-unmatched .loc-scene-selection{display:flex;flex-direction:column;min-height:394px;margin-top:30px;padding-top:14px}
+.loc-unmatched .loc-scene-selection .inventory-field{min-height:59px}
+.loc-rack,.loc-list{margin:0 4px}
+.loc-rack .inv-heading,.loc-list .inv-heading{min-height:37px;padding:0 2px}
+.loc-rack .inv-heading h1{font-size:17px;color:#636367}
+.loc-rack .inv-heading .inv-action{height:32px;min-width:65px}
+.loc-rack .loc-identity{padding:16px 18px 22px;min-height:282px}
+.loc-rack .loc-code{font-size:31px;line-height:46px}
+.loc-rack .loc-identity .inv-sub{margin:6px 0 18px}
+.loc-rack .loc-identity h3{font-size:16px;margin:0 0 16px}
+.loc-rack .inv-coordinates{gap:9px}
+.loc-rack .inv-coordinates>div{min-height:104px;padding:12px 13px;gap:10px}
+.loc-rack .inv-coordinates strong{font-size:31px}
+.loc-rack .loc-rack-totals{min-height:197px;padding:16px}
+.loc-rack .loc-rack-totals .section-head{margin:0 0 23px}
+.loc-rack .loc-rack-totals .inv-metrics,.loc-list .loc-summary .inv-metrics{gap:15px;background:transparent;align-items:stretch}
+.loc-rack .loc-rack-totals .inv-metric,.loc-list .loc-summary .inv-metric{position:relative;padding:12px 16px;border-radius:12px;border:0;background:#f5f7fc}
+.loc-rack .loc-rack-totals .inv-metric{flex-direction:column-reverse;justify-content:flex-end;gap:11px}
+.loc-rack .loc-rack-totals .inv-metric strong{font-size:34px}
+.loc-rack .loc-rack-info{padding:0 20px}
+.loc-rack .loc-rack-info .inventory-field{min-height:63px}
+.loc-rack .loc-rack-info .inventory-field+.inventory-field{border-top:1px solid #e6e7ea}
+.loc-rack .loc-updated{padding:0 2px}.loc-record .inv-extended{font-size:15px}
+.loc-list .inv-heading{height:41px}.loc-list .inv-heading h1{font-size:23px}
+.loc-list .inv-heading .inv-action{width:125px}
+.loc-list .inv-card,.loc-list .loc-summary{padding:14px 18px 18px}
+.loc-list .inventory-search{margin-top:15px}
+.loc-list .inventory-search input{height:43px;border:0;background:#f5f7fc;font-size:17px}
+.loc-matches{margin-top:15px;padding:12px 14px;background:#f5f7fc;border-radius:12px}
+.loc-matches h3{margin:0 0 3px;font-size:13px;color:#626367}.loc-candidate{display:grid;width:100%;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px;padding:0;text-align:left;color:#222}
+.loc-candidate strong{font-size:22px;overflow-wrap:anywhere}
+.loc-candidate small{grid-column:1/-1;font-size:14px;color:#636367}
+.loc-query{display:grid;place-items:center;background:#2569f0;color:#fff;border-radius:18px;padding:8px 14px;font-size:15px}
+.loc-list .inventory-filters{height:42px;margin:22px 0 8px}.loc-list .inventory-filters .btn{font-size:15px}
+.loc-list .row-list{max-height:320px;min-height:73px}
+.loc-list .row-list>p{margin:16px 0;text-align:center;font-size:16px}
+.loc-list .inventory-pager{padding-top:11px;border-top:1px solid #e6e7ea}
+.loc-list .inventory-pager .btn{background:transparent;font-size:15px;padding:4px 0}
+.loc-list .inventory-pager span{background:#e0eaf8;color:#2569f0;border-radius:20px;padding:6px 20px;font-size:15px}
+.loc-list .loc-summary h2{margin-bottom:14px}
+.loc-list .loc-summary .inv-metric{min-height:91px;gap:8px}
+.loc-list .loc-summary .inv-metric strong{font-size:29px}
+.loc-list .inv-stock-distribution{margin:12px 0 7px;padding:10px 14px;border-radius:12px;background:#f5f7fc}
+.loc-list .loc-read{font-size:13px}
+@media(max-width:420px){
+ .loc-record .loc-code,.loc-candidate strong{font-size:21px}
+ .loc-record .inv-metric,.loc-rack .inv-coordinates>div{padding:9px}
+ .loc-rack .inv-coordinates strong{font-size:24px}
+ .loc-list .inv-heading .inv-action{min-width:84px;width:auto}
+ .loc-record .inventory-field strong{font-size:14px}
+}
+.loc-glyph{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.loc-metric-icon{position:absolute;right:13px;top:14px;display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:#e0eafa;color:#2569f0}
+.loc-metric-icon .loc-glyph{width:17px;height:17px}
+.loc-list .inventory-search{position:relative;display:block}
+.loc-list .inventory-search .loc-glyph{position:absolute;left:12px;top:12px;color:#626367}
+.loc-list .inventory-search input{padding-left:43px}
+.loc-list .loc-count{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%)}
+.loc-list>.inv-card:has(.inventory-filters){min-height:271px;display:flex;flex-direction:column}
+.loc-list .inventory-pager{margin-top:auto}
+.loc-list .inventory-pager span{background:#f5f7fc;color:#222}
+.loc-list .loc-matches{min-height:111px}
+.loc-list .loc-summary{min-height:310px}
+.loc-list .loc-summary .inv-metric{background:#fff}
+.loc-list .inv-stock-distribution{display:grid;gap:9px;background:white}
+.loc-list .inv-distribution-key{display:flex;justify-content:space-between}
+.loc-list .loc-read{margin-top:11px}
+.loc-vacant .loc-code,.loc-floor .loc-code{color:#2569f0}
+.loc-vacant .inv-metrics,.loc-floor .inv-metrics{background:#e0eaf8}
+.loc-floor .loc-floor-info .section-head{margin-bottom:12px}
+.loc-record .inventory-field{border:0}
+.loc-record .loc-identity .inv-metric strong{font-weight:500}
+.loc-rack .loc-rack-info .inventory-field+.inventory-field{border-top:1px solid #e6e7ea}
+.loc-unmatched-status>.icon{color:#a3762c}
+.loc-unmatched-status p{background:#f9edd7;color:#785b28}
+.loc-record .loc-scene-selection .inv-action{color:#fff;background:#2569f0;min-width:150px}
+@media(max-width:420px){.loc-metric-icon{width:22px;height:22px;right:6px;top:9px}.loc-metric-icon .loc-glyph{width:13px;height:13px}}

@@ -1,0 +1,48 @@
+.wh-check{margin:0 -4px;gap:0;color:#222}
+.wh-check .inv-heading{padding:0 16px;min-height:48px;margin:0 0 16px}
+.wh-check .inv-heading h1{font-size:25px;line-height:1.4}
+.wh-check .inv-heading .inv-action,.wh-check .wh-directory .inv-action{min-width:100px;height:40px;padding:0 14px;background:#f5f7fc;border:0;border-radius:18px;color:#2569f0;font-size:15px}
+.wh-check .inv-card{margin:0;padding:14px 16px;background:white;border-radius:14px}
+.wh-check .inv-card .section-head{margin:0}
+.wh-check .inv-card h2{font-size:20px;line-height:28px}
+.wh-check .inventory-field{min-height:51px;padding:6px 0;border:0;align-items:center;color:#626367;font-size:15px}
+.wh-check .inventory-field strong{font-size:16px;font-weight:600;color:#222}
+.wh-check .wh-highlight{border-radius:12px;background:#f5f7fc;padding:12px 18px}
+.wh-check .wh-highlight strong{display:block;font-size:23px;line-height:34px;overflow-wrap:anywhere}
+.wh-check .wh-highlight p{margin:12px 0 0;font-size:18px;line-height:1.5;color:#222;overflow-wrap:anywhere}
+.wh-check .wh-highlight small,.wh-check .wh-highlight span,.wh-check .wh-source-time{font-size:15px;color:#626367}
+.wh-check .wh-id .wh-highlight strong,.wh-check .wh-count .wh-highlight strong,.wh-check .wh-directory .wh-highlight strong{color:#2569f0}
+.wh-check .wh-highlight small{display:block;margin-top:16px}
+.wh-check .wh-id{min-height:164px;padding-top:28px}
+.wh-id .wh-highlight{min-height:117px}
+.wh-check .wh-base{margin-top:31px;min-height:322px;padding-bottom:1px}
+.wh-base .section-head,.wh-file-time .section-head{padding-bottom:15px}
+.wh-base .inventory-field{min-height:66px}
+.wh-check .wh-file-time{margin-top:57px;min-height:256px;padding-bottom:10px}
+.wh-file-time .inventory-field{min-height:63px}
+.wh-check .wh-count{min-height:170px;padding-top:29px}
+.wh-count .wh-highlight{min-height:122px}
+.wh-count .wh-highlight strong{margin-top:7px;font-size:31px}
+.wh-check .wh-directory{display:flex;flex-direction:column;align-items:stretch;min-height:521px;margin-top:45px}
+.wh-directory .wh-highlight{margin-top:47px;min-height:152px;background:white;border:1px solid #dce1e7}
+.wh-check .wh-directory .inv-action{align-self:flex-start;min-width:158px;margin-top:78px;background:#2569f0;color:white}
+.wh-directory .inventory-field{margin-top:auto}
+.wh-check .wh-verification{min-height:191px;padding:7px 16px 19px}
+.wh-source-time{margin:0;line-height:27px}
+.wh-verdict{position:relative;margin-top:40px;min-height:98px}
+.wh-verdict strong{margin-top:7px}
+.wh-check-mark{position:absolute;top:21px;right:16px;width:48px;height:48px;padding:12px;background:#e0eaf8;border-radius:50%;fill:none;stroke:#2569f0;stroke-width:2.1}
+.wh-check .wh-profiles{min-height:223px;margin-top:36px}
+.wh-check .wh-records{min-height:374px;margin-top:48px}
+.wh-profiles .section-head,.wh-records .section-head{padding-bottom:15px}
+.wh-records .inventory-field:last-child{margin-top:49px}
+.wh-check .wh-timestamp{min-height:52px;padding:9px 16px;font-size:15px;color:#626367}
+.wh-check .wh-service{min-height:190px;margin-top:44px;padding-bottom:10px}
+.wh-check .wh-data-source{min-height:195px;margin-top:69px;padding-bottom:3px}
+.wh-check .wh-freshness{min-height:128px;margin-top:92px}
+.wh-service .section-head,.wh-data-source .section-head,.wh-freshness .section-head{padding-bottom:22px}
+.wh-service .inventory-field{min-height:58px}.wh-data-source .inventory-field{min-height:64px}
+.wh-check .inv-pending{min-width:86px;text-align:center}
+@media(max-width:420px){.wh-check .inventory-field{gap:8px}.wh-check .inventory-field strong{font-size:14px}.wh-check .inv-heading .inv-action{min-width:72px}}
+
+.wh-check .inv-pending:before{display:none}
