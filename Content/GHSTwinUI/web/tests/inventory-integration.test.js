@@ -184,7 +184,10 @@ test('GHS sync starts with the panel collapsed and shows the actual count only w
  app.window.twinSetVisibility(false);
  const plans=app.commands.filter(c=>c.operation==='sceneSyncPlan');assert.equal(plans.length,1);
  reply(plans[0],{warehouse_id:'108',start_after_location_id:'490'});await new Promise(resolve=>setImmediate(resolve));
- app.advance(260);const first=app.commands.find(c=>c.operation==='scenePage');assert.ok(first);
+ app.advance(260);const probe=app.commands.find(c=>c.operation==='scenePage');
+ assert.deepEqual([probe.cursor,probe.limit],['0',1]);
+ reply(probe,{warehouse_id:'108',source_mode:'adb',row_count:1,next_after_location_id:'3'});await new Promise(resolve=>setImmediate(resolve));
+ app.advance(5000);const first=app.commands.filter(c=>c.operation==='scenePage').at(-1);
  assert.equal(first.cursor,'490');assert.equal(first.limit,20);
  app.window.twinNavigate('scene');app.window.twinSetVisibility(true);
  const sync=()=>app.window.GHSLiveInventory.sceneSyncStatus();
@@ -196,7 +199,7 @@ test('GHS sync starts with the panel collapsed and shows the actual count only w
  app.window.twinSceneControls({roofClosed:false,roofOpening:false});
  assert.match(app.html(),/屋顶已打开/);assert.match(app.html(),/已读取 0 个库位/);
  const before=app.window.twinGetPerformance().domWrites;
- reply(first,{warehouse_id:'108',row_count:18,next_after_location_id:null});await new Promise(resolve=>setImmediate(resolve));
+ reply(first,{warehouse_id:'108',source_mode:'adb',row_count:18,next_after_location_id:null});await new Promise(resolve=>setImmediate(resolve));
  const displayed=()=>app.elements['scene-inventory-progress'].textContent;
  assert.equal(sync().phase,'prefix');assert.equal(displayed(),'已读取 18 个库位');
  assert.equal(app.window.twinGetPerformance().domWrites,before);
@@ -208,7 +211,7 @@ test('GHS sync starts with the panel collapsed and shows the actual count only w
  const floor=app.commands.filter(c=>c.operation==='scenePage').at(-1);
  assert.deepEqual([floor.cursor,floor.endCursor,floor.limit],['4403105','4403120',15]);
  assert.equal(sync().floorPreload,'reading');assert.equal(displayed(),'已读取 18 个库位');
- reply(floor,{warehouse_id:'108',row_count:15,next_after_location_id:null});await new Promise(resolve=>setImmediate(resolve));
+ reply(floor,{warehouse_id:'108',source_mode:'adb',row_count:15,next_after_location_id:null});await new Promise(resolve=>setImmediate(resolve));
  const progress=app.window.GHSLiveInventory.sceneSyncStatus();
  assert.deepEqual([progress.floorPreload,progress.rows,progress.pages],['complete',18,1]);
  app.advance(5000);

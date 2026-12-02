@@ -327,9 +327,10 @@ function ensureSummary(refresh=false,background=false){
  if(client)return requestState('summary','warehouse',()=>client.summary({refresh}),refresh,background);
 }
 function refreshSummary(){const result=ensureSummary(true);changed();return result;}
-function livePage(cursor,refresh=false,background=false){
+function livePage(entry,refresh=false,background=false){
  const client=liveClient;
- return requestState('page',cursor,()=>client.page(cursor,20,{refresh}),refresh,background);
+ const cursor=entry.cursor||entry;
+ return requestState('page',entry,()=>client.page(cursor,20,{refresh,sourceMode:entry.sourceMode,sourcePartition:entry.sourcePartition}),refresh,background);
 }
 function refreshList(){
  if(!liveClient)return;
@@ -473,8 +474,11 @@ function renderLiveList(filters={}){
   const matches=rows.filter(row=>(state==='all'||state===row.state)&&(!query||row.id===query||String(row.code||'').toLowerCase().includes(query)));
   html+='<p class="loc-count">本页 '+num(rows.length)+' 个库位</p>';
   html+='<div class="row-list">'+(matches.length?matches.map(r=>locationButton(r)).join(''):'<p>本页没有符合条件的库位。</p>')+'</div>';
-  const next=request.data.nextCursor;
-  if(next!==cursors[page]){cursors.length=page;if(next)cursors.push(next);}
+  const next=request.data.nextCursor,source=request.data.source,existing=cursors[page];
+  if(next!==existing?.cursor||source?.sourceMode!==existing?.sourceMode||source?.sourcePartition!==existing?.sourcePartition){
+   cursors.length=page;
+   if(next)cursors.push({cursor:next,sourceMode:source?.sourceMode,sourcePartition:source?.sourcePartition});
+  }
  }else html+=liveStatus(request,'库位列表','');
  html+='<div class="inventory-pager"><button class="btn" data-action="page" data-scope="inventory" data-value="'+(page-1)+'"'+(page===1?' disabled':'')+'>上一页</button><span>第 '+page+' 页</span><button class="btn" data-action="page" data-scope="inventory" data-value="'+(page+1)+'"'+(request.status!=='ready'||!request.data.nextCursor?' disabled':'')+'>下一页</button></div>';
  return html+'</section><section class="inv-hero loc-summary"><h2>整仓库存</h2>'+liveSummaryMarkup(summary)+'</section></div>';

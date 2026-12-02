@@ -41,6 +41,20 @@ test('missing quantities and negative balances are unknown unless there are no r
   assert.throws(()=>parse(detailCommand,response(stats,[])),/invalid_inventory_response/);
 });
 
+test('ODPS inventory preserves source, unknown counts and watermark on summaries, pages and details',()=>{
+  const odps={...common,source_mode:'odps',source_partition:'20261201',source_read_at_utc:'2026-12-02T13:34:06.249+00:00'};
+  const raw={...summary,...odps,inventory:{...summary.inventory,unverified_location_count:1,location_count:4}};
+  const totals=parse({operation:'summary'},raw);
+  assert.equal(totals.source.sourceMode,'odps');
+  assert.equal(totals.source.completeThrough,null);
+  assert.equal(totals.summary.unknownCount,1);
+  const list=parse({operation:'page',cursor:'0',limit:1},{...odps,locations:[{...row,inventory:stats}],next_after_location_id:null});
+  assert.equal(list.rows[0].id,row.location_id);
+  assert.equal(parse(detailCommand,{...response(),...odps}).source.sourceMode,'odps');
+  assert.throws(()=>parse({operation:'summary'},{...raw,source_mode:'example'}),/invalid_inventory_response/);
+  assert.throws(()=>parse({operation:'summary'},raw,'66'),/invalid_inventory_response/);
+});
+
 test('page validates cursor progression, row counts and inclusion of inventory',()=>{
   const command = {operation:'page',cursor:'99',limit:20};
   const page = {...common,locations:[{...row,location_code:null,inventory:stats}],next_after_location_id:row.location_id};
@@ -69,8 +83,12 @@ function harness(floorZones,warehouseId) {
     }
     clock=until;
   }
-  const reply=(data,cmd=sent.at(-1))=>client.receive({requestId:cmd.requestId,ok:true,status:200,data});
-  return {client,sent,advance,reply};
+  const reply=(data,cmd=sent.at(-1))=>client.receive({requestId:cmd.requestId,ok:true,status:200,
+    data:cmd.operation==='scenePage'?{source_mode:'adb',...data}:data});
+  async function primeSource(){
+    const s=client.summary();reply(summary);await s;await advance(5000);sent.length=0;
+  }
+  return {client,sent,advance,reply,primeSource};
 }
 test('MPR pins each WMS request to warehouse 66, rejects other warehouses and skips all GHS scene reads',async()=>{
  const {client,sent,advance,reply}=harness(undefined,'66');
@@ -223,7 +241,9 @@ test('bulk scene sync yields to foreground work, reads the rack range first and 
  reply({warehouse_id:'108',row_count:1,next_after_location_id:null});await advance(0);
  assert.equal(client.sceneSyncStatus().rows,41);assert.equal(client.sceneSyncStatus().rounds,1);
  const after=sent.length;await advance(59999);assert.equal(sent.length,after);
- await advance(1);assert.equal(sent.at(-1).cursor,'600');assert.equal(sent.at(-1).limit,20);
+ await advance(1);assert.equal(sent.at(-1).cursor,'0');assert.equal(sent.at(-1).limit,1);
+ reply({warehouse_id:'108',row_count:1,next_after_location_id:'3'});await advance(5000);
+ assert.equal(sent.at(-1).cursor,'600');assert.equal(sent.at(-1).limit,20);
  assert.equal(sent.filter(c=>c.operation==='sceneSyncPlan').length,1);client.stopSceneSync();
 });
 test('failed background page retries its last confirmed cursor, respects 503 Retry-After and pause',async()=>{
@@ -264,7 +284,7 @@ test('91,106 rows complete one round without reading detail and 429 resumes at t
 });
 
 test('scene retries gateway deadlines and native timeouts at smaller page sizes from the same cursor',async()=>{
- const {client,sent,advance,reply}=harness();
+ const {client,sent,advance,reply,primeSource}=harness();await primeSource();
  client.startSceneSync();reply({warehouse_id:'108',start_after_location_id:'88'});await advance(250);
  reply({warehouse_id:'108',row_count:20,next_after_location_id:'109'});await advance(5000);
  assert.equal(sent.at(-1).limit,40);
@@ -292,7 +312,7 @@ test('a missing plan falls back to cursor zero and ignores a late plan response'
 });
 
 test('prefix acknowledgement crossing the planned boundary is rejected without increasing progress',async()=>{
- const {client,sent,advance,reply}=harness();
+ const {client,sent,advance,reply,primeSource}=harness();await primeSource();
  client.startSceneSync();reply({warehouse_id:'108',start_after_location_id:'9007199254740992'});await advance(250);
  reply({warehouse_id:'108',row_count:1,next_after_location_id:null});await advance(5000);
  assert.equal(sent.at(-1).endCursor,'9007199254740992');
@@ -305,7 +325,7 @@ test('prefix acknowledgement crossing the planned boundary is rejected without i
 
 test('bound floor zones get a bounded early read after the first rack page, without advancing warehouse totals',async()=>{
  const floorZones={schemaVersion:1,zones:{A:{locationId:'9007199254740993',palletCount:2},B:{locationId:'9007199254740994',palletCount:5},C:{locationId:null,palletCount:4}}};
- const {client,sent,advance,reply}=harness(floorZones);
+ const {client,sent,advance,reply,primeSource}=harness(floorZones);await primeSource();
  client.startSceneSync();reply({warehouse_id:'108',start_after_location_id:'800'});await advance(250);
  assert.equal(sent.at(-1).cursor,'800');
  reply({warehouse_id:'108',row_count:20,next_after_location_id:'823'});await advance(1);
@@ -321,7 +341,7 @@ test('bound floor zones get a bounded early read after the first rack page, with
 });
 
 test('a failed floor preload respects server backoff and resumes the main rack scan at its prior cursor',async()=>{
- const {client,sent,advance,reply}=harness({schemaVersion:1,zones:{A:{locationId:'4403106',palletCount:5}}});
+ const {client,sent,advance,reply,primeSource}=harness({schemaVersion:1,zones:{A:{locationId:'4403106',palletCount:5}}});await primeSource();
  client.startSceneSync();reply({warehouse_id:'108',start_after_location_id:'99'});await advance(250);
  reply({warehouse_id:'108',row_count:20,next_after_location_id:'120'});await advance(5000);
  assert.equal(sent.at(-1).endCursor,'4403106');
@@ -329,4 +349,50 @@ test('a failed floor preload respects server backoff and resumes the main rack s
  await advance(17999);assert.equal(sent.length,3);await advance(1);
  assert.deepEqual([sent.at(-1).cursor,sent.at(-1).limit],['120',40]);
  assert.equal(client.sceneSyncStatus().lastError,null);client.stopSceneSync();
+});
+
+test('ODPS list cursor and cache stay tied to their source even when two partitions return the same ID',async()=>{
+ const {client,sent,advance,reply}=harness(undefined,'66');
+ const first='20261201',second='20261202';
+ const pageData=(partition,id,next)=>({...common,warehouse_id:'66',source_mode:'odps',source_partition:partition,
+  locations:[{...row,location_id:id,inventory:stats}],next_after_location_id:next});
+ const pinned=sourcePartition=>({sourceMode:'odps',sourcePartition});
+ const oldHead=client.page();reply(pageData(first,'10','10'));await oldHead;
+ const oldMore=client.page('10');await advance(5000);
+ const oldRequest=sent.at(-1);assert.equal(oldRequest.sourcePartition,first);
+ const newHead=client.page('0',20,{refresh:true});await advance(5000);
+ assert.equal(sent.at(-1).sourcePartition,undefined);reply(pageData(second,'10','10'));await newHead;
+ reply(pageData(first,'15',null),oldRequest);await oldMore;
+ await assert.rejects(client.page('10'),/unknown_location_cursor/);
+ const cached=await client.page('10',20,pinned(first));assert.equal(cached.rows[0].id,'15');
+ const newMore=client.page('10',20,pinned(second));await advance(5000);
+ assert.equal(sent.at(-1).sourcePartition,second);assert.equal(sent.at(-1).warehouseId,'66');
+ reply(pageData(first,'20',null));await assert.rejects(newMore,/inventory_source_changed/);
+ const retry=client.page('10',20,pinned(second));await advance(5000);reply(pageData(second,'22',null));
+ assert.equal((await retry).rows[0].id,'22');
+});
+
+test('scene pins the priority scan, floor preload and wrap to one discovered ODPS partition while the foreground moves on',async()=>{
+ const {client,sent,advance,reply}=harness({schemaVersion:1,zones:{A:{locationId:'250',palletCount:2}}});
+ const src=partition=>({warehouse_id:'108',source_mode:'odps',source_partition:partition});
+ const first='20261201',second='20261202';
+ client.startSceneSync();reply({warehouse_id:'108',start_after_location_id:'100'});await advance(250);
+ assert.deepEqual([sent.at(-1).cursor,sent.at(-1).limit,sent.at(-1).sourcePartition],['0',1,undefined]);
+ reply({...src(first),row_count:1,next_after_location_id:'3'});await advance(5000);
+ assert.deepEqual([sent.at(-1).cursor,sent.at(-1).sourcePartition],['100',first]);
+ reply({...src(first),row_count:4,next_after_location_id:'200'});await advance(0);
+ const head=client.summary();await advance(5000);reply({...summary,...src(second)});await head;await advance(5000);
+ assert.deepEqual([sent.at(-1).endCursor,sent.at(-1).sourcePartition],['250',first]);
+ reply({...src(first),row_count:1,next_after_location_id:null});await advance(5000);
+ assert.deepEqual([sent.at(-1).cursor,sent.at(-1).sourcePartition],['200',first]);
+ reply({...src(first),row_count:2,next_after_location_id:null});await advance(5000);
+ assert.deepEqual([sent.at(-1).cursor,sent.at(-1).endCursor,sent.at(-1).sourcePartition],['0','100',first]);
+ reply({...src(first),row_count:3,next_after_location_id:null});await advance(0);
+ assert.equal(client.sceneSyncStatus().rows,9);assert.equal(client.sceneSyncStatus().rounds,1);
+ await advance(60000);assert.equal(sent.at(-1).sourcePartition,undefined);assert.equal(sent.at(-1).limit,1);
+ reply({...src(second),row_count:1,next_after_location_id:'3'});await advance(5000);
+ assert.deepEqual([sent.at(-1).cursor,sent.at(-1).sourcePartition],['100',second]);
+ reply({...src(first),row_count:4,next_after_location_id:'200'});await advance(0);
+ assert.equal(client.sceneSyncStatus().lastError.code,'inventory_source_changed');
+ assert.equal(client.sceneSyncStatus().rows,0);client.stopSceneSync();
 });

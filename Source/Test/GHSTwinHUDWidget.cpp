@@ -276,6 +276,8 @@ void UGHSTwinHUDWidget::ReceiveInventoryResponse(const FString& Operation, const
             {
                 const auto Ack=MakeShared<FJsonObject>();
                 Ack->SetStringField(TEXT("warehouse_id"),Data->GetStringField(TEXT("warehouse_id")));
+                for (const TCHAR* Field:{TEXT("source_mode"),TEXT("source_partition")})
+                    if (const auto Value=Data->TryGetField(Field)) Ack->SetField(Field,Value);
                 Ack->SetNumberField(TEXT("row_count"),Data->GetArrayField(TEXT("locations")).Num());
                 Ack->SetField(TEXT("next_after_location_id"),Data->TryGetField(TEXT("next_after_location_id")));
                 Envelope->SetObjectField(TEXT("data"),Ack);

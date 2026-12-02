@@ -283,7 +283,7 @@ bool UGHSStorageCapacityComponent::ApplyLiveInventory(const FString& Operation,c
     FString Warehouse,Source,ReadTime;
     FDateTime ReadAt;
     if(!bInitialized || !Data.HasTypedField<EJson::String>(TEXT("warehouse_id")) || !Data.TryGetStringField(TEXT("warehouse_id"),Warehouse) || Warehouse!=TEXT("108")
-        || !Data.TryGetStringField(TEXT("source_mode"),Source) || Source!=TEXT("adb")
+        || !Data.TryGetStringField(TEXT("source_mode"),Source) || (Source!=TEXT("adb") && Source!=TEXT("odps"))
         || !Data.TryGetStringField(TEXT("source_read_at_utc"),ReadTime) || !FDateTime::ParseIso8601(*ReadTime,ReadAt)) return false;
 
     // Stage each observation before changing any state, including its ordering timestamp.

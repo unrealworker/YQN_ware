@@ -208,14 +208,14 @@ bool FGHSStorageCapacityLive::RunTest(const FString&)
     Owner->AddInstanceComponent(Capacity);Capacity->RegisterComponent();
     TestTrue(TEXT("Initialize exact CAD instance"),Capacity->InitializeForWorld());
 
-    auto Send=[&](const FString& Operation,const FString& Code,int32 Quantity,int32 Second,bool bMalformedTail=false)
+    auto Send=[&](const FString& Operation,const FString& Code,int32 Quantity,int32 Second,bool bMalformedTail=false,const TCHAR* Source=TEXT("adb"))
     {
         const auto Stock=MakeShared<FJsonObject>();
         Stock->SetNumberField(TEXT("inventory_record_count"),1);Stock->SetNumberField(TEXT("quantity"),Quantity);
         const auto Row=Operation==TEXT("detail")?Stock:MakeShared<FJsonObject>();
         Row->SetStringField(TEXT("location_id"),Location->Id);Row->SetStringField(TEXT("location_code"),Code);
         FJsonObject Data;
-        Data.SetStringField(TEXT("warehouse_id"),TEXT("108"));Data.SetStringField(TEXT("source_mode"),TEXT("adb"));
+        Data.SetStringField(TEXT("warehouse_id"),TEXT("108"));Data.SetStringField(TEXT("source_mode"),Source);
         Data.SetStringField(TEXT("source_read_at_utc"),FString::Printf(TEXT("2026-11-30T10:00:%02dZ"),Second));
         if(Operation==TEXT("detail")) Data.SetObjectField(TEXT("inventory"),Row);
         else
@@ -235,20 +235,21 @@ bool FGHSStorageCapacityLive::RunTest(const FString&)
     TestFalse(TEXT("Playback eligibility cannot seed cargo in the live scene"),CanHit());
     TestEqual(TEXT("Initial occupancy is unknown"),int32(Capacity->EffectiveInventoryState(*Location)),int32(EGHSInventoryState::Unknown));
     TestFalse(TEXT("A malformed trailing row rejects the entire page"),Send(TEXT("page"),Location->Code,12,2,true));
+    TestFalse(TEXT("An unrecognized source cannot seed inventory"),Send(TEXT("detail"),Location->Code,12,2,false,TEXT("sample")));
     TestFalse(TEXT("No earlier row is applied on rejection"),CanHit());
     TestTrue(TEXT("A valid retry can apply despite the rejected page timestamp"),Send(TEXT("detail"),Location->Code,12,1));
     TestTrue(TEXT("Occupied source can be replayed or selected"),CanReplay() && CanHit());
     const auto Initial=Rack->PerInstanceSMCustomData;
     Send(TEXT("page"),Location->Code.ToLower(),0,2);
     TestTrue(TEXT("Mismatched spelling never changes the pallet"),Rack->PerInstanceSMCustomData==Initial);
-    Send(TEXT("page"),Location->Code,0,3);
+    TestTrue(TEXT("An ODPS page updates the bound slot"),Send(TEXT("page"),Location->Code,0,3,false,TEXT("odps")));
     TestTrue(TEXT("Historical pallet can be reconstructed at a presently empty slot"),CanReplay());
     TestFalse(TEXT("Cargo disappears from picking"),CanHit());
     Send(TEXT("detail"),Location->Code,12,2);
     TestFalse(TEXT("Older detail cannot overwrite a newer page"),CanHit());
     Capacity->VerifyInventoryInstance(Rack,0,Transform);
     TestFalse(TEXT("Transform audit retains the live state"),CanHit());
-    Send(TEXT("detail"),Location->Code,12,4);
+    TestTrue(TEXT("An ODPS detail updates the bound slot"),Send(TEXT("detail"),Location->Code,12,4,false,TEXT("odps")));
     TestTrue(TEXT("Refilled source becomes visible and stays replayable"),CanHit() && CanReplay());
     TestTrue(TEXT("Replay can hide this exact cargo"),Capacity->SetReplaySlotHidden(Rack,0,Slot,true));
     Send(TEXT("detail"),Location->Code,0,5);

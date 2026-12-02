@@ -98,12 +98,13 @@ function location(row, withItems,warehouseId) {
   return result;
 }
 function parse(command, data,warehouseId='108') {
-  requireData(Object.hasOwn(warehouseCodes,warehouseId) && object(data) && data.warehouse_id === warehouseId && data.source_mode === 'adb');
+  requireData(Object.hasOwn(warehouseCodes,warehouseId) && object(data) && data.warehouse_id === warehouseId &&
+    (data.source_mode === 'adb' || data.source_mode === 'odps'));
   requireData(typeof data.source_read_at_utc === 'string' && Number.isFinite(Date.parse(data.source_read_at_utc)) &&
     typeof data.freshness_status === 'string' && data.freshness_status.length > 0 &&
     (data.complete_through_utc === null || typeof data.complete_through_utc === 'string' && Number.isFinite(Date.parse(data.complete_through_utc))));
   const source = {
-    mode:'api', warehouseId, sourceMode:data.source_mode, exportedAt:data.source_read_at_utc, readAt:data.source_read_at_utc,
+    mode:'api', warehouseId, sourceMode:data.source_mode, sourcePartition:data.source_partition??null, exportedAt:data.source_read_at_utc, readAt:data.source_read_at_utc,
     freshnessStatus:data.freshness_status, completeThrough:data.complete_through_utc, inventoryUpdatedAtMax:null
   };
   if (command.operation === 'page') {
@@ -152,10 +153,23 @@ function floorZoneRanges(directory){
   return ranges;
 }
 
+const validPartition=partition=>typeof partition==='string' && /^[0-9]{8}$/.test(partition);
+function pagingSource(mode,partition) {
+  if (mode==='adb') return {sourceMode:mode};
+  if (mode==='odps' && validPartition(partition)) return {sourceMode:mode,sourcePartition:partition};
+  throw failure('invalid_pagination_source');
+}
+function checkPageSource(command,source) {
+  if(command.sourceMode && (command.sourceMode!==source.sourceMode||command.sourcePartition!==source.sourcePartition))
+    throw failure('inventory_source_changed');
+}
+
 function createClient({send, warehouseId='108', floorZones, now=Date.now, setTimer=setTimeout, clearTimer=clearTimeout}) {
   const supported=Object.hasOwn(warehouseCodes,warehouseId);
   const sceneBindings=warehouseId==='108';
   const cache = new Map(), pending = new Map(), waiting = new Map();
+  const continuations=new Map();
+  let latestSource=null,latestSourceAt=0;
   const spacing = 5000, ttl = 60000;
   // Allow the native 35s inventory and 65s order reads time to deliver their result.
   const timeouts={summary:40000,page:40000,detail:40000,scenePage:40000,sceneSyncPlan:3000,order:75000,orderLocations:75000};
@@ -231,7 +245,25 @@ function createClient({send, warehouseId='108', floorZones, now=Date.now, setTim
     const hit = write?null:cache.get(key);
     if (hit && !options?.refresh && hit.until > now()) return Promise.resolve(hit.data);
     if (pending.size >= 12) return Promise.reject(failure('inventory_queue_full',429));
+    const startedAt=now();
     const promise = run(command).then(data => {
+      const hasPagingSource=data?.source?.sourceMode==='adb'||validPartition(data?.source?.sourcePartition);
+      if(command.operation==='summary'&&!hasPagingSource&&startedAt>=latestSourceAt){
+        latestSource=null;latestSourceAt=startedAt;
+      }
+      if(command.operation==='page'||command.operation==='summary'&&hasPagingSource){
+        const source=pagingSource(data.source.sourceMode,data.source.sourcePartition);
+        checkPageSource(command,source);
+        if ((command.operation==='summary'||command.cursor==='0') && !command.sourceMode && startedAt>=latestSourceAt){
+          latestSource=source;latestSourceAt=startedAt;
+        }
+        if(data.nextCursor){
+          const prior=continuations.get(data.nextCursor);
+          const ambiguous=prior!==undefined && (!prior||prior.sourceMode!==source.sourceMode||prior.sourcePartition!==source.sourcePartition);
+          continuations.delete(data.nextCursor);continuations.set(data.nextCursor,ambiguous?null:source);
+          if(continuations.size>64)continuations.delete(continuations.keys().next().value);
+        }
+      }
       if(!write && command.operation!=='chunk'){
         cache.delete(key);
         cache.set(key,{until:now()+ttl,data});
@@ -244,7 +276,14 @@ function createClient({send, warehouseId='108', floorZones, now=Date.now, setTim
   }
   function page(cursor='0', limit=20, options) {
     if (!validId(cursor,true) || !Number.isInteger(limit) || limit<1 || limit>500) return Promise.reject(failure('invalid_location_pagination',400));
-    return request({operation:'page',cursor,limit},options);
+    let source;
+    if(options?.sourceMode){
+      try{source=pagingSource(options.sourceMode,options.sourcePartition);}catch(error){return Promise.reject(error);}
+    }else if(cursor!=='0'){
+      source=continuations.get(cursor);
+      if(!source)return Promise.reject(failure('unknown_location_cursor',400));
+    }
+    return request({operation:'page',cursor,limit,...source},options);
   }
   function detail(locationId, options) {
     if (!validId(locationId)) return Promise.reject(failure('invalid_location_id',400));
@@ -275,8 +314,9 @@ function createClient({send, warehouseId='108', floorZones, now=Date.now, setTim
   const sceneSyncStatus=()=>({...sync,lastError:sync.lastError&&{...sync.lastError}});
   function notifyScene(){for(const callback of sceneListeners)callback(sceneSyncStatus());}
   function subscribeSceneSync(callback){sceneListeners.add(callback);return ()=>sceneListeners.delete(callback);}
-  let sceneTimer=null,sceneDue=0,failures=0,startCursor=null;
+  let sceneTimer=null,sceneDue=0,failures=0,startCursor=null,roundSource=null;
   function beginRound(){
+    roundSource=null;
     Object.assign(sync,{phase:startCursor==='0'?'full':'priority',cursor:startCursor,limit:firstBatch,rows:0,pages:0});
   }
   async function readScenePlan(){
@@ -293,11 +333,15 @@ function createClient({send, warehouseId='108', floorZones, now=Date.now, setTim
     sceneTimer=setTimer(readScenePage,Math.min(delay,2147483647));
   }
   async function scenePage(params){
-    const page=await dispatch({operation:'scenePage',...params});
+    const command={operation:'scenePage',...roundSource,...params};
+    const page=await dispatch(command);
     const next=page?.next_after_location_id;
     if(page?.warehouse_id!=='108'||!count(page.row_count)||page.row_count>params.limit||
         !(next===null||(page.row_count>0&&validId(next)&&larger(next,params.cursor)&&
           (!params.endCursor||larger(params.endCursor,next)))))throw failure('invalid_scene_page');
+    const source=pagingSource(page.source_mode,page.source_partition);
+    checkPageSource(command,source);
+    roundSource=source;
     return page;
   }
   async function preloadFloorRange(){
@@ -324,6 +368,15 @@ function createClient({send, warehouseId='108', floorZones, now=Date.now, setTim
     sync.inFlight=true;
     nextStart=now()+spacing;
     try{
+      if(!roundSource && sync.cursor!=='0'){
+        if(latestSource && latestSourceAt+ttl>now())roundSource=latestSource;
+        else{
+          // A bound CAD start is a middle page. Discover the service's current partition first.
+          // The normal prefix scan will count this row once, after the priority scan.
+          await scenePage({cursor:'0',limit:1});
+          return;
+        }
+      }
       if(floorDue){await preloadFloorRange();return;}
       const command={cursor:sync.cursor,limit:sync.limit};
       if(sync.phase==='prefix')command.endCursor=startCursor;
@@ -337,6 +390,9 @@ function createClient({send, warehouseId='108', floorZones, now=Date.now, setTim
       floorDue=sync.rounds===0&&floorRanges.length>0&&floorAttempts<4;
     }catch(error){
       sync.lastError={code:error.code||'scene_read_failed',status:error.status||0};
+      if(sync.lastError.code==='inventory_source_changed'){
+        latestSource=null;floorDue=false;beginRound();
+      }
       if(error.status===504||/timeout|timed_out|deadline/.test(sync.lastError.code)){
         sync.limit=Math.max(firstBatch,Math.floor(sync.limit/2));
       }

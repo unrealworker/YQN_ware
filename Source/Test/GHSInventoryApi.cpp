@@ -33,10 +33,18 @@ struct FInventoryQuery
     FString LocationId;
     FString Cursor = TEXT("0");
     FString EndCursor;
+    FString SourceMode, SourcePartition;
     int32 Limit = 100;
     FString DatasetId, ChunkId, JobId, OrderCode;
     FWarehouseJsonRequest Http;
 };
+
+bool ValidPartition(const FString& Value)
+{
+    if (Value.Len()!=8) return false;
+    for (const TCHAR Digit:Value) if (Digit<'0' || Digit>'9') return false;
+    return true;
+}
 
 FString InventoryPath(const FJsonObject& Command, FInventoryQuery& Query)
 {
@@ -66,6 +74,16 @@ FString InventoryPath(const FJsonObject& Command, FInventoryQuery& Query)
          !Command.TryGetStringField(TEXT("endCursor"),Query.EndCursor) || !ValidLocationId(Query.EndCursor) ||
          (Query.Cursor!=TEXT("0") && !ValidLocationId(Query.Cursor)) || FCString::Atoi64(*Query.EndCursor)<=FCString::Atoi64(*Query.Cursor))) return {};
     FString Path = Base + FString::Printf(TEXT("locations?include_inventory=true&limit=%d"), Query.Limit);
+    if (Command.HasField(TEXT("sourceMode")) &&
+        (!Command.HasTypedField<EJson::String>(TEXT("sourceMode")) || !Command.TryGetStringField(TEXT("sourceMode"),Query.SourceMode) ||
+         (Query.SourceMode!=TEXT("odps") && Query.SourceMode!=TEXT("adb")))) return {};
+    if (Command.HasField(TEXT("sourcePartition")))
+    {
+        if (Query.SourceMode!=TEXT("odps") || !Command.HasTypedField<EJson::String>(TEXT("sourcePartition")) ||
+            !Command.TryGetStringField(TEXT("sourcePartition"),Query.SourcePartition) || !ValidPartition(Query.SourcePartition)) return {};
+        Path+=TEXT("&source_partition=")+Query.SourcePartition;
+    }
+    else if (Query.SourceMode==TEXT("odps")) return {};
     if (Query.Cursor == TEXT("0")) return Path;
     return ValidLocationId(Query.Cursor) ? Path + TEXT("&after_location_id=") + Query.Cursor : FString();
 }
@@ -355,6 +373,16 @@ TSharedRef<FJsonObject> ReadResponse(const FString& Id, const FInventoryQuery& Q
     if (Op==TEXT("manifest") && !Data->HasTypedField<EJson::Array>(TEXT("chunks"))) return Envelope(Id,Status,TEXT("invalid_manifest"));
     if (Op==TEXT("page") || Op==TEXT("scenePage"))
     {
+        if (!Query.SourceMode.IsEmpty() && !IsString(TEXT("source_mode"),Query.SourceMode))
+            return Envelope(Id,Status,TEXT("inventory_source_changed"));
+        if (IsString(TEXT("source_mode"),TEXT("odps")))
+        {
+            FString Partition;
+            if (!Data->HasTypedField<EJson::String>(TEXT("source_partition")) || !Data->TryGetStringField(TEXT("source_partition"),Partition) ||
+                !ValidPartition(Partition) || (Query.Cursor!=TEXT("0") && Query.SourcePartition.IsEmpty()) ||
+                (!Query.SourcePartition.IsEmpty() && Query.SourcePartition!=Partition))
+                return Envelope(Id,Status,TEXT("inventory_source_changed"));
+        }
         if (!MatchesPage(Query,*Data)) return Envelope(Id,Status,TEXT("invalid_locations_response"));
         // The service supports a lower cursor only. On wraparound keep just the previously unread prefix.
         if (!Query.EndCursor.IsEmpty())
@@ -622,6 +650,20 @@ bool FGHSInventoryApiTest::RunTest(const FString&)
     const auto Prefix=ReadResponse(TEXT("bounded"),PrefixQuery,Wire)->GetObjectField(TEXT("data"));
     TestEqual(TEXT("Wrap skips IDs already scanned, including a missing boundary ID"),Prefix->GetArrayField(TEXT("locations")).Num(),1);
     TestTrue(TEXT("Wrap stops at the cut"),Prefix->HasTypedField<EJson::Null>(TEXT("next_after_location_id")));
+    PrefixCommand.SetStringField(TEXT("sourceMode"),TEXT("odps"));
+    PrefixCommand.SetStringField(TEXT("sourcePartition"),TEXT("20261201"));
+    FInventoryQuery OdpsQuery;
+    TestTrue(TEXT("Bound scene scan transmits the exact source partition"),RelativePath(PrefixCommand,OdpsQuery).Contains(TEXT("&source_partition=20261201&after_location_id=")));
+    Wire.Data->SetStringField(TEXT("source_mode"),TEXT("odps"));
+    Wire.Data->SetStringField(TEXT("source_partition"),TEXT("20261201"));
+    TestTrue(TEXT("The pinned response is accepted"),ReadResponse(TEXT("page"),OdpsQuery,Wire)->GetBoolField(TEXT("ok")));
+    Wire.Data->SetStringField(TEXT("source_partition"),TEXT("20261202"));
+    TestFalse(TEXT("An unexpected source partition is rejected before scene application"),ReadResponse(TEXT("page"),OdpsQuery,Wire)->GetBoolField(TEXT("ok")));
+    PrefixCommand.SetStringField(TEXT("sourcePartition"),TEXT("20261201&x"));
+    FInventoryQuery InvalidPartition;
+    TestTrue(TEXT("A malformed partition never becomes an HTTP query"),RelativePath(PrefixCommand,InvalidPartition).IsEmpty());
+    PrefixCommand.RemoveField(TEXT("sourceMode"));
+    PrefixCommand.RemoveField(TEXT("sourcePartition"));
     PrefixCommand.SetStringField(TEXT("cursor"),PrefixQuery.EndCursor);
     TestTrue(TEXT("Inverted or empty prefix cannot start"),RelativePath(PrefixCommand,PrefixQuery).IsEmpty());
     return true;

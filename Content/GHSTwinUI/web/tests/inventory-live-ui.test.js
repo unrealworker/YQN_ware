@@ -79,6 +79,21 @@ test('cursor pages use live rows and preserve null codes; filters describe only 
  assert.deepEqual(cursors,['0','91']);
  assert.match(inventory.renderList({page:2,state:'empty'}),/本页没有符合条件/);
 });
+test('revisiting a location page uses the partition from its cursor, even when the warehouse summary has advanced',async()=>{
+ let partition='20261201';
+ const calls=[];
+ const inventory=view({summary:async()=>({...summary,source:{...source,sourceMode:'odps',sourcePartition:'20261202'}}),
+  page:async(cursor,limit,options)=>{
+   calls.push([cursor,options.sourcePartition]);
+   return {rows:[],nextCursor:cursor==='0'?'80':null,source:{...source,sourceMode:'odps',sourcePartition:options.sourcePartition||partition}};
+  }});
+ inventory.renderList({page:1});await finish();inventory.renderList({page:1});
+ inventory.renderList({page:2});await finish();inventory.renderList({page:2});
+ partition='20261202';inventory.refreshList('page');await finish();
+ inventory.renderList({page:1});await finish();inventory.renderList({page:1});
+ inventory.renderList({page:2});await finish();
+ assert.deepEqual(calls,[['0',undefined],['80','20261201'],['80','20261201'],['0',undefined],['80','20261202']]);
+});
 test('live searches use only browsed API identities and bound CAD zones without snapshot script loads',async()=>{
  const floor={schemaVersion:1,zones:{'ZONE-1':{locationId:'70',palletCount:2}}};
  const inventory=view({summary:async()=>summary,page:async(cursor)=>({rows:cursor==='0'?[{code:'FROM-API',id:'60',state:'occupied',quantity:72999}]:[],nextCursor:cursor==='0'?'60':null,source})},{GHSFloorZones:floor});
