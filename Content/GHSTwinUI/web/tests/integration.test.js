@@ -279,10 +279,13 @@ test('MPR scene settings only expose native MPR camera, roof and layer controls'
 });
 
 test('production device detail renders telemetry, task and event availability independently',()=>{
-  const app=boot({search:'?liveInventory=1&warehouseId=108',productionEntry:true});
+  const app=boot({search:'?liveInventory=1&warehouseId=108&devicePreviewHost=viewport',productionEntry:true});
   const row={id:'AGV-07',type:'agv',live:true,status:'unknown',available:false};
   app.window.twinSelect({connected:true,equipment:[row],facilities:[],selection:{kind:'device',id:row.id}});
   assert.match(app.html(),/<h1>AGV-07<\/h1>/);assert.match(app.html(),/剩余电量/);assert.doesNotMatch(app.html(),/>0%<|任务下发/);
   app.click({action:'tab',key:'deviceTab',value:'task'});assert.match(app.html(),/作业信息/);
   app.click({action:'tab',key:'deviceTab',value:'events'});assert.match(app.html(),/设备事件接口/);assert.doesNotMatch(app.html(),/行驶速度预警/);
+  app.click({action:'photo',id:row.id,type:row.type});
+  assert.deepEqual(app.commands.at(-1),{action:'devicePreviewOpen',id:'AGV-07',type:'agv'});
+  assert.equal(app.window.twinState.detail.id,'AGV-07');
 });

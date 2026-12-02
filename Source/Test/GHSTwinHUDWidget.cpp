@@ -38,6 +38,7 @@
 #include "Brushes/SlateNoResource.h"
 #include "Widgets/Text/SlateEditableTextLayout.h"
 #include "GenericPlatform/ITextInputMethodSystem.h"
+#include "GenericPlatform/GenericPlatformHttp.h"
 #include "Engine/GameViewportClient.h"
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
@@ -211,7 +212,7 @@ TSharedRef<SWidget> UGHSTwinHUDWidget::RebuildWidget()
     if(bRoofInspectionOnly) return Super::RebuildWidget();
     Panel=WidgetTree->ConstructWidget<UGHSTwinBrowser>(UGHSTwinBrowser::StaticClass(),TEXT("BusinessPanel"));
     Panel->Document += Panel->Document.Contains(TEXT("?")) ? TEXT("&liveInventory=1") : TEXT("?liveInventory=1");
-    Panel->Document+=TEXT("&warehouseId=")+ActiveWarehouseId;
+    Panel->Document+=TEXT("&devicePreviewHost=viewport&warehouseId=")+ActiveWarehouseId;
     if(UsesGHSScene()) Panel->Document+=TEXT("&replayExitHost=viewport");
     PanelSlot=Root->AddChildToCanvas(Panel);
     PanelSlot->SetPosition(FVector2D(1332,68)); PanelSlot->SetSize(FVector2D(588,1012));
@@ -250,7 +251,7 @@ void UGHSTwinHUDWidget::NativeConstruct()
     NextRefresh=GetWorld()->GetTimeSeconds()+2;
     UE_LOG(LogTemp,Display,TEXT("GHS_TWIN_UI_STARTED %s"),*GetWorld()->GetMapName());
 }
-void UGHSTwinHUDWidget::NativeDestruct() { RemoveReplayExitLayer(); InventoryApi.Reset(); SceneData.Refresh(nullptr); PreviousPositions.Empty(); LabelAges.Empty(); Labels.Empty(); VisibleLabels.Empty(); PreviousVisibleLabels.Empty(); Super::NativeDestruct(); }
+void UGHSTwinHUDWidget::NativeDestruct() { CloseDevicePreview(); RemoveReplayExitLayer(); InventoryApi.Reset(); SceneData.Refresh(nullptr); PreviousPositions.Empty(); LabelAges.Empty(); Labels.Empty(); VisibleLabels.Empty(); PreviousVisibleLabels.Empty(); Super::NativeDestruct(); }
 
 void UGHSTwinHUDWidget::ReceiveInventoryResponse(const FString& Operation, const TSharedRef<FJsonObject>& Envelope)
 {
@@ -584,6 +585,35 @@ void UGHSTwinHUDWidget::HandleStreamSearch(const FString& Json)
     }
     PushSearchState(true);
 }
+void UGHSTwinHUDWidget::ShowDevicePreview(const FString& Id, const FString& Type)
+{
+    static const TSet<FString> Models = {TEXT("agv"), TEXT("charger"), TEXT("forklift"), TEXT("stacker"), TEXT("truck")};
+    auto* HostViewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr;
+    FVector Position;
+    if (!HostViewport || DevicePreviewLayer || !Models.Contains(Type) || !SceneData.ResolvePoint(Id, Position)) return;
+    DevicePreviewBrowser = NewObject<UGHSTwinBrowser>(this);
+    DevicePreviewBrowser->Document = FString::Printf(TEXT("device-preview.html?type=%s&id=%s"), *Type, *FGenericPlatformHttp::UrlEncode(Id));
+    DevicePreviewBrowser->bTransparent = true;
+    DevicePreviewLayer = DevicePreviewBrowser->TakeWidget();
+    DevicePreviewBrowser->Bind(this);
+    BeforeDevicePreviewFocus = FSlateApplication::Get().GetKeyboardFocusedWidget();
+    DevicePreviewViewport = HostViewport;
+    HostViewport->AddViewportWidgetContent(DevicePreviewLayer.ToSharedRef(), 52);
+    FSlateApplication::Get().SetKeyboardFocus(DevicePreviewLayer, EFocusCause::SetDirectly);
+}
+
+void UGHSTwinHUDWidget::CloseDevicePreview()
+{
+    if (!DevicePreviewLayer) return;
+    if (auto* HostViewport = DevicePreviewViewport.Get()) HostViewport->RemoveViewportWidgetContent(DevicePreviewLayer.ToSharedRef());
+    if (FSlateApplication::IsInitialized())
+        if (auto Focus = BeforeDevicePreviewFocus.Pin()) FSlateApplication::Get().SetKeyboardFocus(Focus, EFocusCause::SetDirectly);
+    DevicePreviewLayer.Reset();
+    BeforeDevicePreviewFocus.Reset();
+    DevicePreviewViewport.Reset();
+    DevicePreviewBrowser = nullptr;
+}
+
 void UGHSTwinHUDWidget::Command(const FString& Json)
 {
     TSharedPtr<FJsonObject> Object;
@@ -598,6 +628,7 @@ void UGHSTwinHUDWidget::Command(const FString& Json)
             if(auto* Cam=Cast<AGHSWarehouseCameraPawn>(GetOwningPlayerPawn())) Cam->ZoomSteps(Action==TEXT("zoomIn")?1:-1);
         return;
     }
+    if(Action==TEXT("devicePreviewClose")) { CloseDevicePreview(); return; }
     if(Action==TEXT("traceActionPanel"))
     {
         bool bWide=false;
@@ -618,6 +649,12 @@ void UGHSTwinHUDWidget::Command(const FString& Json)
         if(GuardReplayOperation(Json)) return;
     double Sequence=0;if(Object->TryGetNumberField(TEXT("sequence"),Sequence) && FMath::IsFinite(Sequence)) SettingsSequence=FMath::Max(SettingsSequence,int64(Sequence));
     if(Action!=TEXT("report") && Action!=TEXT("ready")) if(auto* PC=Cast<AGHSWarehousePlayerController>(GetOwningPlayer())) PC->CancelCameraDrag();
+    if(Action==TEXT("devicePreviewOpen"))
+    {
+        FString Type;
+        if (Object->TryGetStringField(TEXT("type"), Type)) ShowDevicePreview(Id, Type);
+        return;
+    }
     if(Action==TEXT("returnWarehouseSelection"))
     {
         if(auto* Portal=Cast<AGHSGlobePlayerController>(GetOwningPlayer())) Portal->Command(TEXT("{\"action\":\"back\"}"));

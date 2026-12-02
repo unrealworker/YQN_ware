@@ -160,6 +160,12 @@ private:
     void PushReplayState();
     void SyncReplayExitLayer(const FString& StateScript);
     void RemoveReplayExitLayer();
+    void ShowDevicePreview(const FString& Id, const FString& Type);
+    void CloseDevicePreview();
+    UPROPERTY(Transient) TObjectPtr<UGHSTwinBrowser> DevicePreviewBrowser;
+    TSharedPtr<SWidget> DevicePreviewLayer;
+    TWeakPtr<SWidget> BeforeDevicePreviewFocus;
+    TWeakObjectPtr<UGameViewportClient> DevicePreviewViewport;
     void ReplayOverview();
     bool IsReplayActive() const;
     double NextReplayPush=0;

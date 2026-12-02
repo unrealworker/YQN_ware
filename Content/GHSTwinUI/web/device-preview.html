@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>设备模型预览</title>
+  <link rel="stylesheet" href="device-scene.css">
+</head>
+<body class="device-preview-viewport">
+  <section class="device-preview-dialog" role="dialog" aria-modal="true" aria-labelledby="preview-title">
+    <header><h1 id="preview-title">设备模型预览</h1><button type="button" aria-label="关闭预览" autofocus><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 14M19 5 5 19"/></svg></button></header>
+    <img alt="设备模型预览">
+  </section>
+  <script src="model.js"></script>
+  <script>
+    const query = new URLSearchParams(location.search);
+    const type = query.get('type');
+    if (Object.hasOwn(window.TwinModel.typeNames, type)) {
+      const title = [query.get('id'), window.TwinModel.typeNames[type]].filter(Boolean).join(' · ');
+      document.querySelector('h1').textContent = title;
+      const preview = document.querySelector('img');
+      preview.alt = title;
+      preview.src = 'assets/scene-' + type + '.webp';
+    }
+    const close = () => window.ue?.twin?.command(JSON.stringify({action:'devicePreviewClose'}));
+    document.querySelector('button').addEventListener('click', close);
+    document.body.addEventListener('click', event => { if (event.target === document.body) close(); });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape') close();
+      if (event.key === 'Tab') { event.preventDefault(); document.querySelector('button').focus(); }
+    });
+  </script>
+</body>
+</html>
