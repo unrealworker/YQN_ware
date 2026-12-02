@@ -146,34 +146,60 @@ function trace(){
 function sceneInventoryText(){
  const sync=window.GHSLiveInventory?.sceneSyncStatus();
  if(!sync||!liveConnected)return '等待连接仓库';
- const progress='本轮已读取 '+sync.rows.toLocaleString('zh-CN')+' 个库位';
+ const progress='已读取 '+sync.rows.toLocaleString('zh-CN')+' 个库位';
  if(!sync.running)return '同步已暂停 · '+progress;
  if(sync.lastError?.status===429)return '库存接口限流，等待重试 · '+progress;
  if(sync.lastError)return '读取失败，将自动重试 · '+progress;
- if(sync.floorPreload==='reading')return '正在读取已绑定地堆区 · '+progress;
- if(sync.phase==='complete')return '整仓同步完成 · '+progress;
- if(sync.phase==='planning')return '正在定位已绑定货架';
- if(sync.phase==='priority')return '正在从已绑定货架开始读取 · '+progress;
- return (sync.phase==='prefix'?'正在补读其余库位':'正在读取整仓库位')+' · '+progress;
+ return progress;
 }
 function updateSceneInventoryText(){
  if(!panelVisible||S.page!=='scene'||S.detail)return;
  const label=document.getElementById('scene-inventory-progress');
+ if(!label)return;
  const message=sceneInventoryText();
- if(label&&label.textContent!==message)label.textContent=message;
+ if(label.textContent!==message)label.textContent=message;
+}
+const sceneSymbols={
+ building:'M3 21V8l9-5 9 5v13H3z M7 21V10h10v11 M9 13h6 M9 16h6',
+ equipment:'M3 17V9h6l2 4h2v4 M15 3v14h6 M5 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0 M11 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
+ pois:'M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0z M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0z',
+ openRoof:'m2 8 10-5 10 5-10 5-10-5z M2 12l10 5 10-5 M2 16l10 5 10-5',
+ reset:'M3 4v6h6 M3.5 9a9 9 0 1 1 .5 8'
+};
+function sceneIcon(name){
+ if(!sceneSymbols[name])return icon(name);
+ return '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="'+sceneSymbols[name]+'"/></svg>';
 }
 function settings(){
  const t=S.settings;
  const presets=ghsScene?[
   ['overview','园区全景','assets/presets/warehouse-overview.webp'],['top','仓库俯视','assets/presets/warehouse-top.webp'],
-  ['floor','地堆区域','assets/presets/warehouse-storage.webp'],['racks','货架区域','assets/presets/warehouse-racks.webp']
+  ['floor','地堆区','assets/presets/warehouse-storage.webp'],['racks','货架区','assets/presets/warehouse-racks.webp']
  ]:[['overview','园区全景','assets/mpr-warehouse-overview.png'],['top','仓库俯视','assets/presets/mpr-top.webp']];
  const layers=[['building','建筑外壳'],...(ghsScene?[['racks','货架与货物'],['equipment','作业设备']]:[]),['pois','POI 标签']];
  const slider=(key,label)=>'<div class="capacity-slider"><div class="flex-between"><label for="'+key+'">'+label+'</label><output id="'+key+'-value">'+Math.round(t[key]*100)+'<small>%</small></output></div><input id="'+key+'" aria-label="'+label+'" class="capacity-range" type="range" min="0" max="100" step="1" value="'+Math.round(t[key]*100)+'" data-capacity="'+key+'" style="--fill:'+Math.round(t[key]*100)+'%"'+(!t.racks?' disabled':'')+'><div class="capacity-ends"><span>0%</span><span>100%</span></div></div>';
- return header('场景设置','',!!snapshot)+section('常用视角','<div class="preset-grid">'+presets.map(([id,label,img])=>'<button class="preset '+(t.preset===id?'active':'')+'" data-action="preset" data-value="'+id+'"><div class="preset-illustration '+id+'"><img src="'+img+'" decoding="async" alt="'+label+'场景参考"></div><span>'+label+'</span>'+(t.preset===id?'<span class="preset-check">'+icon('check')+'</span>':'')+'</button>').join('')+'</div>')+
- section('图层显示',layers.map(([key,label])=>'<div class="setting-row"><div><h3>'+label+'</h3>'+(key==='racks'&&liveWarehouse&&ghsScene?'<p id="scene-inventory-progress" class="small muted">'+esc(sceneInventoryText())+'</p>':'')+'</div><button role="switch" aria-label="'+label+'" aria-checked="'+t[key]+'" class="switch" data-action="toggle" data-key="'+key+'"></button></div>').join(''))+
- section(liveWarehouse?'屋顶':t.inventoryMode?'未匹配货位展示比例':'场景货物展示比例',(liveWarehouse?'':'<div class="capacity-body '+(!t.racks?'disabled':'')+'">'+slider('rackCapacity','货架货物')+slider('floorCapacity','地堆货物')+'</div>')+'<div class="capacity-roof"><span>'+ (t.roofOpening?'屋顶正在打开…':t.roofClosing?'屋顶正在恢复…':t.roofClosed?'屋顶已关闭':'屋顶已打开')+'</span>'+(!t.roofOpening&&!t.roofClosing&&t.roofClosed?link('打开屋顶','open-warehouse'):'')+'</div>')+
- (ghsScene?section('标签密度',tabs('settings.density',t.density,[['minimal','精简'],['auto','标准'],['all','全部']])):'')+'<div class="actions">'+button('恢复默认','settings-reset')+'</div>';
+ const views=presets.map(([id,label,img])=>{
+  const selected=t.preset===id;
+  return '<button class="scene-view" data-action="preset" data-value="'+id+'" aria-pressed="'+selected+'">'+
+   '<img src="'+img+'" decoding="async" alt=""><span class="scene-view-label">'+label+
+   (selected?'<span class="scene-selected">'+icon('check')+'</span>':'')+'</span></button>';
+ }).join('');
+ const rows=layers.map(([key,label])=>
+  '<button class="scene-layer" role="switch" aria-label="'+label+'" aria-checked="'+t[key]+'" data-action="toggle" data-key="'+key+'">'+
+  '<span class="scene-layer-icon">'+sceneIcon(key==='racks'?'devices':key)+'</span><span>'+label+'</span><span class="scene-switch" aria-hidden="true"></span></button>'
+ ).join('');
+ const movingRoof=t.roofOpening||t.roofClosing;
+ const showProgress=liveWarehouse&&ghsScene&&!t.roofClosed&&!movingRoof;
+ const roofStatus=t.roofOpening?'屋顶正在打开…':t.roofClosing?'屋顶正在恢复…':t.roofClosed?'屋顶已关闭':'屋顶已打开';
+ const card=(name,title,body)=>'<section class="scene-card scene-'+name+'"><h2>'+title+'</h2>'+body+'</section>';
+ return '<div class="scene-settings"><h1>场景设置</h1>'+
+  card('views','常用视角','<div class="scene-view-grid">'+views+'</div>')+
+  card('layers','图层显示',rows+(showProgress?'<p id="scene-inventory-progress">'+esc(sceneInventoryText())+'</p>':''))+
+  (liveWarehouse?'':card('capacity',t.inventoryMode?'未匹配货位展示比例':'场景货物展示比例','<div class="capacity-body '+(!t.racks?'disabled':'')+'">'+slider('rackCapacity','货架货物')+slider('floorCapacity','地堆货物')+'</div>'))+
+  card('roof','屋顶','<span class="scene-roof-status">'+sceneIcon('building')+roofStatus+'</span>'+
+   (!movingRoof&&t.roofClosed?'<button class="scene-open-roof" data-action="open-warehouse">'+sceneIcon('openRoof')+'打开屋顶</button>':''))+
+  (ghsScene?card('density','标签密度',tabs('settings.density',t.density,[['minimal','精简'],['auto','标准'],['all','全部']])):'')+
+  '<button class="scene-reset" data-action="settings-reset">'+sceneIcon('reset')+'恢复默认</button></div>';
 }
 function liveDeviceDetail(e){
  const model=M.typeNames[e.type]||'设备';
@@ -271,7 +297,16 @@ function saveScroll(){
 }
 function renderNavigation(){
   // Keep the navigation nodes so a keyboard user does not lose their focused destination.
-  if(!nav.innerHTML)nav.innerHTML=Object.keys(names).map(k=>'<button aria-label="'+names[k]+'" title="'+names[k]+'" data-action="nav" data-page="'+k+'">'+icon(k)+'<span>'+names[k]+'</span></button>').join('')+'<div class="nav-camera" role="group" aria-label="场景视角"><button class="nav-zoom" aria-label="放大场景" title="放大场景" data-action="zoomIn">+</button><button class="nav-zoom" aria-label="缩小场景" title="缩小场景" data-action="zoomOut">−</button><button class="nav-utility" aria-label="返回园区并恢复屋顶" title="返回园区并恢复屋顶" data-action="overview">'+icon('focus')+'<span>全仓</span></button></div>';
+  nav.dataset.view=S.page;
+  if(!nav.innerHTML){
+    const cameraGlyph=path=>'<svg class="scene-nav-camera-icon icon" aria-hidden="true" viewBox="0 0 24 24"><path d="'+path+'"/></svg>';
+    const cameraButtons=[
+      ['zoomIn','放大场景','<span>+</span>','M12 5v14 M5 12h14'],
+      ['zoomOut','缩小场景','<span>−</span>','M5 12h14'],
+      ['overview','返回园区并恢复屋顶',icon('focus')+'<span>全仓</span>','M3 7V5a2 2 0 0 1 2-2h2 M17 3h2a2 2 0 0 1 2 2v2 M21 17v2a2 2 0 0 1-2 2h-2 M7 21H5a2 2 0 0 1-2-2v-2']
+    ].map(([action,title,defaultContent,glyph])=>'<button class="'+(action==='overview'?'nav-utility':'nav-zoom')+'" aria-label="'+title+'" title="'+title+'" data-action="'+action+'">'+defaultContent+cameraGlyph(glyph)+'</button>').join('');
+    nav.innerHTML=Object.keys(names).map(k=>'<button aria-label="'+names[k]+'" title="'+names[k]+'" data-action="nav" data-page="'+k+'">'+icon(k)+'<span>'+names[k]+'</span></button>').join('')+'<div class="nav-camera" role="group" aria-label="场景视角">'+cameraButtons+'</div>';
+  }
   nav.querySelectorAll('[data-page]').forEach(button=>{const active=button.dataset.page===S.page;button.classList.toggle('active',active);if(active)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');});
   if(window.TwinMotion)window.TwinMotion.navigation(nav);
 }

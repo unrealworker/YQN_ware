@@ -1,0 +1,243 @@
+.scene-settings {
+  margin: 3px 4px 0;
+  color: #222;
+  font-family: "Noto Sans SC", "Microsoft YaHei", GHSCJK, sans-serif;
+}
+.scene-settings h1 {
+  margin: 0 2px 22px;
+  font-size: 23px;
+  font-weight: 600;
+  line-height: 33px;
+}
+.scene-settings h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 28px;
+}
+.scene-card {
+  margin: 0 0 16px;
+  padding: 13px 18px 18px;
+  border-radius: 16px;
+  background: #fff;
+}
+.scene-card h2 { margin-left: 1px; }
+.scene-views {
+  padding: 15px 16px 14px;
+  background: #e0eaf8;
+}
+.scene-view-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 8px;
+  margin: 18px 0 0;
+}
+.scene-view {
+  display: block;
+  min-width: 0;
+  height: 91px;
+  padding: 4px;
+  border-radius: 9px;
+  background: #fff;
+  text-align: left;
+}
+.scene-view[aria-pressed="true"] {
+  color: #2569f0;
+  box-shadow: inset 0 0 0 1px #2569f0;
+}
+.scene-view img {
+  display: block;
+  width: 100%;
+  height: 53px;
+  border-radius: 6px;
+  object-fit: cover;
+  object-position: center;
+}
+.scene-view-label {
+  display: flex;
+  height: 30px;
+  padding: 2px 9px 0 8px;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+.scene-selected {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+.scene-selected .icon { width: 10px; height: 10px; stroke-width: 2; }
+.scene-layers { padding-bottom: 18px; }
+.scene-layers h2 { margin-bottom: 10px; }
+.scene-layer {
+  position: relative;
+  display: grid;
+  width: 100%;
+  min-height: 44px;
+  grid-template-columns: 31px 1fr 42px;
+  align-items: center;
+  gap: 14px;
+  padding: 0 4px 0 1px;
+  text-align: left;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 23px;
+}
+.scene-layer + .scene-layer::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  right: 5px;
+  left: 45px;
+  border-top: 1px solid #e6e7ea;
+}
+.scene-layer-icon {
+  display: grid;
+  place-items: center;
+  width: 31px;
+  height: 31px;
+  margin-top: -3px;
+  border-radius: 8px;
+  background: #f5f7fc;
+  color: #2569f0;
+}
+.scene-layer-icon .icon { width: 14px; height: 14px; }
+.scene-switch {
+  position: relative;
+  width: 42px;
+  height: 23px;
+  border-radius: 14px;
+  background: #b8c2cf;
+  transition: background-color 160ms ease;
+}
+.scene-switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 5px;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 160ms ease;
+}
+.scene-layer[aria-checked="true"] .scene-switch { background: #2569f0; }
+.scene-layer[aria-checked="true"] .scene-switch::after { transform: translateX(15px); }
+#scene-inventory-progress {
+  margin: 15px 2px 0;
+  color: #636367;
+  font-size: 14px;
+  line-height: 20px;
+}
+.scene-roof {
+  position: relative;
+  padding: 14px 19px 18px;
+}
+.scene-roof h2 { margin-left: 0; }
+.scene-roof-status, .scene-open-roof, .scene-reset {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 12px;
+  white-space: nowrap;
+}
+.scene-roof-status {
+  min-width: 146px;
+  height: 34px;
+  gap: 8px;
+  margin-top: 7px;
+  padding: 0 9px;
+  border: 1px solid #dee7f2;
+  background: #f1f5fb;
+  font-size: 15px;
+  font-weight: 500;
+}
+.scene-roof .icon { width: 18px; height: 18px; color: #2569f0; }
+.scene-open-roof {
+  position: absolute;
+  top: 33px;
+  right: 17px;
+  width: 137px;
+  height: 38px;
+  gap: 8px;
+  padding: 0 10px;
+  border: 1px solid #ccdcff;
+  background: #eaf1ff;
+  color: #174da9;
+  font-size: 16px;
+  font-weight: 500;
+}
+.scene-density { padding-bottom: 22px; }
+.scene-density .tabs {
+  margin: 18px 0 0;
+  height: 38px;
+  border-color: #e6e7ea;
+}
+.scene-density .tabs button {
+  padding: 0 4px 4px;
+  color: #636367;
+  font-size: 15px;
+  line-height: 22px;
+}
+.scene-density .tabs button.active { color: #2569f0; }
+.scene-reset {
+  position: relative;
+  justify-content: center;
+  width: 150px;
+  height: 40px;
+  margin-top: 10px;
+  padding-left: 20px;
+  border-radius: 20px;
+  background: #fff;
+  color: #2569f0;
+  font-size: 15px;
+  font-weight: 500;
+}
+.scene-reset .icon { position: absolute; left: 14px; width: 16px; height: 16px; }
+html[data-layout~="compact"] .scene-settings { margin-inline: 0; }
+html[data-layout~="compact"] .scene-roof-status { min-width: 0; }
+html[data-layout~="compact"] .scene-open-roof { width: auto; }
+html[data-layout~="tiny"] .scene-roof {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px 10px;
+}
+html[data-layout~="tiny"] .scene-roof h2 { flex-basis: 100%; }
+html[data-layout~="tiny"] .scene-roof-status { margin: 0; }
+html[data-layout~="tiny"] .scene-open-roof { position: static; }
+@media (prefers-reduced-motion: reduce) {
+  .scene-switch, .scene-switch::after { transition: none; }
+}
+
+.nav-camera .scene-nav-camera-icon { display:none; }
+html:not([data-layout~="compact"]):not([data-layout~="short-rail"]):not([data-layout~="bottom-nav"]) #navigation[data-view="scene"] {
+  margin-bottom:11px;
+  padding:8px 4px 53px;
+  gap:19px;
+}
+html:not([data-layout~="compact"]):not([data-layout~="short-rail"]):not([data-layout~="bottom-nav"]) #navigation[data-view="scene"] > button {
+  flex:0 0 64px;
+  justify-content:flex-start;
+  padding:8px 0 0;
+  gap:5px;
+  font-size:14px;
+  line-height:21px;
+}
+html:not([data-layout~="compact"]):not([data-layout~="short-rail"]):not([data-layout~="bottom-nav"]) #navigation[data-view="scene"] .nav-camera {
+  padding:0;
+  gap:10px;
+}
+html:not([data-layout~="compact"]):not([data-layout~="short-rail"]):not([data-layout~="bottom-nav"]) #navigation[data-view="scene"] .nav-camera button {
+  width:38px;
+  height:38px;
+  padding:0;
+  border:1px solid #dadde3;
+  color:#222;
+}
+html:not([data-layout~="compact"]):not([data-layout~="short-rail"]):not([data-layout~="bottom-nav"]) #navigation[data-view="scene"] .nav-camera button > :not(.scene-nav-camera-icon) { display:none; }
+html:not([data-layout~="compact"]):not([data-layout~="short-rail"]):not([data-layout~="bottom-nav"]) #navigation[data-view="scene"] .scene-nav-camera-icon { display:block; stroke-width:1.75; }

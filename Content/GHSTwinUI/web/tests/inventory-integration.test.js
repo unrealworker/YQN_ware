@@ -178,7 +178,7 @@ test('GHS overview waits for the native bridge and updates quantities only from 
  assert.equal(app.commands.filter(c=>c.action==='inventoryApi').length,2);
 });
 
-test('a collapsed GHS panel starts rack sync on native ready before its first snapshot and shows current progress on reopening',async()=>{
+test('GHS sync starts with the panel collapsed and shows the actual count only with the roof fully open',async()=>{
  const app=boot({productionEntry:true,clockEpoch:Date.UTC(2026,11,1)});
  const reply=(cmd,data)=>app.window.twinInventoryResponse({requestId:cmd.requestId,ok:true,status:200,data});
  app.window.twinSetVisibility(false);
@@ -187,24 +187,38 @@ test('a collapsed GHS panel starts rack sync on native ready before its first sn
  app.advance(260);const first=app.commands.find(c=>c.operation==='scenePage');assert.ok(first);
  assert.equal(first.cursor,'490');assert.equal(first.limit,20);
  app.window.twinNavigate('scene');app.window.twinSetVisibility(true);
- assert.match(app.html(),/从已绑定货架开始读取/);
+ const sync=()=>app.window.GHSLiveInventory.sceneSyncStatus();
+ assert.equal(sync().phase,'priority');
+ assert.match(app.html(),/屋顶已关闭/);
+ assert.doesNotMatch(app.html(),/scene-inventory-progress|已读取/);
+ app.window.twinSceneControls({roofClosed:false,roofOpening:true});
+ assert.match(app.html(),/屋顶正在打开/);assert.doesNotMatch(app.html(),/scene-inventory-progress|已读取/);
+ app.window.twinSceneControls({roofClosed:false,roofOpening:false});
+ assert.match(app.html(),/屋顶已打开/);assert.match(app.html(),/已读取 0 个库位/);
  const before=app.window.twinGetPerformance().domWrites;
  reply(first,{warehouse_id:'108',row_count:18,next_after_location_id:null});await new Promise(resolve=>setImmediate(resolve));
- assert.match(app.elements['scene-inventory-progress'].textContent,/补读其余库位 · 本轮已读取 18 个库位/);
+ const displayed=()=>app.elements['scene-inventory-progress'].textContent;
+ assert.equal(sync().phase,'prefix');assert.equal(displayed(),'已读取 18 个库位');
  assert.equal(app.window.twinGetPerformance().domWrites,before);
  app.window.twinReceive({equipment:[],facilities:[]});
  assert.equal(app.commands.filter(c=>c.operation==='sceneSyncPlan').length,1);
- app.windowListeners.pagehide();assert.match(app.elements['scene-inventory-progress'].textContent,/已暂停/);
- app.windowListeners.pageshow();assert.match(app.elements['scene-inventory-progress'].textContent,/本轮已读取 18 个库位/);
+ app.windowListeners.pagehide();assert.equal(sync().running,false);
+ app.windowListeners.pageshow();assert.equal(sync().running,true);assert.equal(displayed(),'已读取 18 个库位');
  app.advance(5000);
  const floor=app.commands.filter(c=>c.operation==='scenePage').at(-1);
  assert.deepEqual([floor.cursor,floor.endCursor,floor.limit],['4403105','4403120',15]);
- assert.match(app.elements['scene-inventory-progress'].textContent,/正在读取已绑定地堆区/);
+ assert.equal(sync().floorPreload,'reading');assert.equal(displayed(),'已读取 18 个库位');
  reply(floor,{warehouse_id:'108',row_count:15,next_after_location_id:null});await new Promise(resolve=>setImmediate(resolve));
  const progress=app.window.GHSLiveInventory.sceneSyncStatus();
  assert.deepEqual([progress.floorPreload,progress.rows,progress.pages],['complete',18,1]);
  app.advance(5000);
  const next=app.commands.filter(c=>c.operation==='scenePage').at(-1);
  app.window.twinInventoryResponse({requestId:next.requestId,ok:false,status:429,retryAfter:8});await new Promise(resolve=>setImmediate(resolve));
- assert.match(app.elements['scene-inventory-progress'].textContent,/库存接口限流，等待重试 · 本轮已读取 18 个库位/);
+ assert.match(displayed(),/库存接口限流，等待重试/);assert.match(displayed(),/已读取 18 个库位/);
+ app.window.twinSceneControls({roofClosed:false,roofOpening:false,roofClosing:true});
+ assert.match(app.html(),/屋顶正在恢复/);assert.doesNotMatch(app.html(),/scene-inventory-progress|已读取|库存接口限流/);
+ app.window.twinSceneControls({roofClosed:true,roofOpening:false,roofClosing:false});
+ assert.match(app.html(),/屋顶已关闭/);assert.doesNotMatch(app.html(),/scene-inventory-progress|已读取|库存接口限流/);
+ app.window.twinSceneControls({roofClosed:false,roofOpening:false,roofClosing:false});
+ assert.match(app.html(),/库存接口限流，等待重试/);assert.match(app.html(),/已读取 18 个库位/);
 });

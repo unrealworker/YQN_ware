@@ -143,7 +143,7 @@ test('native technical map names never replace readable business page titles',()
     app.window.twinNavigate(page);
     assert.ok(app.html().includes('<h1>'+title+'</h1>'));
     assert.ok(!app.html().includes(mapName));
-    assert.ok(app.html().includes(page==='devices'?'遥测未接入':'场景数据'));
+    assert.ok(app.html().includes(page==='devices'?'遥测未接入':'屋顶已关闭'));
   }
 });
 test('page navigation keeps outgoing content until fade-out and coalesces telemetry refreshes',()=>{
@@ -247,13 +247,21 @@ test('pagination leaves the old scroll position through fade-out and starts the 
   app.advance(120);assert.equal(app.elements.main.scrollTop,0);
   app.flush();assert.equal(app.window.twinState.filters.devices.page,2);
 });
-test('scene presets use actual rack and floor images and dispatch the corresponding region IDs',()=>{
+test('scene presets use the current warehouse images and expose the selected camera after each switch',()=>{
   const app=boot();app.window.twinNavigate('settings');
-  for(const [id,label,file]of[['racks','货架区域','warehouse-racks'],['floor','地堆区域','warehouse-storage']]){
-    assert.ok(app.html().includes(label));assert.ok(app.html().includes('assets/presets/'+file+'.webp'));
+  const selected=()=>{
+    const buttons=app.html().match(/<button\b[^>]*data-action="preset"[^>]*>/g)||[];
+    assert.equal(buttons.length,4);
+    for(const tag of buttons)assert.match(tag,/aria-pressed="(?:true|false)"/);
+    return buttons.filter(tag=>tag.includes('aria-pressed="true"')).map(tag=>tag.match(/data-value="([^"]+)"/)[1]);
+  };
+  assert.deepEqual(selected(),['overview']);
+  for(const [id,label,file]of[['racks','货架区','warehouse-racks'],['floor','地堆区','warehouse-storage']]){
+    assert.ok(app.html().includes('>'+label+'<'));assert.ok(app.html().includes('assets/presets/'+file+'.webp'));
     assert.ok(fs.statSync(path.join(__dirname,'../assets/presets',file+'.webp')).size<100000);
     app.click({action:'preset',value:id});
     assert.equal(app.commands.at(-1).action,'preset');assert.equal(app.commands.at(-1).value,id);
+    assert.deepEqual(selected(),[id]);
   }
   assert.ok(!app.html().includes('入库月台'));assert.ok(!app.html().includes('出库月台'));
 });
