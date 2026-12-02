@@ -1,0 +1,27 @@
+{
+  "success": true,
+  "before_sha256": "a1118d36ee68132273bbf869f06b9805fae1efebd11e5d8460133995453da5ec",
+  "after_sha256": "d94f91814a843aa35c4cfd3acd7b9b9ae78278c7d213b60a99e1f522a8213d7d",
+  "counts": {
+    "operation_removed": 286,
+    "operation_added": 449,
+    "rack_type_changed": 12,
+    "new_racks": 0,
+    "pending_racks": 29,
+    "moved_instances": 6,
+    "new_pallets": 4,
+    "restored_supply_belt": 1,
+    "modified_actors": 25,
+    "new_groups": 13
+  },
+  "unmodified_actors": 900,
+  "imported_meshes": [
+    "/Game/MPRWarehouse/CAD1120/Meshes/SM_MPR_SF_443101_Side_2.SM_MPR_SF_443101_Side_2",
+    "/Game/MPRWarehouse/CAD1120/Meshes/SM_MPR_SF_443101_Side_3.SM_MPR_SF_443101_Side_3",
+    "/Game/MPRWarehouse/CAD1120/Meshes/SM_MPR_SF_44349E_End.SM_MPR_SF_44349E_End",
+    "/Game/MPRWarehouse/CAD1120/Meshes/SM_MPR_SF_443173_Side_0.SM_MPR_SF_443173_Side_0",
+    "/Game/MPRWarehouse/CAD1120/Meshes/SM_MPR_SF_443173_Side_1.SM_MPR_SF_443173_Side_1",
+    "/Game/MPRWarehouse/CAD1120/Meshes/SM_MPR_SF_44348C_End.SM_MPR_SF_44348C_End"
+  ],
+  "simulator_and_cameras_preserved": true
+}

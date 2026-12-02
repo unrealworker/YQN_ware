@@ -1,0 +1,179 @@
+{
+  "schema_version": 1,
+  "units": "metres",
+  "axis": "CAD +Y; UE import X=100*x,Y=-100*y,Z=100*z",
+  "meshes": [
+    {
+      "name": "SM_MPR_SF_443101_Side_2",
+      "fbx": "SourceAssets/MPR/cad_revision_1120/SM_MPR_SF_443101_Side_2.fbx",
+      "material_roles": [
+        "Metal",
+        "Rubber",
+        "Cobalt"
+      ],
+      "bounds_m": [
+        [
+          -0.44,
+          0.44
+        ],
+        [
+          -0.5,
+          0.5
+        ],
+        [
+          0.0,
+          1.55
+        ]
+      ],
+      "vertices": 120,
+      "triangles": 180,
+      "sha256": "e4f01a461c80bbb19fe165c892897e78abac84253382d4e64df7cb684c8900a7"
+    },
+    {
+      "name": "SM_MPR_SF_443101_Side_3",
+      "fbx": "SourceAssets/MPR/cad_revision_1120/SM_MPR_SF_443101_Side_3.fbx",
+      "material_roles": [
+        "Metal",
+        "Rubber",
+        "Cobalt"
+      ],
+      "bounds_m": [
+        [
+          -0.44,
+          0.44
+        ],
+        [
+          -0.5,
+          0.5
+        ],
+        [
+          0.0,
+          1.55
+        ]
+      ],
+      "vertices": 120,
+      "triangles": 180,
+      "sha256": "d863bcf43019cc42989f4952a6c9df5cdfb184c94b7ed492fd217b3b09cdfedc"
+    },
+    {
+      "name": "SM_MPR_SF_44349E_End",
+      "fbx": "SourceAssets/MPR/cad_revision_1120/SM_MPR_SF_44349E_End.fbx",
+      "material_roles": [
+        "Metal",
+        "Rubber",
+        "Cobalt"
+      ],
+      "bounds_m": [
+        [
+          -0.44,
+          0.44
+        ],
+        [
+          -0.47041308012749106,
+          0.5
+        ],
+        [
+          0.0,
+          1.55
+        ]
+      ],
+      "vertices": 112,
+      "triangles": 168,
+      "sha256": "36c505ae4bedbc577bb0093e3aaa14aa67ca491f768cdcbb7a0c2ec4c4b24841"
+    },
+    {
+      "name": "SM_MPR_SF_443173_Side_0",
+      "fbx": "SourceAssets/MPR/cad_revision_1120/SM_MPR_SF_443173_Side_0.fbx",
+      "material_roles": [
+        "Metal",
+        "Rubber",
+        "Cobalt"
+      ],
+      "bounds_m": [
+        [
+          -0.44,
+          0.44
+        ],
+        [
+          -0.5,
+          0.5
+        ],
+        [
+          0.0,
+          1.55
+        ]
+      ],
+      "vertices": 120,
+      "triangles": 180,
+      "sha256": "2ce80331a918ec06f7f084c82c4ba6ae27ab0dd245c33767dbf9b2b9aac1e07b"
+    },
+    {
+      "name": "SM_MPR_SF_443173_Side_1",
+      "fbx": "SourceAssets/MPR/cad_revision_1120/SM_MPR_SF_443173_Side_1.fbx",
+      "material_roles": [
+        "Metal",
+        "Rubber",
+        "Cobalt"
+      ],
+      "bounds_m": [
+        [
+          -0.44,
+          0.44
+        ],
+        [
+          -0.5,
+          0.5
+        ],
+        [
+          0.0,
+          1.55
+        ]
+      ],
+      "vertices": 120,
+      "triangles": 180,
+      "sha256": "56f8f672fbb6b8e52ab025f6edb5576b7c24e28e3b597d2e5ac956ccab554d99"
+    },
+    {
+      "name": "SM_MPR_SF_44348C_End",
+      "fbx": "SourceAssets/MPR/cad_revision_1120/SM_MPR_SF_44348C_End.fbx",
+      "material_roles": [
+        "Metal",
+        "Rubber",
+        "Cobalt"
+      ],
+      "bounds_m": [
+        [
+          -0.44,
+          0.44
+        ],
+        [
+          -0.5,
+          0.4575817391495314
+        ],
+        [
+          0.0,
+          1.55
+        ]
+      ],
+      "vertices": 112,
+      "triangles": 168,
+      "sha256": "ee7175fe904c34e12eb9d92ca0ad971b59525438087c96edc928345bc1c2a194"
+    }
+  ],
+  "fbx_roundtrip_contacts": [
+    {
+      "mesh": "SM_MPR_SF_44349E_End",
+      "opening_carrying_width_m": 1.008805,
+      "samples": 2145,
+      "maximum_error_m": 1.5e-07,
+      "surface_z_m": 1.035
+    },
+    {
+      "mesh": "SM_MPR_SF_44348C_End",
+      "opening_carrying_width_m": 1.008805,
+      "samples": 2145,
+      "maximum_error_m": 9e-08,
+      "surface_z_m": 1.035
+    }
+  ]
+}

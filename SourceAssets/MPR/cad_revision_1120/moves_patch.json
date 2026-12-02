@@ -1,0 +1,241 @@
+{
+  "source_dxf": "D:\\Data\\仓库数据\\MPR\\平面布局图_MPR规划图V1.1_ALL-IN-ONE_1120.dxf",
+  "source_sha256": "34caad0073afbe9de51ce563815f03fe4701f44c7ff0e2c932e71f0694e9aa2b",
+  "connected_intake": {
+    "source_handle": "2D457E",
+    "mesh_name": "SM_MPR_CAD_2D457E_Connected",
+    "delta_cad_m": [
+      -3.9624,
+      0,
+      0
+    ]
+  },
+  "pallets": [
+    {
+      "source_handle": "2D4E10",
+      "before_center_m": [
+        -21.05739,
+        -57.59715
+      ],
+      "after_geometry": {
+        "center_m": [
+          -25.01978823272122,
+          -57.59714598288049
+        ],
+        "bounds_m": [
+          -25.629388232721215,
+          -58.10514598288049,
+          -24.410188232721218,
+          -57.08914598288049
+        ]
+      }
+    },
+    {
+      "source_handle": "2D4E17",
+      "before_center_m": [
+        -21.05739,
+        -56.31672
+      ],
+      "after_geometry": {
+        "center_m": [
+          -25.01978823272122,
+          -56.3167195143306
+        ],
+        "bounds_m": [
+          -25.629388232721215,
+          -56.8247195143306,
+          -24.410188232721218,
+          -55.808719514330605
+        ]
+      }
+    },
+    {
+      "source_handle": "2D4E1E",
+      "before_center_m": [
+        -21.05739,
+        -55.03779
+      ],
+      "after_geometry": {
+        "center_m": [
+          -25.01978823272122,
+          -55.037793545545284
+        ],
+        "bounds_m": [
+          -25.629388232721215,
+          -55.54579354554528,
+          -24.410188232721218,
+          -54.52979354554528
+        ]
+      }
+    },
+    {
+      "source_handle": "2D4E25",
+      "before_center_m": [
+        -21.05739,
+        -58.87907
+      ],
+      "after_geometry": {
+        "center_m": [
+          -25.01978823272122,
+          -58.87907295120025
+        ],
+        "bounds_m": [
+          -25.629388232721215,
+          -59.38707295120025,
+          -24.410188232721218,
+          -58.37107295120025
+        ]
+      }
+    },
+    {
+      "source_handle": "2D4E2C",
+      "before_center_m": [
+        -21.05739,
+        -60.158
+      ],
+      "after_geometry": {
+        "center_m": [
+          -25.01978823272122,
+          -60.157998919985545
+        ],
+        "bounds_m": [
+          -25.629388232721215,
+          -60.66599891998555,
+          -24.410188232721218,
+          -59.64999891998555
+        ]
+      }
+    }
+  ],
+  "new_pallets": [
+    {
+      "source_handle": "3B09EB",
+      "geometry": {
+        "center_m": [
+          -17.85988840685661,
+          -57.59714598288049
+        ],
+        "bounds_m": [
+          -18.46948840685661,
+          -58.10514598288049,
+          -17.25028840685661,
+          -57.08914598288049
+        ]
+      }
+    },
+    {
+      "source_handle": "3B09F3",
+      "geometry": {
+        "center_m": [
+          -17.85988840685661,
+          -56.3167195143306
+        ],
+        "bounds_m": [
+          -18.46948840685661,
+          -56.8247195143306,
+          -17.25028840685661,
+          -55.808719514330605
+        ]
+      }
+    },
+    {
+      "source_handle": "3B09FB",
+      "geometry": {
+        "center_m": [
+          -17.85988840685661,
+          -55.037793545545284
+        ],
+        "bounds_m": [
+          -18.46948840685661,
+          -55.54579354554528,
+          -17.25028840685661,
+          -54.52979354554528
+        ]
+      }
+    },
+    {
+      "source_handle": "3B0A03",
+      "geometry": {
+        "center_m": [
+          -17.85988840685661,
+          -60.157998919985545
+        ],
+        "bounds_m": [
+          -18.46948840685661,
+          -60.66599891998555,
+          -17.25028840685661,
+          -59.64999891998555
+        ]
+      }
+    }
+  ],
+  "supply_belt": {
+    "source_handle": "2E7F10",
+    "old_pose": {
+      "mesh": "SM_MPR_CADSupplyBelt_2E7F10",
+      "position_m": [
+        -104.26005,
+        -36.84552,
+        0
+      ],
+      "rotation_deg": 0,
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "source_handles": [
+        "2E7F10"
+      ],
+      "kind": "cad_supply_belt",
+      "belt_boundary_source_handles": [
+        "2E7CE9"
+      ],
+      "belt_endpoints_cad_m": [
+        [
+          -105.28624309,
+          -36.85802264,
+          1.0
+        ],
+        [
+          -102.86444906,
+          -36.85802264,
+          0.74
+        ]
+      ],
+      "source_xy_bounds_m": [
+        [
+          -105.68565136,
+          -37.34302264
+        ],
+        [
+          -102.83444265,
+          -36.34802264
+        ]
+      ],
+      "height_basis": "display-only 0.74m to 1.0m; source CAD has no validated elevation",
+      "flow_basis": "unconfirmed; no connected upstream/downstream inferred",
+      "collision": false,
+      "tick": false
+    },
+    "new_geometry": {
+      "center_m": [
+        -111.13085795361022,
+        9.336756329831347
+      ],
+      "bounds_m": [
+        -111.62835795361019,
+        7.911151974618298,
+        -110.63335795361023,
+        10.762360685044397
+      ]
+    },
+    "new_native_mesh_yaw_cad_deg": -90,
+    "basis": "Existing CAD-native mesh has old plan orientation baked in. Rotate it by the INSERT angle delta 90-180=-90 degrees."
+  },
+  "preserve_runtime": [
+    "all central conveyors and manual load stations",
+    "7 retained operators",
+    "full-cart exchange state machine"
+  ]
+}

@@ -1,0 +1,203 @@
+{
+  "status": "confirmed_delta_applied_pending_29_new_rack_specs",
+  "map": "/Game/Maps/MPR_CAD_Warehouse_B50B57",
+  "map_sha256": "d94f91814a843aa35c4cfd3acd7b9b9ae78278c7d213b60a99e1f522a8213d7d",
+  "source_sha256": "34caad0073afbe9de51ce563815f03fe4701f44c7ff0e2c932e71f0694e9aa2b",
+  "applied": {
+    "operation_removed": 286,
+    "operation_added": 449,
+    "rack_type_changed": 12,
+    "new_racks": 0,
+    "pending_racks": 29,
+    "moved_instances": 6,
+    "new_pallets": 4,
+    "restored_supply_belt": 1,
+    "modified_actors": 25,
+    "new_groups": 13
+  },
+  "unchanged_actor_count": 900,
+  "reloaded_actor_count": 938,
+  "source_layout_and_simulation_unchanged": true,
+  "runtime": {
+    "success": true,
+    "machine_count": 22,
+    "cart_count": 96,
+    "central_carriers": 120,
+    "visible_workers": 7,
+    "feed_operators": 6,
+    "preserved_behavior_checks": 16,
+    "completed_checks": [
+      "all_cad_people_native_positions_orientations_and_visibility",
+      "empty_before_work_keeps_circulating",
+      "manual_pause_freezes_logic_and_native_render_poses",
+      "active_phases_move_at_constant_speed",
+      "six_operators_repeat_fast_feed_cycles",
+      "finished_work_empty_carriers_keep_circulating",
+      "full_destination_backpressure_does_not_stop_common_chain",
+      "native_tick_15_seconds_without_json_or_capture_polling",
+      "conserved_ids_and_bounded_native_instance_pools",
+      "current_cart_and_central_instance_binding",
+      "cad64_cart_full_waiting",
+      "cad64_whole_cart_full_waits_and_external_infeed_backpressures",
+      "cad64_cart_phase_2",
+      "cad64_cart_phase_3",
+      "cad64_cart_phase_6",
+      "cad64_cart_phase_4",
+      "cad64_cart_phase_5",
+      "cad64_cart_phase_0",
+      "cad64_full_outbound_handoff_empty_arrival_docking_and_receiving_recovery",
+      "cad120_cart_full_waiting",
+      "cad120_whole_cart_full_waits_and_external_infeed_backpressures",
+      "cad120_cart_phase_2",
+      "cad120_cart_phase_3",
+      "cad120_cart_phase_6",
+      "cad120_cart_phase_4",
+      "cad120_cart_phase_5",
+      "cad120_cart_phase_0",
+      "cad120_full_outbound_handoff_empty_arrival_docking_and_receiving_recovery",
+      "automatic_whole_cart_replacement_preserved_with_continuous_chain",
+      "both_cart_profiles_complete_without_actor_or_instance_pool_growth",
+      "only_sorter_workers_retained_with_exact_source_handles_and_roles"
+    ],
+    "resolution": [
+      1920,
+      1080
+    ],
+    "sample_seconds": 15.029502599999995,
+    "sample_frames": 663,
+    "fps": 44.113236322271916,
+    "frame_ms": {
+      "count": 663,
+      "mean_ms": 22.668933031674207,
+      "median_ms": 22.5295,
+      "p95_ms": 24.7941,
+      "p99_ms": 26.4903,
+      "max_ms": 29.4419,
+      "over_16_67ms_count": 662,
+      "over_33_33ms_count": 0,
+      "over_50ms_count": 0
+    },
+    "performance_scope": "Owned local game with HUD, current project settings and renderer. Not a Pixel Streaming benchmark.",
+    "timing_csv_sha256": "571198adb2983595595792802a13ee5aa235c68a394806d594673bd7d9cde8cc"
+  },
+  "geometry_review": {
+    "new_operations_checked": 449,
+    "columns_checked": 303,
+    "column_body_or_base_intersections": 0,
+    "tightest_support_base_clearance_m": 0.01558,
+    "restored_supply_belt_console_clearance_m": 0.103,
+    "restored_supply_belt_cart_route_clearance_m": 1.829,
+    "worker_skin_triangle_collision_tested": false
+  },
+  "fixed_views": {
+    "interior": {
+      "path": "Saved/MPR/cad_revision_1120/final/interior.png",
+      "sha256": "c67e0d77c020aa47e1c87216b3d52bc6db73ced4ea033ffd0a3d6ce36e5a46f1",
+      "camera": [
+        -1800.0000000000073,
+        14369.020899183792,
+        30814.46475924609,
+        -64.99999999999996,
+        -89.99999999999994,
+        -2.2577500567746165e-14
+      ],
+      "resolution": [
+        1920,
+        1080
+      ],
+      "visually_reviewed": true
+    },
+    "packing": {
+      "path": "Saved/MPR/cad_revision_1120/final/packing.png",
+      "sha256": "902ea60ef4c4191f6b6d9b43b5f65eecace252282e40dd32259e02d9d4a926bf",
+      "camera": [
+        11800.000000000007,
+        -8236.161146605353,
+        7517.54096628727,
+        -70.00000000000004,
+        90.00000000000007,
+        4.649659886311169e-14
+      ],
+      "resolution": [
+        1920,
+        1080
+      ],
+      "visually_reviewed": true
+    },
+    "sf_junction": {
+      "path": "Saved/MPR/cad_revision_1120/final/sf_junction.png",
+      "sha256": "b049dd927c32406ec31b320658ad64349b6fdd052ca321b6802fc095b65c4dd7",
+      "camera": [
+        10626.769305040838,
+        -4893.0454289898025,
+        1442.5584752912853,
+        -54.99999999999989,
+        -129.99999999999986,
+        5.545127867695247e-15
+      ],
+      "resolution": [
+        1920,
+        1080
+      ],
+      "visually_reviewed": true
+    },
+    "intake": {
+      "path": "Saved/MPR/cad_revision_1120/final/intake.png",
+      "sha256": "f343999a088e2d4e5b71042f5b10fb92a7b8300e820168d03e0caa33eede0ea9",
+      "camera": [
+        -2200.000000000002,
+        8451.18591809606,
+        5256.585164812568,
+        -64.99999999999996,
+        -89.99999999999994,
+        -2.2577500567746165e-14
+      ],
+      "resolution": [
+        1920,
+        1080
+      ],
+      "visually_reviewed": true
+    },
+    "supply": {
+      "path": "Saved/MPR/cad_revision_1120/final/supply.png",
+      "sha256": "027f2b05384ccbcbe9b87c73b2bfdbb8cee8c94f35e4f0589a7c10cbaa3c6072",
+      "camera": [
+        -13407.305745404185,
+        -934.0,
+        3276.6081771559666,
+        -54.99999999999992,
+        0.0,
+        -0.0
+      ],
+      "resolution": [
+        1920,
+        1080
+      ],
+      "visually_reviewed": true
+    },
+    "rack_type": {
+      "path": "Saved/MPR/cad_revision_1120/final/rack_type.png",
+      "sha256": "c20bf476079a651c80f4774773f3318a198a873ee6869a95c53925f2241c05d1",
+      "camera": [
+        -16331.145214777902,
+        4918.0,
+        2918.9233611099444,
+        -64.99999999999972,
+        180.0,
+        1.671070731253281e-30
+      ],
+      "resolution": [
+        1920,
+        1080
+      ],
+      "visually_reviewed": true
+    }
+  },
+  "pending": {
+    "new_racks": 29,
+    "upper_middle_6": "ACI4 maps to20-tier but own BEAM_CODE_01 says L1~L10; no10-tier section detail.",
+    "upper_right_23": "BYBLOCK color0 with empty layer attributes; no corresponding lower leader.",
+    "lower_annotations": "All8 lower leaders checked. They terminate at original rack groups.",
+    "other_12_existing": "Existing ACI2/9-tier positions only changed text L20 toL19. Keep9-tier geometry pending interpretation."
+  }
+}
