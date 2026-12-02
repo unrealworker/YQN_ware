@@ -21,6 +21,20 @@ function pending(){
  const promise = new Promise((yes,no)=>{resolve=yes;reject=no;});
  return {promise,resolve,reject};
 }
+test('manual refresh shows loading while reusing a pending background summary read',async()=>{
+ const next=pending();
+ let calls=0;
+ const inventory=view({summary:()=>++calls===1?Promise.resolve(summary):next.promise});
+ inventory.refreshSummary();await finish();
+ inventory.revalidateVisible('overview');await finish();
+ assert.equal(inventory.summaryState().status,'ready');
+ inventory.refreshSummary();await finish();
+ assert.equal(inventory.summaryState().status,'loading');
+ assert.equal(inventory.summaryState().data,null);
+ assert.equal(calls,2);
+ next.resolve(summary);await finish();
+ assert.equal(inventory.summaryState().status,'ready');
+});
 test('overview derives stock shares from the active warehouse and shows a count inside the ring',()=>{
  const ui=view(null), calls=[];
  const chart={ring:(parts,center,label)=>{calls.push([center,label]);return '';}};
@@ -35,6 +49,20 @@ test('overview derives stock shares from the active warehouse and shows a count 
  assert.match(timed,/完整数据截至<\/span><strong>2026\.11\.30 14:45:00 北京时间/);
  assert.match(html,/完整数据截至<\/span>.*待核验/);
  assert.equal((html.match(/data-action="warehouse-check"/g)||[]).length,5);
+});
+test('overview replaces stale metrics with placeholders or a retry while keeping warehouse navigation',()=>{
+ const ui=view(null),previous={source,summary:{quantity:678901}};
+ const render=status=>ui.renderOverview({status,data:previous},{ring:()=>assert.fail('Unconfirmed counts cannot draw an occupancy ring')});
+ const loading=render('loading'),error=render('error');
+ assert.match(loading,/inv-placeholder-ring/);
+ assert.doesNotMatch(loading,/678,901|data-action="inventory-summary-refresh"/);
+ assert.match(error,/库存摘要读取失败/);
+ assert.match(error,/data-action="inventory-summary-refresh"[^>]*>.*重新获取/);
+ assert.doesNotMatch(error,/678,901|inv-placeholder|完整数据截至/);
+ for(const html of [loading,error]){
+  assert.match(html,/data-page="inventory"/);
+  assert.equal((html.match(/data-action="warehouse-check"/g)||[]).length,5);
+ }
 });
 test('MPR only accepts its WMS directory, live details and overview metrics, including before connection',async()=>{
  const extra={location:{search:'?liveInventory=1&warehouseId=66'},GHSFloorZones:{schemaVersion:1,instances:{old:{zoneCode:'GHS-F'}},zones:{'GHS-F':{locationId:'70',palletCount:3}}}};
@@ -93,6 +121,48 @@ test('revisiting a location page uses the partition from its cursor, even when t
  inventory.renderList({page:1});await finish();inventory.renderList({page:1});
  inventory.renderList({page:2});await finish();
  assert.deepEqual(calls,[['0',undefined],['80','20261201'],['80','20261201'],['0',undefined],['80','20261202']]);
+});
+for(const warehouseId of ['108','66']){
+ test('live list renders independent loading and failure cards and retries only the selected request in '+warehouseId,async()=>{
+  const pageRead=pending(),summaryRead=pending();
+  let pages=0,summaries=0;
+  const page={rows:[{id:'91',code:'LIVE-'+warehouseId,state:'occupied',quantity:56}],nextCursor:null};
+  const inventory=view({
+   warehouseId,
+   page:()=>++pages===1?pageRead.promise:Promise.resolve(page),
+   summary:()=>++summaries===1?summaryRead.promise:Promise.resolve(summary)
+  },{location:{search:'?liveInventory=1&warehouseId='+warehouseId}});
+  const draw=()=>inventory.renderList({page:1});
+  const loading=draw();
+  assert.match(loading,/disabled[^>]*>.*?正在读取<\/button>/);
+  assert.match(loading,/loc-loading-rows/);assert.match(loading,/loc-loading-summary/);
+  assert.doesNotMatch(loading,/loc-read"|LIVE-|>502</);
+  await finish();
+  pageRead.reject({status:503});summaryRead.reject({status:503});await finish();
+  const failed=draw();
+  assert.match(failed,/库位列表读取失败/);assert.match(failed,/库存汇总读取失败/);
+  assert.equal((failed.match(/>重新读取<\/button>/g)||[]).length,1);
+  assert.doesNotMatch(failed,/loc-loading-rows|loc-read"|LIVE-|>502</);
+  inventory.refreshList('summary');await finish();
+  const partial=draw();
+  assert.deepEqual([pages,summaries],[1,2]);
+  assert.match(partial,/data-scope="page">重新读取/);assert.match(partial,/>502</);assert.match(partial,/>刷新库存<\/button>/);
+  assert.doesNotMatch(partial,/库存汇总读取失败|本页没有符合条件/);
+  inventory.refreshList('page');await finish();
+  assert.deepEqual([pages,summaries],[2,2]);assert.match(draw(),new RegExp('LIVE-'+warehouseId));
+  inventory.refreshList();await finish();assert.deepEqual([pages,summaries],[3,3]);
+ });
+}
+test('a failed warehouse summary keeps the current page usable and can be retried independently',async()=>{
+ let count=0;
+ const inventory=view({page:async()=>({rows:[{id:'91',code:'LIVE-ROW',state:'occupied'}],nextCursor:null}),
+  summary:async()=>{if(++count===1)throw {status:504};return summary;}});
+ inventory.renderList({});await finish();
+ const partial=inventory.renderList({});
+ assert.match(partial,/LIVE-ROW/);assert.match(partial,/data-scope="summary">重新读取/);
+ assert.doesNotMatch(partial,/库位列表读取失败|>502</);
+ inventory.refreshList('summary');await finish();
+ assert.match(inventory.renderList({}),/>502</);assert.equal(count,2);
 });
 test('live searches use only browsed API identities and bound CAD zones without snapshot script loads',async()=>{
  const floor={schemaVersion:1,zones:{'ZONE-1':{locationId:'70',palletCount:2}}};

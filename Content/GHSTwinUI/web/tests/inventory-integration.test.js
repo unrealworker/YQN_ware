@@ -15,7 +15,8 @@ test('normal index.html loads no legacy business data and keeps local replay as 
  const app=boot({productionEntry:true});
  assert.equal(app.window.TwinBusinessData,undefined);
  assert.equal(app.window.GHSInventorySummary,undefined);
- assert.match(app.html(),/正在读取整仓库存/);
+ assert.match(app.html(),/整仓库存摘要/);
+ assert.match(app.html(),/正在读取/);
  assert.doesNotMatch(app.html(),/361,661|337,783|订单进度|告警 7 项/);
  app.window.twinNavigate('inventory');
  assert.match(app.html(),/正在连接库存接口/);

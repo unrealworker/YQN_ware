@@ -43,6 +43,7 @@
 .loc-unmatched .loc-scene-selection{display:flex;flex-direction:column;min-height:394px;margin-top:30px;padding-top:14px}
 .loc-unmatched .loc-scene-selection .inventory-field{min-height:59px}
 .loc-rack,.loc-list{margin:0 4px}
+.loc-list,.loc-list button{font-family:'Noto Sans SC','Microsoft YaHei UI',GHSCJK,sans-serif}
 .loc-rack .inv-heading,.loc-list .inv-heading{min-height:37px;padding:0 2px}
 .loc-rack .inv-heading h1{font-size:17px;color:#636367}
 .loc-rack .inv-heading .inv-action{height:32px;min-width:65px}
@@ -63,7 +64,7 @@
 .loc-rack .loc-rack-info .inventory-field{min-height:63px}
 .loc-rack .loc-rack-info .inventory-field+.inventory-field{border-top:1px solid #e6e7ea}
 .loc-rack .loc-updated{padding:0 2px}.loc-record .inv-extended{font-size:15px}
-.loc-list .inv-heading{height:41px;padding-right:0}.loc-list .inv-heading h1{font-size:23px}
+.loc-list .inv-heading{height:41px;padding-right:0}.loc-list .inv-heading h1{font-size:23px;font-weight:600}
 .loc-list .inv-heading .inv-action {
   display: inline-grid;
   grid-template-columns: 16px 1fr;
@@ -86,12 +87,16 @@
 .loc-list .inv-heading .inv-action .icon { display: block; width: 16px; height: 16px; stroke-width: 2; }
 .loc-list .inv-card,.loc-list .loc-summary{padding:14px 18px 18px}
 .loc-list .inventory-search{margin-top:15px}
-.loc-list .inventory-search input{height:43px;border:0;background:#f5f7fc;font-size:17px}
-.loc-matches{margin-top:15px;padding:12px 14px;background:#f5f7fc;border-radius:12px}
-.loc-matches h3{margin:0 0 3px;font-size:13px;color:#626367}.loc-candidate{display:grid;width:100%;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px;padding:0;text-align:left;color:#222}
-.loc-candidate strong{font-size:22px;overflow-wrap:anywhere}
-.loc-candidate small{grid-column:1/-1;font-size:14px;color:#636367}
-.loc-query{display:grid;place-items:center;background:#2569f0;color:#fff;border-radius:18px;padding:8px 14px;font-size:15px}
+.loc-list .inventory-search input{height:43px;border:0;border-radius:23px;background:#f5f7fc;color:#222;font:500 17px/20px Figtree,'Microsoft YaHei UI',sans-serif}
+.loc-list .inventory-search input::-webkit-search-cancel-button{-webkit-appearance:none}
+.loc-matches{margin-top:15px;padding:12px 14px 13px;background:#f7f7f7;border-radius:10px}
+.loc-matches h3{margin:0;font-size:13px;line-height:19px;font-weight:500;color:#2569f0}
+.loc-candidate{display:grid;width:100%;grid-template-columns:minmax(0,1fr) minmax(85px,29.6%);align-items:center;column-gap:10px;padding:4px 1px 0 0;text-align:left;color:#222}
+.loc-candidate+.loc-candidate{margin-top:12px}
+.loc-candidate strong{align-self:start;margin-top:3px;font:600 23px/28px Figtree,'Microsoft YaHei UI',sans-serif;overflow-wrap:anywhere}
+.loc-candidate small{grid-column:1/-1;margin-top:6px;font-size:14px;line-height:20px;font-weight:500;color:#636367}
+.loc-query{display:grid;place-items:center;height:39px;background:#2569f0;color:white;border-radius:20px;font-size:15px;font-weight:500}
+.loc-candidate:hover .loc-query{background:#1c59d3}
 .loc-list .inventory-filters{height:42px;margin:22px 0 8px}.loc-list .inventory-filters .btn{font-size:15px}
 .loc-list .row-list{max-height:320px;min-height:73px}
 .loc-list .row-list>p{margin:16px 0;text-align:center;font-size:16px}
@@ -113,13 +118,16 @@
 .loc-metric-icon{position:absolute;right:13px;top:14px;display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:#e0eafa;color:#2569f0}
 .loc-metric-icon .loc-glyph{width:17px;height:17px}
 .loc-list .inventory-search{position:relative;display:block}
-.loc-list .inventory-search .loc-glyph{position:absolute;left:12px;top:12px;color:#626367}
-.loc-list .inventory-search input{padding-left:43px}
+.loc-list .inventory-search>.loc-glyph{position:absolute;left:14px;top:12px;width:17px;height:17px;color:#636367;pointer-events:none}
+.loc-list .inventory-search input{padding:0 48px 0 44px}
+.loc-list .loc-clear-query{position:absolute;top:0;right:5px;width:43px;height:43px;display:grid;place-items:center;border:0;border-radius:50%;background:transparent;color:#636367;cursor:pointer}
+.loc-list .loc-clear-query .loc-glyph{position:static;width:15px;height:15px;stroke-width:2;transform:translateY(-1px)}
+.loc-list .loc-clear-query:hover{color:#222;background:#e8edf5}
 .loc-list .loc-count{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%)}
 .loc-list>.inv-card:has(.inventory-filters){min-height:271px;display:flex;flex-direction:column}
 .loc-list .inventory-pager{margin-top:auto}
 .loc-list .inventory-pager span{background:#f5f7fc;color:#222}
-.loc-list .loc-matches{min-height:111px}
+.loc-list .loc-matches{min-height:113px}
 .loc-list .loc-summary{min-height:310px}
 .loc-list .loc-summary .inv-metric{background:#fff}
 .loc-list .inv-stock-distribution{display:grid;gap:9px;background:white}
@@ -135,3 +143,73 @@
 .loc-unmatched-status p{background:#f9edd7;color:#785b28}
 .loc-record .loc-scene-selection .inv-action{color:#fff;background:#2569f0;min-width:150px}
 @media(max-width:420px){.loc-metric-icon{width:22px;height:22px;right:6px;top:9px}.loc-metric-icon .loc-glyph{width:13px;height:13px}}
+
+.loc-list[data-read-state="loading"] .inv-heading .inv-action,
+.loc-list[data-read-state="error"] .inv-heading .inv-action {
+  width:127px;
+  display:flex;
+  justify-content:flex-start;
+  gap:8px;
+  padding:0 15px;
+}
+.loc-list[data-read-state="loading"] .inv-heading .inv-action { color:#245abb;background:#ebf1fc;opacity:1;cursor:default }
+.loc-list[data-read-state="error"] .inv-heading .inv-action { color:white;background:#2569f0 }
+.loc-list[data-read-state="loading"] .inv-heading .icon { animation:loc-read-rotate 1.2s linear infinite }
+@keyframes loc-read-rotate { to { transform:rotate(360deg) } }
+@media(prefers-reduced-motion:reduce) { .loc-list[data-read-state="loading"] .inv-heading .icon { animation:none } }
+.loc-list .loc-search-card { min-height:129px;padding:15px 18px 18px }
+.loc-list .loc-search-card h2,.loc-list .loc-page h2,.loc-list .loc-summary h2 { font-size:19px;font-weight:500;line-height:28px }
+.loc-list .loc-search-card .inventory-search { margin-top:14px }
+.loc-list .loc-search-card input::placeholder { color:#626367;font-size:15px }
+.loc-list .loc-page { padding:16px 20px 18px }
+.loc-list .loc-page h2 { margin:0;line-height:28px }
+.loc-list .loc-page .inventory-filters { flex:none;height:41px;margin:18px 0 8px }
+.loc-list .loc-page:not([data-read-state="ready"]) { min-height:306px;padding-bottom:21px }
+.loc-list .loc-page:not([data-read-state="ready"]) .inventory-pager { padding-top:14px }
+.loc-list .loc-page:not([data-read-state="ready"]) .inventory-pager span { min-width:87px;text-align:center;color:#626367;border-radius:10px }
+.loc-list .loc-page .inventory-pager .btn:disabled { color:#787d85;opacity:1 }
+.loc-skeleton { display:block;height:11px;border-radius:12px;background:linear-gradient(90deg,#e8edf4,#f6f8fb 52%,#e8edf4) }
+.loc-loading-rows { display:grid;gap:25px;padding-top:11px }
+.loc-loading-rows>div { display:grid;grid-template-columns:73% 27%;align-items:center }
+.loc-loading-rows .loc-skeleton { max-width:90% }
+.loc-loading-rows>div:nth-child(1)>i:first-child { width:143px }
+.loc-loading-rows>div:nth-child(2)>i:first-child { width:106px }
+.loc-loading-rows>div:nth-child(3)>i:first-child { width:130px }
+.loc-loading-rows>div:nth-child(1)>i:last-child { width:74px }
+.loc-loading-rows>div:nth-child(2)>i:last-child { width:70px }
+.loc-loading-rows>div:nth-child(3)>i:last-child { width:66px }
+.loc-list .loc-failure { display:flex;align-items:flex-start;gap:12px;min-width:0;border-radius:12px }
+.loc-list .loc-page .loc-failure { align-items:center;min-height:83px;padding:12px 13px;margin:8px 0;background:#fbf7ef;color:#342e24 }
+.loc-list .loc-failure strong { display:block;font-size:17px;line-height:25px }
+.loc-list .loc-failure p { margin:5px 0 0;color:#626367;font-size:14px;line-height:20px }
+.loc-failure-icon { display:grid;place-items:center;flex:none }
+.loc-page .loc-failure-icon { width:36px;height:36px;border-radius:10px;background:#f6ebd4;color:#946316 }
+.loc-failure-icon .icon { width:18px;height:18px }
+.loc-list .loc-retry { flex:none;align-self:center;margin-left:auto;height:34px;padding:0 14px;border:0;border-radius:17px;background:white;color:#225ecc;font:inherit;font-size:14px;cursor:pointer }
+.loc-list .loc-summary { background:#e0eaf8 }
+.loc-list .loc-summary:not([data-read-state="ready"]) { min-height:0;padding:16px 16px 17px;background:#e7effb }
+.loc-list .loc-summary:not([data-read-state="ready"]) h2 { margin:0 3px 17px;font-size:20px;line-height:29px }
+.loc-list .loc-summary[data-read-state="error"] { padding-bottom:22px }
+.loc-list .loc-summary .loc-failure { min-height:99px;padding:15px;gap:13px;background:white }
+.loc-summary .loc-failure-icon { margin-top:6px;color:#687383 }
+.loc-summary .loc-failure p { margin-top:8px }
+.loc-summary .loc-retry { background:#ebf1fc }
+.loc-loading-metrics { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px }
+.loc-loading-metric,.loc-loading-distribution { border-radius:12px;background:white }
+.loc-loading-metric { min-height:85px;padding:10px 13px;font-size:14px;line-height:20px;color:#626367 }
+.loc-loading-metric .loc-skeleton { width:109px;max-width:90%;height:14px;margin-top:15px }
+.loc-loading-metric:nth-child(2) .loc-skeleton { width:92px }
+.loc-loading-distribution { min-height:113px;margin-top:13px;padding:11px 15px }
+.loc-loading-distribution strong { font-size:16px;line-height:23px }
+.loc-loading-distribution>.loc-skeleton { height:9px;margin:16px 0 18px }
+.loc-loading-distribution>div { display:grid;grid-template-columns:52% 48% }
+.loc-loading-distribution>div .loc-skeleton { width:120px;max-width:90%;height:10px }
+.loc-loading-distribution>div .loc-skeleton:last-child { width:101px }
+@media(max-width:420px){
+  .loc-list .loc-page .inventory-filters .btn { white-space:nowrap;padding-inline:0 }
+  .loc-list .loc-failure:has(.loc-retry) { display:grid;grid-template-columns:auto minmax(0,1fr);gap:7px 9px }
+  .loc-list .loc-failure:has(.loc-retry) .loc-failure-icon { align-self:start }
+  .loc-list .loc-failure .loc-retry { grid-column:2;justify-self:start;margin-left:0;padding:0 10px }
+  .loc-list .loc-summary .inv-metrics,.loc-list .loc-loading-metrics { grid-template-columns:minmax(0,1fr);gap:8px }
+  .loc-list .loc-summary .inv-metric strong { white-space:nowrap }
+}
