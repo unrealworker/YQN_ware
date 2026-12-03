@@ -12,6 +12,12 @@
 #include "GHSOrderReplaySession.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/Level.h"
+#include "Engine/PostProcessVolume.h"
+#include "Engine/World.h"
+#include "UObject/Package.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/SkyLightComponent.h"
 #include "GameFramework/PlayerInput.h"
 #include "UnrealClient.h"
 #include "SceneView.h"
@@ -29,6 +35,43 @@ bool TraceTwinInput()
 {
     static const bool bEnabled = FParse::Param(FCommandLine::Get(), TEXT("TwinInputTrace"));
     return bEnabled;
+}
+
+void ApplyGHSWarehouseLighting(UWorld& World)
+{
+    for (ULevel* Level : World.GetLevels())
+    {
+        // The portal streams an instance of this package alongside the globe's lights.
+        if (!Level || !Level->GetOutermost()->GetName().Contains(TEXT("GHS_CAD_NormalWarehouse_ZcoolSmartFactory")))
+        {
+            continue;
+        }
+        for (AActor* Actor : Level->Actors)
+        {
+            if (!IsValid(Actor)) continue;
+            if (auto* Key = Cast<UDirectionalLightComponent>(Actor->GetRootComponent()))
+            {
+                // Graze the dock facade so that it reads separately from the pale roof and apron.
+                Key->SetWorldRotation(FRotator(-48.0, -10.0, 0.0));
+                Key->SetIntensity(3.45f);
+                // Keep cast shadows but avoid a second screen-space outline on thin beams.
+                Key->ContactShadowLength = 0.0f;
+                Key->SetLightSourceAngle(5.0f);
+                Key->MarkRenderStateDirty();
+            }
+            else if (auto* Sky = Cast<USkyLightComponent>(Actor->GetRootComponent()))
+            {
+                Sky->SetIntensity(0.38f);
+            }
+            else if (auto* Volume = Cast<APostProcessVolume>(Actor); Volume && Volume->bUnbound)
+            {
+                Volume->Settings.bOverride_AmbientOcclusionIntensity = true;
+                Volume->Settings.AmbientOcclusionIntensity = 0.8f;
+                Volume->Settings.bOverride_AmbientOcclusionRadius = true;
+                Volume->Settings.AmbientOcclusionRadius = 100.0f;
+            }
+        }
+    }
 }
 }
 
@@ -85,6 +128,7 @@ void AGHSWarehousePlayerController::EndPlay(const EEndPlayReason::Type EndPlayRe
 void AGHSWarehousePlayerController::InitializeWarehouseExperience(bool bEnableTraffic,bool bRoofInspectionOnly,const FString& WarehouseTitle,const FGHSGlobeWarehouse* Definition)
 {
     if(!IsLocalController()||TwinHUDWidget)return;
+    ApplyGHSWarehouseLighting(*GetWorld());
     if(WarehouseRoof){WarehouseRoof->ResetForWorld();WarehouseRoof->InitializeRoof();}
     if(StorageCapacity){StorageCapacity->ResetForWorld();if(!bRoofInspectionOnly && (!Definition || Definition->WarehouseId==TEXT("108")))StorageCapacity->InitializeForWorld();}
     if(bEnableTraffic && !bRoofInspectionOnly)CampusTraffic=GetWorld()->SpawnActor<AGHSCampusTrafficActor>();
