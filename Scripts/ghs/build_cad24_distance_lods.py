@@ -26,45 +26,28 @@ def build(variant, spec, rack, storage, lod):
         slots.extend([slot]*6)
 
     width, depth = rack['physical_span_m'], rack['physical_depth_m']
-    # A 6.5 cm rail projects to a fraction of a pixel in the campus view.
-    # Group the steel at the same distances as the cartons. Keep the lowest
-    # and highest real supports, including the clearance above pass-throughs.
-    far = lod == 3
-    post = max(spec.get('post_width_m', .0762), .18 if far else .115)
+    # Both distant LODs share the same steel silhouette and material coverage.
+    # Per-instance LOD switches can bisect one row; only the cartons simplify.
+    post = max(spec.get('post_width_m', .0762), .13)
     height = spec['post_height_m']
     clear = width - 2*post
     supports = [z for z in spec['support_z_m'] if z > .001]
-    band_count = min(len(supports), 2 if far else 4)
-    if band_count > 1:
-        supports = [supports[round(i*(len(supports)-1)/(band_count-1))]
-                    for i in range(band_count)]
-    rail_depth = .30 if far else .14
-    rail_height = max(spec['beam_height_m'], .24 if far else .15)
+    # Merge vertical repetitions into two representative real support levels.
+    # Retain pass-through clearance and the highest shelf.
+    if len(supports) > 2:
+        supports = [supports[0], supports[-1]]
+    rail_depth = .22
+    rail_height = max(spec['beam_height_m'], .19)
     for side in (-1,1):
         x = side*(width-post)/2
-        if far:
-            # At overview scale the front and back posts project onto each
-            # other. A single wider member resolves the end-frame silhouette.
-            cuboid((x,0,height/2),(post,rail_depth,height),0)
-            wing_depth = (depth-rail_depth)/2
-            for face in (-1,1):
-                y = face*(rail_depth+wing_depth)/2
-                cuboid((x,y,height-.06),(post,wing_depth,.12),2)
-        else:
-            for face in (-1,1):
-                y = face*(depth-post)/2
-                cuboid((x,y,height/2),(post,post,height),0)
-            cuboid((x,0,height-.09),(post,depth-2*post,.09),2)
+        for face in (-1,1):
+            y = face*(depth-post)/2
+            cuboid((x,y,height/2),(post,post,height),0)
+        cuboid((x,0,height-.07),(post,depth-2*post,.14),2)
     for z in supports:
-        rail_centers = (0.,) if far else (-(depth-rail_depth)/2,(depth-rail_depth)/2)
-        for y in rail_centers:
-            # Across a whole aisle the top of the load support reads as one
-            # shelf. Its broad neutral face filters the overlapping rails below
-            # while its blue fascia keeps the warehouse's rack color visible.
-            deck_depth = depth if far else rail_depth
-            cuboid((0,y,z-rail_height/2),(clear,deck_depth,rail_height),1)
-            if far:
-                materials[-6:] = [0, 0, 1, 1, 0, 0]
+        for face in (-1,1):
+            y = face*(depth-rail_depth)/2
+            cuboid((0,y,z-rail_height/2),(clear,rail_depth,rail_height),1)
 
     for index, stack in enumerate(storage['cargo_stacks']):
         slot = storage['slots'][index]
@@ -121,7 +104,11 @@ def build(variant, spec, rack, storage, lod):
     for actual,want in zip(bounds,[[-expected[0],expected[0]],[-expected[1],expected[1]],[0,height]]):
         assert all(abs(a-b)<.001 for a,b in zip(actual,want)),(name,actual,want)
     m.calc_loop_triangles()
+    steel_faces = sorted((tri.material_index, tuple(sorted(
+        tuple(round(axis, 5) for axis in points[v]) for v in tri.vertices)))
+        for tri in m.loop_triangles if tri.material_index < 3)
     return dict(fbx=path.name,triangles=len(m.loop_triangles),slots=len(seen),bounds_m=bounds,
+                steel_sha256=hashlib.sha256(repr(steel_faces).encode()).hexdigest(),
                 sha256=hashlib.sha256(path.read_bytes()).hexdigest())
 
 
@@ -134,7 +121,9 @@ def main(meshes=None):
     for variant,spec in cad['catalog'].items():
         rack = next(r for r in cad['racks'] if r['variant']==variant)
         storage = next(m for m in meshes if m['name']=='SM_GHS_V2Rack_CAD24_'+variant+'_Capacity')
-        report[storage['name']] = {str(lod):build(variant,spec,rack,storage,lod) for lod in (2,3)}
+        lods = {str(lod):build(variant,spec,rack,storage,lod) for lod in (2,3)}
+        assert lods['2']['steel_sha256'] == lods['3']['steel_sha256'], (variant, 'steel LOD mismatch')
+        report[storage['name']] = lods
     (OUT/'manifest.json').write_text(json.dumps(report,indent=2),encoding='utf8')
     print('RACK_DISTANCE_LODS', {n:[x['triangles'] for x in lods.values()] for n,lods in report.items()})
 
