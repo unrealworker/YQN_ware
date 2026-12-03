@@ -313,9 +313,12 @@ function saveScroll(){
   S.scroll[displayedKey]=main.scrollTop;
   const bookmark=captureFocus();if(bookmark)viewFocus[displayedKey]=bookmark;
 }
+const detailSections={device:'devices',rack:'inventory',material:'inventory','inventory-location':'inventory'};
 function renderNavigation(){
   // Keep the navigation nodes so a keyboard user does not lose their focused destination.
-  nav.dataset.view=S.page;
+  // The underlying page stays in history while a scene pick opens a different section.
+  const section=detailSections[S.detail?.kind]||S.page;
+  nav.dataset.view=section;
   if(!nav.innerHTML){
     const cameraGlyph=path=>'<svg class="scene-nav-camera-icon icon" aria-hidden="true" viewBox="0 0 24 24"><path d="'+path+'"/></svg>';
     const cameraButtons=[
@@ -325,7 +328,7 @@ function renderNavigation(){
     ].map(([action,title,defaultContent,glyph])=>'<button class="'+(action==='overview'?'nav-utility':'nav-zoom')+'" aria-label="'+title+'" title="'+title+'" data-action="'+action+'">'+defaultContent+cameraGlyph(glyph)+'</button>').join('');
     nav.innerHTML=Object.keys(names).map(k=>'<button aria-label="'+names[k]+'" title="'+names[k]+'" data-action="nav" data-page="'+k+'">'+icon(k)+'<span>'+names[k]+'</span></button>').join('')+'<div class="nav-camera" role="group" aria-label="场景视角">'+cameraButtons+'</div>';
   }
-  nav.querySelectorAll('[data-page]').forEach(button=>{const active=button.dataset.page===S.page;button.classList.toggle('active',active);if(active)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');});
+  nav.querySelectorAll('[data-page]').forEach(button=>{const active=button.dataset.page===section;button.classList.toggle('active',active);if(active)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');});
   if(window.TwinMotion)window.TwinMotion.navigation(nav);
 }
 function scheduleReport(){

@@ -6,6 +6,62 @@ const {boot:bootController}=require('./harness');
 // These existing tests exercise scene browsing; verified ledger defaults have their own suite.
 function boot(options){const app=bootController(options);app.window.twinState.filters.devices.view='scene';return app;}
 
+function assertActiveDestination(app,page){
+  const buttons=app.elements.navigation.querySelectorAll('[data-page]');
+  const active=buttons.filter(b=>b.classList.contains('active')).map(b=>b.dataset.page);
+  const current=buttons.filter(b=>b.getAttribute('aria-current')==='page').map(b=>b.dataset.page);
+  assert.deepEqual(active,[page]);assert.deepEqual(current,[page]);
+}
+for(const [warehouse,id] of [['GHS','108'],['MPR','66']]){
+  test(warehouse+' scene selections highlight their business destination and preserve the return history',()=>{
+    const app=bootController({productionEntry:true,search:'?liveInventory=1&warehouseId='+id});
+    const s=app.window.twinState;
+    const device={kind:'device',id:'TEST-ROBOT',type:'agv',status:'idle'};
+    const rack={kind:'rack',id:'TEST-RACK',inventory:{mappingStatus:'unmapped'}};
+    const pallet={kind:'material',id:'TEST-PALLET',cadId:'TEST-SLOT',instanceIndex:5};
+    const event=selection=>({connected:true,equipment:[device],facilities:[],selection});
+    const pick=selection=>app.window.twinSelect(event(selection));
+    app.window.twinNavigate('scene');assertActiveDestination(app,'scene');
+    pick(rack);assertActiveDestination(app,'inventory');
+    pick(device);assertActiveDestination(app,'devices');
+    pick(pallet);assertActiveDestination(app,'inventory');
+    app.window.twinBack();assert.equal(s.detail.id,device.id);assertActiveDestination(app,'devices');
+    app.window.twinBack();assert.equal(s.detail.id,rack.id);assertActiveDestination(app,'inventory');
+    app.window.twinBack();assert.equal(s.detail,null);assertActiveDestination(app,'scene');
+
+    pick(device);pick(pallet);
+    app.window.twinClearSelection();
+    assert.equal(s.detail,null);assert.equal(s.stack.length,0);assertActiveDestination(app,'scene');
+    pick(device);
+    app.click({action:'nav',page:'orders'});
+    app.window.twinReceive(event(device));
+    assert.equal(s.detail,null);assert.equal(s.stack.length,0);assertActiveDestination(app,'orders');
+    app.window.twinSelect(event(device));assertActiveDestination(app,'devices');
+    app.window.twinBack();assertActiveDestination(app,'orders');
+  });
+}
+test('a bound floor pallet highlights inventory while its area detail is open',()=>{
+  const app=bootController({productionEntry:true,search:'?liveInventory=1&warehouseId=108'});
+  app.window.GHSFloorZones={schemaVersion:1,instances:{'TEST-FLOOR-CAD':{zoneCode:'TEST-ZONE',sequence:2}},
+    zones:{'TEST-ZONE':{palletCount:8,locationId:'72345'}}};
+  const selection={kind:'material',cadId:'TEST-FLOOR-CAD',id:'TEST-FLOOR-PALLET'};
+  app.window.twinSelect({connected:true,equipment:[],facilities:[],selection});
+  assert.match(app.html(),/地堆区库存/);assertActiveDestination(app,'inventory');
+  app.window.twinBack();assertActiveDestination(app,'overview');
+});
+test('rapid picks during a page transition preserve the last selection and its highlighted destination',()=>{
+  const app=bootController({productionEntry:true,reducedMotion:false,search:'?liveInventory=1&warehouseId=66'});
+  const robot={id:'TEST-MOBILE',kind:'device',type:'agv',status:'idle'};
+  const pick=selection=>app.window.twinSelect({connected:true,equipment:[robot],facilities:[],selection});
+  pick(robot);app.advance(30);
+  pick({kind:'rack',id:'TEST-BAY'});app.advance(10);
+  pick({kind:'material',id:'TEST-LOAD'});assertActiveDestination(app,'inventory');
+  app.advance(300);
+  assert.equal(app.window.twinState.detail.id,'TEST-LOAD');assertActiveDestination(app,'inventory');
+  app.window.twinBack();app.window.twinBack();app.advance(300);
+  assert.equal(app.window.twinState.detail.id,robot.id);assertActiveDestination(app,'devices');
+});
+
 test('rail zoom actions dispatch camera commands without changing business page or selection',()=>{
   const app=boot();app.window.twinNavigate('inventory');app.flush();
   const page=app.window.twinState.page,markup=app.html();
