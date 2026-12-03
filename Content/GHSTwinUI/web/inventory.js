@@ -412,10 +412,28 @@ function liveStatus(request,description,retry){
  if(request.status!=='error')return '<p role="status">正在读取'+description+'…</p>';
  return '<p role="status">'+esc(errorText(description,request.error))+'</p>'+retry;
 }
+function rackDetailLoading(id,code,cadId){
+ const placeholder='<i class="loc-placeholder" aria-hidden="true"></i>';
+ const badge='<span class="loc-reading-badge" role="status">'+overviewGlyph('loading')+'正在读取库位明细</span>';
+ const coords=['排','列','层'].map(label=>'<div>'+placeholder+'<span>'+label+'</span></div>').join('');
+ const identity='<section class="inv-card loc-reading-identity"><strong class="loc-code">'+esc(code)+'</strong>'+
+  '<p class="inv-sub">库位 ID&nbsp; '+esc(id)+'</p><h3>空间坐标</h3><div class="inv-coordinates">'+coords+'</div></section>';
+ const totals=['件数','SKU 计数'].map(label=>'<div><span>'+label+'</span>'+placeholder+'</div>').join('');
+ const rows=['可用库存','冻结 / 分配 / 待出','区域 ID'].map(label=>'<div class="inventory-field"><span>'+label+'</span>'+placeholder+'</div>').join('');
+ return '<div class="inv-board loc-record loc-rack loc-rack-loading">'+invHead('货架区  /  库位详情',badge)+identity+
+  invCard('库位库存','<div class="inv-metrics">'+totals+'</div>','','loc-reading-totals')+
+  invCard('',rows+(cadId?kv('场景构件',cadId):''),'','loc-reading-fields')+
+  '<div class="loc-reading-time inventory-field"><span>库存更新时间</span>'+placeholder+'</div></div>';
+}
 function liveLocation(id,expectedCode,options={}){
  if(typeof id!=='string'||!/^[1-9]\d*$/.test(id)){liveState.detail=idle();return '<p role="status">缺少有效的库位 ID。</p>';}
  const request=ensureLiveDetail(id);
  const retry='<button class="btn" data-action="inventory-live-retry-detail" data-id="'+esc(id)+'">重新查询</button>';
+ if(options.sceneBinding && request.status==='loading')return rackDetailLoading(id,expectedCode,options.cadId);
+ if(options.sceneBinding && request.status==='error'){
+  return '<div class="inv-board loc-record loc-rack">'+invHead('货架区 / 库位详情',invAction('返回','back'))+
+   invCard('', '<strong class="loc-code">'+esc(expectedCode)+'</strong><p class="inv-sub">库位 ID&nbsp; '+esc(id)+'</p>'+liveStatus(request,'库位明细',retry))+'</div>';
+ }
  if(request.status!=='ready')return liveStatus(request,'库位明细',retry);
  const envelope=request.data,l=envelope.location;
  if(!l||l.id!==id||(expectedCode && l.code!==expectedCode))return '<p role="status">接口返回的库位 ID 或编码与所选档案不一致。</p>'+retry;

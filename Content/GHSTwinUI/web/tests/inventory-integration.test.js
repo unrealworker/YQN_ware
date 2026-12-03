@@ -179,6 +179,62 @@ test('GHS overview waits for the native bridge and updates quantities only from 
  assert.equal(app.commands.filter(c=>c.action==='inventoryApi').length,2);
 });
 
+test('a mapped rack pick shows its identity while WMS reads, rejects late detail and replaces placeholders only with the selected response',async()=>{
+ const app=boot({productionEntry:true,clockEpoch:Date.UTC(2030,0,2)});
+ const binding=column=>({locationId:String(100+column),locationCode:'TEST-RACK-'+column,cadId:'TEST-CAD',level:1,column,confidence:'rule_inferred'});
+ const first=binding(1),second=binding(2),last=binding(3);
+ const tick=()=>new Promise(resolve=>setImmediate(resolve));
+ function select(b){
+  app.window.twinSelect({connected:true,equipment:[],facilities:[],selection:{
+   kind:'material',id:b.cadId+'-'+b.level+'-'+b.column,cadId:b.cadId,level:b.level,column:b.column,
+   inventory:{mappingStatus:'mapped',mappingConfidence:b.confidence,location:{id:b.locationId,code:b.locationCode}}
+  }});
+ }
+ async function pendingDetail(b){
+  await tick();app.advance(5000);await tick();
+  const cmd=app.commands.filter(c=>c.operation==='detail').at(-1);
+  assert.equal(cmd?.locationId,b.locationId);assert.equal(cmd.warehouseId,'108');return cmd;
+ }
+ function assertLoading(b){
+  const html=app.html();
+  assert.match(html,/读取中|正在读取/);assert.ok(html.includes(b.locationCode));assert.ok(html.includes(b.locationId));
+  for(const label of ['空间坐标','件数','SKU 计数','可用库存','库存更新时间'])assert.ok(html.includes(label),label);
+  assert.doesNotMatch(html.replace(/<[^>]+>/g,' ').replace(/\s+/g,' '),/SKU(?: 计数)? [0-9]+\b/);
+  assert.doesNotMatch(html,/第 [0-9]+ [排列层]|>87<|TEST-SKU-A|2030[.-]01[.-]01|LATE-SKU|>7,654</);
+ }
+ // Use distinct fixture values so late responses are visible in the rendered HTML.
+ function succeed(cmd,b,sku,quantity){
+  const time='2030-01-01T10:00:00.000+08:00';
+  const amounts={quantity,available_quantity:quantity,allocation_quantity:0,freeze_quantity:0,wait_move_in_quantity:0,wait_move_out_quantity:0};
+  app.window.twinInventoryResponse({requestId:cmd.requestId,ok:true,status:200,data:{warehouse_id:'108',source_mode:'adb',
+   source_read_at_utc:'2030-01-02T01:00:00Z',freshness_status:'unverified',complete_through_utc:null,
+   inventory:{location_id:b.locationId,location_code:b.locationCode,warehouse_area_id:'12',location_row:1,location_col:b.column,
+    location_layer:b.level,...amounts,inventory_record_count:1,sku_count:1,inventory_updated_at_utc8:time,
+    items:[{inventory_item_id:'201',sku,...amounts,updated_at_utc8:time}]}}});
+ }
+ select(first);await tick();assertLoading(first);
+ succeed(await pendingDetail(first),first,'TEST-SKU-A',87);await tick();
+ const ready=app.html();
+ assert.ok(ready.includes(first.locationCode));
+ for(const value of ['第 1 排','第 1 列','第 1 层','>87<','TEST-SKU-A','2030.01.01 10:00:00'])assert.ok(ready.includes(value),value);
+ assert.match(ready.replace(/<[^>]+>/g,' ').replace(/\s+/g,' '),/SKU 1\b/);
+ select(second);await tick();assertLoading(second);
+ const late=await pendingDetail(second);
+ select(last);await tick();assertLoading(last);assert.ok(!app.html().includes(second.locationCode));
+ succeed(late,second,'LATE-SKU',7654);await tick();assertLoading(last);
+ const failed=await pendingDetail(last);
+ app.window.twinInventoryResponse({requestId:failed.requestId,ok:false,status:503});await tick();
+ assert.match(app.html(),/503|读取失败|暂不可用/);
+ assert.ok(app.html().includes(last.locationCode));assert.ok(app.html().includes(last.locationId));
+ assert.doesNotMatch(app.html(),/LATE-SKU|TEST-SKU-A|>7,654<|第 1 排|2030[.-]01[.-]01/);
+ assert.deepEqual(app.commands.filter(c=>c.operation==='detail').map(c=>c.locationId),[first,second,last].map(b=>b.locationId));
+ app.click({action:'inventory-live-retry-detail',id:last.locationId});await tick();assertLoading(last);
+ const retry=await pendingDetail(last);assert.notEqual(retry.requestId,failed.requestId);
+ succeed(retry,last,'RECOVERED-SKU',36);await tick();
+ assert.match(app.html(),/RECOVERED-SKU/);assert.match(app.html(),/>36</);
+ assert.doesNotMatch(app.html(),/LATE-SKU|TEST-SKU-A|正在读取库位明细/);
+});
+
 test('GHS sync starts with the panel collapsed and shows the actual count only with the roof fully open',async()=>{
  const app=boot({productionEntry:true,clockEpoch:Date.UTC(2026,11,1)});
  const reply=(cmd,data)=>app.window.twinInventoryResponse({requestId:cmd.requestId,ok:true,status:200,data});

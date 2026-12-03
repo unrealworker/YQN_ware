@@ -64,6 +64,44 @@
 .loc-rack .loc-rack-info .inventory-field{min-height:63px}
 .loc-rack .loc-rack-info .inventory-field+.inventory-field{border-top:1px solid #e6e7ea}
 .loc-rack .loc-updated{padding:0 2px}.loc-record .inv-extended{font-size:15px}
+.loc-rack-loading {font-family:'Noto Sans SC','Microsoft YaHei UI',GHSCJK,sans-serif;font-weight:500}
+.loc-rack-loading .inv-heading {padding-right:0}
+.loc-rack-loading .inv-heading h1 {font-weight:500}
+.loc-reading-badge {display:inline-flex;align-items:center;gap:8px;flex:none;width:149px;min-height:30px;margin-top:-2px;padding:0 0 0 11px;border-radius:15px;background:#e0eaf8;color:#2159bd;font-size:13px;white-space:nowrap}
+.loc-reading-badge .icon {width:16px;height:16px;color:#2569f0}
+.loc-rack-loading .inv-card {border-radius:16px}
+.loc-rack-loading .loc-reading-identity {min-height:282px;padding:16px 20px 23px 16px}
+.loc-reading-identity .loc-code {margin-left:2px;font:600 31px/44px Figtree,'Microsoft YaHei UI',sans-serif}
+.loc-reading-identity .inv-sub {margin:7px 0 0 4px;font-size:15px;line-height:24px}
+.loc-reading-identity h3 {margin:20px 0 22px 2px;font-size:16px;font-weight:500;line-height:22px}
+.loc-rack-loading .inv-coordinates>div {min-width:0;gap:17px;padding:22px 15px 12px;background:#f5f7fc;border-radius:12px}
+.loc-rack-loading .inv-coordinates span {color:#626367;line-height:26px}
+.loc-rack-loading .loc-placeholder {display:block;max-width:100%;width:55px;height:19px;flex:none;background:#dce5f1;border-radius:6px}
+.loc-rack-loading .loc-reading-totals {min-height:197px;padding:15px 17px 24px 16px}
+.loc-reading-totals .section-head {margin:0 0 20px 2px}
+.loc-reading-totals .section-head h2 {font-size:19px;font-weight:500;line-height:29px}
+.loc-rack-loading .loc-reading-totals .inv-metrics {min-height:105px;align-items:stretch;gap:15px;background:transparent}
+.loc-reading-totals .inv-metrics>div {min-width:0;border-radius:12px;background:#f5f7fc;padding:10px 16px;color:#626367;font-size:15px;line-height:26px}
+.loc-reading-totals .inv-metrics>div:first-child {background:#e0eaf8}
+.loc-reading-totals .loc-placeholder {width:68px;height:20px;margin-top:19px;background:#dfe6f0}
+.loc-reading-totals .inv-metrics>div:first-child .loc-placeholder {width:96px;background:#c6d7ef}
+.loc-rack-loading .loc-reading-fields {padding:0 20px 2px}
+.loc-reading-fields .inventory-field {min-height:63px;align-items:center}
+.loc-reading-fields .inventory-field+.inventory-field {border-top:1px solid #e6e9ef}
+.loc-reading-fields .inventory-field>span,.loc-reading-time>span {color:#626367}
+.loc-reading-fields .inventory-field strong {font-family:Figtree,'Microsoft YaHei UI',sans-serif}
+.loc-reading-fields .loc-placeholder,.loc-reading-time .loc-placeholder {width:78px;height:12px;max-width:45%;margin-top:4px;background:#e7ebf2}
+.loc-reading-fields .inventory-field:nth-child(2) .loc-placeholder {width:112px}
+.loc-reading-fields .inventory-field:nth-child(3) .loc-placeholder {width:50px}
+.loc-rack-loading .loc-reading-time {min-height:44px;padding:0 2px;font-size:14px}
+.loc-reading-time .loc-placeholder {width:135px;height:11px}
+@media (prefers-reduced-motion:no-preference) {
+ .loc-rack-loading .loc-placeholder {animation:loc-read-pulse 1.6s ease-in-out infinite alternate}
+ .loc-reading-badge .icon {animation:inventory-read-spin 1.2s linear infinite;transform-origin:center}
+}
+@keyframes loc-read-pulse {from {opacity:1} to {opacity:.5}}
+html[data-layout~="compact"] .loc-rack-loading .inv-heading {flex-wrap:wrap}
+html[data-layout~="compact"] .loc-rack-loading .inv-coordinates>div {padding-inline:9px}
 .loc-list .inv-heading{height:41px;padding-right:0}.loc-list .inv-heading h1{font-size:23px;font-weight:600}
 .loc-list .inv-heading .inv-action {
   display: inline-grid;
