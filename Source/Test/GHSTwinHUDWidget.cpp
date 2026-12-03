@@ -1553,8 +1553,23 @@ int32 UGHSTwinHUDWidget::NativePaint(const FPaintArgs& Args,const FGeometry& G,c
     Text(ClockLabelAt+FVector2D(TimeOffset,0),WarehouseClock.TimeText,Header.ClockFontSize,Ink);
     const auto Region=Header.RegionPosition;
     Box(Region,Header.RegionSize,FLinearColor::White,14,bWarehouseMenuOpen?Blue:EdgeColor);
-    Box(Region+FVector2D(6,5),FVector2D(28,28),Pale,10);
-    WarehouseIcon(Region+FVector2D(12,11),.8,Blue);
+    Box(Region+FVector2D(5,5),FVector2D(28,28),Pale,10);
+    // Draw the region selector's three layers in its 18px icon slot.
+    const FVector2D LayersAt=Region+FVector2D(12,12);
+    const auto LayersGeometry=[&](float VerticalOffset)
+    {
+        return G.ToPaintGeometry(FVector2D(24,24),FSlateLayoutTransform(.75f,LayersAt+FVector2D(0,VerticalOffset)));
+    };
+    static const TArray<FVector2D> TopLayer={
+        {12,2},{12.83,2.18},{21.4,6.08},{21.85,6.45},{22,7},{21.85,7.55},{21.4,7.92},
+        {12.83,11.82},{12,12},{11.17,11.82},{2.6,7.92},{2.15,7.55},{2,7},{2.15,6.45},{2.6,6.08},{11.17,2.18},{12,2}
+    };
+    static const TArray<FVector2D> LowerLayer={
+        {2,12},{2.15,12.55},{2.6,12.91},{11.17,16.82},{12,17},{12.83,16.82},{21.4,12.91},{21.85,12.55},{22,12}
+    };
+    FSlateDrawElement::MakeLines(Elements,++Layer,LayersGeometry(0),TopLayer,ESlateDrawEffect::None,Blue,true,1.5f);
+    for(const float Offset:{0.f,3.75f})
+        FSlateDrawElement::MakeLines(Elements,++Layer,LayersGeometry(Offset),LowerLayer,ESlateDrawEffect::None,Blue,true,1.5f);
     const FString Area=ActiveRegionId==TEXT("REGION:racks")?TEXT("货架区域"):ActiveRegionId==TEXT("REGION:floor")?TEXT("地堆区域"):TEXT("全部区域");
     Caption(Region+FVector2D(44,0),Area,12,38,Ink);
     if(UsesGHSScene())
