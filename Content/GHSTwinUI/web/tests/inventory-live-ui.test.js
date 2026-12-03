@@ -9,7 +9,8 @@ const summary = {summary:{quantity:502,availableQuantity:500,occupiedCount:2,emp
 const finish = () => new Promise(resolve => setImmediate(resolve));
 function view(client,extra={},clock=Date){
  const window = {...extra};
- vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../inventory.js'),'utf8'),{window,Date:clock});
+ const context=vm.createContext({window,Date:clock});
+ for(const file of ['warehouse-health.js','inventory.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),context,{filename:file});
  window.TwinInventory.setLiveClient(client);
  return window.TwinInventory;
 }

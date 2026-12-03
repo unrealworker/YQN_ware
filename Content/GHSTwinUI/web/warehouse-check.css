@@ -1,4 +1,7 @@
 .wh-check{margin:0 -4px;gap:0;color:#222}
+.wh-check:not(.wh-health){margin-right:-3px}
+.wh-check:not(.wh-health) .inv-heading h1,.wh-check .wh-read-badge{position:relative;top:5px}
+.wh-check:not(.wh-health) .inv-heading .inv-action{position:relative;top:6px}
 .wh-check .inv-heading{padding:0 16px;min-height:48px;margin:0 0 16px}
 .wh-check .inv-heading h1{font-size:25px;line-height:1.4}
 .wh-check .inv-heading .inv-action,.wh-check .wh-directory .inv-action{min-width:100px;height:40px;padding:0 14px;background:#f5f7fc;border:0;border-radius:18px;color:#2569f0;font-size:15px}
@@ -32,17 +35,51 @@
 .wh-verdict{position:relative;margin-top:40px;min-height:98px}
 .wh-verdict strong{margin-top:7px}
 .wh-check-mark{position:absolute;top:21px;right:16px;width:48px;height:48px;padding:12px;background:#e0eaf8;border-radius:50%;fill:none;stroke:#2569f0;stroke-width:2.1}
-.wh-check .wh-profiles{min-height:223px;margin-top:36px}
-.wh-check .wh-records{min-height:374px;margin-top:48px}
+.wh-check .wh-profiles{min-height:223px;margin-top:36px;padding-bottom:13px}
+.wh-check .wh-records{min-height:374px;margin-top:48px;padding-bottom:13px}
 .wh-profiles .section-head,.wh-records .section-head{padding-bottom:15px}
 .wh-records .inventory-field:last-child{margin-top:49px}
-.wh-check .wh-timestamp{min-height:52px;padding:9px 16px;font-size:15px;color:#626367}
-.wh-check .wh-service{min-height:190px;margin-top:44px;padding-bottom:10px}
-.wh-check .wh-data-source{min-height:195px;margin-top:69px;padding-bottom:3px}
-.wh-check .wh-freshness{min-height:128px;margin-top:92px}
-.wh-service .section-head,.wh-data-source .section-head,.wh-freshness .section-head{padding-bottom:22px}
-.wh-service .inventory-field{min-height:58px}.wh-data-source .inventory-field{min-height:64px}
 .wh-check .inv-pending{min-width:86px;text-align:center}
 @media(max-width:420px){.wh-check .inventory-field{gap:8px}.wh-check .inventory-field strong{font-size:14px}.wh-check .inv-heading .inv-action{min-width:72px}}
 
 .wh-check .inv-pending:before{display:none}
+.wh-check {font-family:'Noto Sans SC','Microsoft YaHei UI',GHSCJK,sans-serif}
+.wh-check .inv-card {border-radius:16px}
+.wh-check .inv-heading {gap:20px}
+.wh-check .inv-heading h1 {font-weight:600}
+.wh-read-badge {flex:none;display:inline-flex;align-items:center;gap:7px;width:96px;height:28px;margin-left:auto;padding:0 9px;border-radius:14px;background:#e0eaf8;color:#235cc2;font-size:14px;font-weight:500;white-space:nowrap}
+.wh-read-badge .icon {width:14px;height:14px}
+.wh-integrity .wh-read-badge {font-size:13px}
+.wh-check[data-state="error"] .wh-read-badge {background:#ffebee;color:#a8374d}
+.wh-skeleton {display:block;flex:none;max-width:100%;border-radius:6px;background:#e7ebf2}
+.wh-check .inventory-field .wh-skeleton {max-width:48%}
+.wh-check[data-state="loading"] .wh-id .wh-highlight {padding-top:20px;background:#e0eaf8}
+.wh-id .wh-skeleton,.wh-count .wh-skeleton {background:#d9e4f3}
+.wh-id .wh-skeleton+.wh-skeleton {margin-top:30px}
+.wh-count .wh-skeleton {margin-top:26px}
+.wh-check[data-state="loading"] .wh-directory .wh-highlight {border:0;border-radius:12px;background:#f5f7fc;padding:24px 17px 12px}
+.wh-directory .wh-skeleton+.wh-skeleton {margin-top:28px}
+.wh-directory .wh-skeleton:nth-child(3) {margin-top:30px}
+.wh-source-time {min-height:27px;display:flex;align-items:center}
+.wh-verdict .wh-skeleton {margin-top:17px;background:#d9e3f2}
+.wh-check .wh-error-card {padding:20px 18px;min-height:205px;display:grid;grid-template-columns:40px minmax(0,1fr);column-gap:12px;align-content:start}
+.wh-error-icon {width:40px;height:40px;display:grid;place-items:center;border-radius:12px;background:#ffebee;color:#a8374d}
+.wh-error-icon .icon {width:20px;height:20px}
+.wh-error-card h2 {font-size:20px;font-weight:600;line-height:30px;margin:0}
+.wh-error-card p {grid-column:1/-1;margin:20px 0 0;font-size:15px;line-height:24px;color:#626367}
+.wh-error-card .wh-retry {grid-column:1/-1;display:inline-flex;align-items:center;gap:10px;width:126px;height:40px;margin-top:32px;padding:0 14px;background:#2569f0;color:white;border-radius:10px;font-size:15px;font-weight:500}
+.wh-error-card .wh-retry .icon {width:16px;height:16px}
+.wh-check.wh-integrity .wh-error-card {display:block;min-height:249px;padding:22px}
+.wh-integrity .wh-error-icon {width:42px;height:42px}
+.wh-integrity .wh-error-icon .icon {width:22px;height:22px}
+.wh-integrity .wh-error-card h2 {margin-top:14px;font-size:22px;line-height:32px}
+.wh-integrity .wh-error-card p {margin-top:12px}
+.wh-integrity .wh-error-card .wh-retry {width:125px;height:42px;margin-top:30px}
+@media(prefers-reduced-motion:no-preference){
+ .wh-skeleton {animation:wh-pulse 1.6s ease-in-out infinite alternate}
+ .wh-check[data-state="loading"] .wh-read-badge .icon {animation:inventory-read-spin 1.2s linear infinite}
+}
+@keyframes wh-pulse {to{opacity:.55}}
+html[data-layout~="compact"] .wh-check .inv-heading {flex-wrap:wrap;gap:8px;padding:0 6px}
+html[data-layout~="compact"] .wh-check .inv-heading h1 {font-size:21px}
+html[data-layout~="compact"] .wh-check .inv-heading .inv-action {min-width:52px}

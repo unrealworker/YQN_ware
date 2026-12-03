@@ -1,0 +1,67 @@
+.wh-check.wh-health .inv-heading {margin-bottom:18px}
+.wh-check.wh-health .inv-heading h1 {position:relative;top:5px}
+.wh-check.wh-health .inv-heading .inv-action {position:relative;top:6px;left:-1px}
+.wh-check.wh-health .wh-health-card,
+.wh-check.wh-health .wh-health-freshness {
+ box-sizing:border-box;
+ min-width:0;
+ margin:0 8px 16px;
+ padding:16px 20px;
+ border:0;
+ border-radius:16px;
+ background:#fff;
+}
+.wh-check.wh-health .wh-health-card {min-height:186px}
+.wh-check.wh-health .wh-health-freshness {min-height:117px}
+.wh-health .wh-health-card .section-head,
+.wh-health .wh-health-freshness .section-head {
+ min-height:28px;
+ display:flex;
+ align-items:center;
+ justify-content:space-between;
+ gap:8px;
+ margin:0;
+ padding:0;
+}
+.wh-health .wh-health-card h2,.wh-health .wh-health-freshness h2 {margin:0;line-height:28px}
+.wh-health .wh-health-badge {
+ display:inline-flex;align-items:center;gap:6px;flex:none;
+ width:96px;height:28px;padding:0 10px;border-radius:14px;
+ background:#e0eaf8;color:#235cc2;line-height:18px;font-size:13px;font-weight:600;white-space:nowrap;
+}
+.wh-health .wh-health-badge[data-read-state="error"] {background:#ffebee;color:#a8374d}
+.wh-health-badge .icon,.wh-health-retry .icon {width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.wh-health .wh-health-fields,.wh-health .wh-health-freshness .section-head {margin-bottom:0}
+.wh-health .wh-health-fields {margin-top:12px}
+.wh-check.wh-health .wh-health-fields .inventory-field,
+.wh-check.wh-health .wh-health-freshness .inventory-field {
+ display:flex;justify-content:space-between;align-items:center;gap:10px;
+ min-height:55px;padding:6px 0;margin:0;color:#626367;font-size:16px;line-height:23px;
+}
+.wh-check.wh-health .wh-health-fields .inventory-field+.inventory-field {border-top:1px solid #e6e8ee}
+.wh-check.wh-health .wh-health-freshness .inventory-field {min-height:40px;margin-top:16px}
+.wh-check.wh-health .inventory-field>span:first-child {color:#626367}
+.wh-check.wh-health .wh-health-fields .inventory-field>strong,
+.wh-check.wh-health .wh-health-freshness .inventory-field>strong {font-size:17px;font-weight:600;line-height:24px}
+.wh-check.wh-health .inv-pending {
+ display:inline-flex;align-items:center;justify-content:center;min-width:80px;height:27px;
+ padding:0 9px;border-radius:14px;color:#815a19;background:#f8eedb;line-height:19px;font-size:14px;
+}
+.wh-health .wh-health-error {margin:27px 0 0;color:#626367;font-size:16px;line-height:24px}
+.wh-health .wh-health-retry {
+ display:inline-flex;align-items:center;justify-content:flex-start;gap:8px;height:38px;min-width:112px;
+ margin:22px 0 0;padding:0 11px;border:0;border-radius:10px;background:#2569f0;color:#fff;
+ font-size:15px;font-weight:600;line-height:20px;
+}
+.wh-health .wh-health-retry .icon {width:16px;height:16px}
+.wh-health .wh-health-time {margin:3px 13px 0;color:#626367;font-size:14px;line-height:24px;overflow-wrap:anywhere}
+.wh-health .wh-health-time-loading {height:30px;display:flex;align-items:center}
+@media(prefers-reduced-motion:no-preference){
+ .wh-health .wh-health-badge[data-read-state="loading"] .icon {animation:wh-health-spin 1.2s linear infinite}
+ @keyframes wh-health-spin {to{transform:rotate(360deg)}}
+}
+@media(max-width:440px){
+ .wh-check.wh-health .wh-health-card,.wh-check.wh-health .wh-health-freshness {padding-inline:14px}
+ .wh-check.wh-health .wh-health-fields .inventory-field,.wh-check.wh-health .wh-health-freshness .inventory-field {font-size:14px}
+ .wh-check.wh-health .wh-health-fields .inventory-field>strong,.wh-check.wh-health .wh-health-freshness .inventory-field>strong {font-size:15px}
+}

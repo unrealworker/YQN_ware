@@ -30,6 +30,7 @@ const overviewIconPaths={
  refresh:'M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8 M21 3v5h-5 M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16 M3 21v-5h5',
  open:'M6 18 18 6 M6 6h12v12',next:'m9 18 6-6-6-6',
  loading:'M21 12a9 9 0 1 1-6.22-8.56',
+ verified:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0 M7.5 12l3 3 6-6',
  alert:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0 M12 8v4 M12 16h.01',
  cloudOff:'m2 2 20 20 M5.78 5.78A7 7 0 0 0 9 19h9.4 M11 5.1A7 7 0 0 1 16 10h2a5 5 0 0 1 4.76 6.52',
  retry:'M21 12a9 9 0 1 1-9-9 9.75 9.75 0 0 1 6.74 2.74L21 8 M21 3v5h-5'
@@ -78,45 +79,50 @@ function renderOverview(state,{ring}){
  return '<div class="inv-board inv-overview">'+invHead('仓库运营总览',overviewAction('刷新库存','inventory-summary-refresh','','refresh'),caption)+counts+occupancy+
   dataTime+warehouseCard+'</div>';
 }
+const whPlaceholder=(width,height=12)=>'<i class="wh-skeleton" aria-hidden="true" style="width:'+width+'px;height:'+height+'px"></i>';
+function warehouseReadBadge(state){
+ const [icon,label]=state==='ready'?['verified','读取成功']:state==='error'?['alert','读取失败']:['loading','正在读取'];
+ return '<span class="wh-read-badge" role="status">'+overviewGlyph(icon)+label+'</span>';
+}
+function warehouseReadError(key,message){
+ const reasons={warehouse:'暂时无法显示仓库资料和档案时间。',warehouses:'暂时无法显示收录数量和当前仓库记录。',integrity:'暂时无法取得核验结果和异常记录数。'};
+ return '<section class="inv-card wh-error-card" title="'+esc(message)+'"><span class="wh-error-icon">'+overviewGlyph('cloudOff')+'</span>'+
+  '<h2>'+warehouseNames[key]+'读取失败</h2><p>'+reasons[key]+'</p>'+
+  '<button type="button" class="inv-action wh-retry" data-action="warehouse-check-retry">'+overviewGlyph('retry')+'重新读取</button></section>';
+}
 function renderWarehouseInfo(key,result,summarySource){
  const health=key==='healthReady'||key==='healthLive';
- const back=invAction('返回','warehouse-check-back');
- const wrap=body=>'<div class="inv-board wh-check wh-'+(health?'health':key)+'">'+invHead(health?'服务与数据源':warehouseNames[key],back)+body+'</div>';
- const notice=part=>'<p role="status">'+esc(part?.error||'正在查询…')+'</p>';
- const dateOnly=v=>beijing(v).replace(' 北京时间','');
- if(health){
-  const live=result?.parts?.healthLive,ready=result?.parts?.healthReady;
-  const loaded=live?.data,configured=ready?.data;
-  const time=[live?.readAt,ready?.readAt].filter(Boolean).sort().at(-1);
-  const yesNo=(value,yes,no)=>value===true?yes:value===false?no:'—';
-  const status=configured?.query_source_ready===false?'<div class="inventory-field"><span>在线按单查询</span>'+pendingTag('未就绪')+'</div>':kv('在线按单查询',yesNo(configured?.query_source_ready,'就绪','未就绪'));
-  return wrap(invCard('',time?esc(beijing(time)):'—','','wh-timestamp')+
-   invCard('服务状态',loaded?kv('应用状态',loaded.status==='ok'?'正常':loaded.status)+kv('来源模式',String(loaded.source_mode||configured?.source_mode||'—').toUpperCase()):notice(live),'','wh-service')+
-   invCard('数据源状态',configured?status+kv('配置加载',yesNo(configured.apollo_config_loaded,'已加载','未加载')):notice(ready),'','wh-data-source')+
-   invCard('库存时效',watermarkRow(summarySource?.completeThrough),'','wh-freshness'));
- }
  const d=result?.data;
- if(!d)return wrap(invCard('',notice(result)));
- if([d.warehouse_id,d.warehouse?.warehouse_id].some(id=>id!=null&&String(id)!==warehouseId()))return wrap(invCard('',notice({error:'接口返回的仓库与当前仓库不一致。'})));
- const time=d.source_read_at_utc||result.readAt;
- const fields=(record,items)=>items.map(([name,label])=>kv(label,num(record?.[name]))).join('');
+ const mismatch=[d?.warehouse_id,d?.warehouse?.warehouse_id].some(id=>id!=null&&String(id)!==warehouseId());
+ const state=result?.error||mismatch?'error':d?'ready':'loading';
+ const back=invAction('返回','warehouse-check-back');
+ const wrap=body=>'<div class="inv-board wh-check wh-'+(health?'health':key)+'"'+(health?'':' data-state="'+state+'"')+'>'+
+  invHead(health?'服务与数据源':warehouseNames[key],(health?'':warehouseReadBadge(state))+back)+body+'</div>';
+ if(health)return root.TwinWarehouseHealth.render(result,{esc,kv,beijing,invCard,pendingTag,watermarkRow,overviewGlyph,summarySource,wrap,placeholder:whPlaceholder});
+ if(state==='error')return wrap(warehouseReadError(key,result?.error||'接口返回的仓库与当前仓库不一致。'));
+ const dateOnly=v=>beijing(v).replace(' 北京时间','');
+ const field=(label,value,width)=>d?kv(label,value):'<div class="inventory-field"><span>'+label+'</span>'+whPlaceholder(width)+'</div>';
+ const time=d?.source_read_at_utc||result?.readAt;
  if(key==='warehouse'){
-  const w=d.warehouse;
-  return wrap(invCard('','<div class="wh-highlight"><strong>'+esc(w.warehouse_code)+'</strong><p>'+esc(w.warehouse_name)+'</p></div>','','wh-id')+
-   invCard('基础资料',kv('仓库 ID',d.warehouse_id)+kv('州 / 省',w.province)+kv('运营状态',typeof w.warehouse_status==='boolean'?(w.warehouse_status?'启用':'停用'):w.warehouse_status)+kv('时区',w.time_zone),'','wh-base')+
-   invCard('档案时间',kv('上次更新',dateOnly(w.warehouse_updated_at))+kv('接口读取',dateOnly(time))+kv('时间显示','北京时间'),'','wh-file-time'));
+  const w=d?.warehouse||{};
+  const identity=d?'<strong>'+esc(w.warehouse_code)+'</strong><p>'+esc(w.warehouse_name)+'</p>':whPlaceholder(160,24)+whPlaceholder(249,17);
+  return wrap(invCard('','<div class="wh-highlight">'+identity+'</div>','','wh-id')+
+   invCard('基础资料',field('仓库 ID',d?.warehouse_id,55)+field('州 / 省',w.province,39)+field('运营状态',typeof w.warehouse_status==='boolean'?(w.warehouse_status?'启用':'停用'):w.warehouse_status,61)+field('时区',w.time_zone,152),'','wh-base')+
+   invCard('档案时间',field('上次更新',dateOnly(w.warehouse_updated_at),139)+field('接口读取',dateOnly(time),139)+kv('时间显示','北京时间'),'','wh-file-time'));
  }
  if(key==='warehouses'){
-  const w=d.warehouses.find(row=>String(row.warehouse_id)===warehouseId());
-  const record=w?'<div class="wh-highlight"><strong>'+esc(w.warehouse_code)+'</strong><p>'+esc(w.warehouse_name)+'</p><small>仓库 ID　'+esc(w.warehouse_id)+'</small></div>'+invAction('查看仓库档案','warehouse-check','data-id="warehouse"'):'<p>本次目录未收录当前仓库。</p>';
-  return wrap(invCard('','<div class="wh-highlight"><span>接口收录仓库</span><strong class="num">'+num(d.total)+'</strong></div>','','wh-count')+
-   invCard('当前仓库',record+kv('接口读取',dateOnly(time)),'','wh-directory'));
+  const w=d?.warehouses.find(row=>String(row.warehouse_id)===warehouseId());
+  let record='<div class="wh-highlight">'+whPlaceholder(142,23)+whPlaceholder(220,14)+whPlaceholder(85)+'</div>';
+  if(d)record=w?'<div class="wh-highlight"><strong>'+esc(w.warehouse_code)+'</strong><p>'+esc(w.warehouse_name)+'</p><small>仓库 ID　'+esc(w.warehouse_id)+'</small></div>'+invAction('查看仓库档案','warehouse-check','data-id="warehouse"'):'<p>本次目录未收录当前仓库。</p>';
+  return wrap(invCard('','<div class="wh-highlight"><span>接口收录仓库</span>'+(d?'<strong class="num">'+num(d.total)+'</strong>':whPlaceholder(77,28))+'</div>','','wh-count')+
+   invCard('当前仓库',record+field('接口读取',dateOnly(time),138),'','wh-directory'));
  }
- const passed=d.integrity_status==='passed',label=passed?'通过':d.integrity_status||'—';
- const verdict='<span>核验结果</span><strong>'+esc(label)+'</strong>'+(passed?'<svg class="wh-check-mark" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>':'');
- return wrap(invCard('','<p class="wh-source-time">'+esc(beijing(time))+'</p><div class="wh-highlight wh-verdict">'+verdict+'</div>','','wh-verification')+
-  invCard('库位档案',fields(d.counts,[['location_count','库位数'],['location_key_issue_count','库位键异常'],['location_missing_code_count','缺少库位编码']]),'','wh-profiles')+
-  invCard('库存明细',fields(d.counts,[['inventory_record_count','明细记录'],['inventory_key_issue_count','库存键异常'],['orphan_inventory_count','孤立库存记录'],['unknown_inventory_quantity_count','库存数量未知']])+watermarkRow(d.complete_through_utc),'','wh-records'));
+ const passed=d?.integrity_status==='passed',label=passed?'通过':d?.integrity_status||'—';
+ const verdict='<span>核验结果</span>'+(d?'<strong>'+esc(label)+'</strong>':whPlaceholder(79,20))+(passed?'<svg class="wh-check-mark" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>':'');
+ const counts=items=>items.map(([name,label,width])=>field(label,num(d?.counts?.[name]),width)).join('');
+ return wrap(invCard('','<div class="wh-source-time">'+(d?esc(beijing(time)):whPlaceholder(185,13))+'</div><div class="wh-highlight wh-verdict">'+verdict+'</div>','','wh-verification')+
+  invCard('库位档案',counts([['location_count','库位数',80],['location_key_issue_count','库位键异常',51],['location_missing_code_count','缺少库位编码',61]]),'','wh-profiles')+
+  invCard('库存明细',counts([['inventory_record_count','明细记录',86],['inventory_key_issue_count','库存键异常',55],['orphan_inventory_count','孤立库存记录',64],['unknown_inventory_quantity_count','库存数量未知',59]])+(d?watermarkRow(d.complete_through_utc):field('完整数据截至',null,125)),'','wh-records'));
 }
 function filterPage(rows,f={},size=20){
  const q=String(f.query||'').trim().toLowerCase(),state=f.state||'all';

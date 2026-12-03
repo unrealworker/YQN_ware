@@ -42,7 +42,7 @@ function boot({reducedMotion=true,search="",startup,inventory=false,productionEn
   context.window=context;context.globalThis=context;if(startup)context.TwinStartup=startup;vm.createContext(context);
   const files=productionEntry
     ? Array.from(fs.readFileSync(path.join(__dirname,'../index.html'),'utf8').matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["']/gi),m=>m[1]).filter(f=>!['startup.js','motion.js'].includes(f))
-    : ['viewport.js','model.js','business-data.js','dropdown.js','replay-core.js','replay.js',...(inventory?['../data/inventory/summary.js','../data/inventory/floor-zones.js','live-inventory-client.js','inventory.js','warehouse-business.js']:[]),'app.js'];
+    : ['viewport.js','model.js','business-data.js','dropdown.js','replay-core.js','replay.js',...(inventory?['../data/inventory/summary.js','../data/inventory/floor-zones.js','live-inventory-client.js','warehouse-health.js','inventory.js','warehouse-business.js']:[]),'app.js'];
   for(const file of files){const source=path.join(__dirname,'..',file);vm.runInContext(fs.readFileSync(source,'utf8'),context,{filename:file});}
   return{window:context,commands,elements,listeners,windowListeners,advance,flush(){while(queue.length)advance(Math.max(...queue.map(t=>t.at))-now);},reduceMotion(){motion.matches=true;if(motionListener)motionListener(motion);},click(dataset){listeners.click({target:{closest:()=>({dataset,insidePage:true})}});},html:()=>element('page').innerHTML};
 }
