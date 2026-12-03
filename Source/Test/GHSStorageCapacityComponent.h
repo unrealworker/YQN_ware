@@ -101,7 +101,6 @@ private:
     TMap<FString,FString> ReservedFloorCodeById;
     TArray<FGroup> Groups;
     TMap<TWeakObjectPtr<UPrimitiveComponent>,int32> GroupByComponent;
-    UPROPERTY() TObjectPtr<UMaterialInterface> RackBeamMaterial;
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> RackMaterials;
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> FloorMaterials;
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> SourceMaterials;
