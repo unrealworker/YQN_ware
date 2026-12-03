@@ -283,7 +283,7 @@ function contentDependency(){
   }else if(S.page==='overview')data=B;
   else if(S.page==='devices'&&f.view!=='scene')data=[B.forklifts,f.query];
   else if(S.page==='devices'){
-    const rows=equipment(),filtered=M.filterEquipment(rows,f.query,f.status,f.type),p=M.paginate(filtered,f.page,5);
+    const rows=equipment(),filtered=M.filterEquipment(rows,f.query,f.status,f.type),p=M.paginate(filtered,f.page,liveWarehouse?liveDevicePageSize:5);
     data=[!!snapshot,prepared.equipment.length,prepared.facilities.length,stateCounts(f.facility?prepared.facilityStates:prepared.equipmentStates),f,p.page,p.total,p.rows.map(e=>fields(e,['id','type','location','status','value','taskId','demo','available']))];
   }else if(S.page==='inventory')data=[f,S.filters.inventoryDemo];
   else if(S.page==='alerts')data=[f,M.alerts.map(a=>[a,(findDevice(a.device)||{}).type])];
@@ -328,10 +328,11 @@ function saveScroll(){
   const bookmark=captureFocus();if(bookmark)viewFocus[displayedKey]=bookmark;
 }
 const detailSections={device:'devices',rack:'inventory',material:'inventory','inventory-location':'inventory'};
+function activeSection(){return detailSections[S.detail?.kind]||S.page;}
 function renderNavigation(){
   // Keep the navigation nodes so a keyboard user does not lose their focused destination.
   // The underlying page stays in history while a scene pick opens a different section.
-  const section=detailSections[S.detail?.kind]||S.page;
+  const section=activeSection();
   nav.dataset.view=section;
   if(!nav.innerHTML){
     const cameraButtons=[
@@ -350,6 +351,29 @@ function scheduleReport(){
   clearTimeout(reportTimer);if(!diagnosticsEnabled||!panelVisible||window.TwinStartup&&!window.TwinStartup.presented)return;
   const token=renderToken;reportTimer=setTimeout(()=>{if(token===renderToken&&transitionPhase==='idle')report();},40);
 }
+// Keep the search field, tab controls and decoded model image mounted while
+// their sibling text, state or device rows change. Device controls use delegation.
+function updateDeviceNode(current,next){
+  if(current.isEqualNode(next))return;
+  if(current.nodeName!==next.nodeName || current.nodeType!==1){
+    current.replaceWith(next);
+    return;
+  }
+  for(const name of current.getAttributeNames()){
+    if(!next.hasAttribute(name))current.removeAttribute(name);
+  }
+  for(const name of next.getAttributeNames()){
+    const value=next.getAttribute(name);
+    if(current.getAttribute(name)!==value)current.setAttribute(name,value);
+  }
+  if(current.tagName==='INPUT' && current.value!==next.value)current.value=next.value;
+  const children=Array.from(next.childNodes);
+  for(let i=0;i<children.length;i++){
+    if(current.childNodes[i])updateDeviceNode(current.childNodes[i],children[i]);
+    else current.appendChild(children[i]);
+  }
+  while(current.childNodes.length>children.length)current.lastChild.remove();
+}
 function paint(restore,enter=false){
   // Any explicit paint consumes the latest snapshot, including navigation away
   // from an open explanation. A queued close/blur must not repaint it again.
@@ -360,9 +384,17 @@ function paint(restore,enter=false){
     ++performanceCounts.htmlBuilds;const html=content();
     if(renderedHtml!==html){
       Dropdown.close(false);
-      if(window.TwinMotion)window.TwinMotion.beforePaint(page,key);
-      page.innerHTML=html;renderedHtml=html;++performanceCounts.domWrites;
-      motionPaint=true;
+      if(liveWarehouse && activeSection()==='devices' && displayedKey===key && page.firstElementChild?.matches('.device-directory,.device-detail-live')){
+        const template=document.createElement('template');
+        template.innerHTML=html;
+        if(template.content.childNodes.length===1)updateDeviceNode(page.firstElementChild,template.content.firstChild);
+        else page.replaceChildren(template.content);
+      }else{
+        if(window.TwinMotion)window.TwinMotion.beforePaint(page,key);
+        page.innerHTML=html;
+        motionPaint=true;
+      }
+      renderedHtml=html;++performanceCounts.domWrites;
     }
     // Pagination may clamp a stale page number while rendering.
     renderedDependency=contentDependency();
@@ -392,6 +424,9 @@ function render(animate=false,restore=false){
   setActionPanelWide(business?.actionPanelWide?.());
   if(window.TwinStartup&&!window.TwinStartup.ready){hiddenRestore=hiddenRestore||restore;return;}
   if(!panelVisible){hiddenRestore=hiddenRestore||restore;return;}
+  // Filtering, paging and drilling into a device are part of the same workspace.
+  // The page fade is reserved for entering or leaving the equipment section.
+  if(liveWarehouse && transitionPhase==='idle' && nav.dataset.view==='devices' && activeSection()==='devices')animate=false;
   if(animate){Dropdown.close(false);}
   renderNavigation();
   if(!animate){if(transitionPhase!=='idle'){deferredRender=true;return;}paint(restore);scheduleReport();return;}
@@ -432,7 +467,15 @@ function editCapacity(input,final=false){const key=input.dataset.capacity;if(!['
 window.twinSceneControls=function(value){let data=value;if(typeof data==='string'){try{data=JSON.parse(data)}catch(e){return}}if(!data||typeof data!=='object')return;if(Number.isFinite(data.sequence)&&data.sequence<settingsSequence)return;const before=JSON.stringify(S.settings);for(const key of ['building','racks','equipment','pois','roofClosed','roofOpening','roofClosing','inventoryMode'])if(typeof data[key]==='boolean')S.settings[key]=data[key];if(['auto','minimal','all'].includes(data.density))S.settings.density=data.density;for(const key of ['rackCapacity','floorCapacity'])if(!capacityEditing&&!capacityPending&&Number.isFinite(data[key]))S.settings[key]=Math.max(0,Math.min(1,data[key]));if(data.notice)toast(data.notice);if(S.page==='scene'&&before!==JSON.stringify(S.settings)){if(capacityEditing)sceneControlsDirty=true;else{sceneControlsDirty=false;render();}}};
 function selectDevice(id){if(!replay.isActive())open({kind:'device',id});command({action:'select',id},true);}
 document.addEventListener('click',event=>{const el=event.target.closest('[data-action]');if(!el||el.disabled||transitionPhase!=='idle'&&page.contains(el))return;const a=el.dataset.action;if(liveWarehouse&&['ack','alert','material','demo-bin','order'].includes(a))return;
-switch(a){case'alert-service':queryWarehouse('healthLive');break;case'warehouse-business':business?.action(el.dataset);break;case'warehouse-check-retry':retryWarehouseCheck(el.dataset.id);break;case'warehouse-check-back':leaveWarehouseCheck();break;case'warehouse-check':queryWarehouse(el.dataset.id);break;case'trace-source':if(ghsScene&&!replay.isActive()){traceSource=el.dataset.value==='api'?'api':'local';render();}break;case'inventory-clear-query':{const input=page.querySelector('[data-search=inventory]');if(input){input.value='';applySearchInput(input);}break;}case'inventory-location':open({kind:'inventory-location',id:el.dataset.id,code:el.dataset.code});break;case'inventory-summary-refresh':if(liveConnected)Inventory.refreshSummary();break;case'inventory-live-refresh':if(liveConnected)Inventory.refreshList(el.dataset.scope);break;case'inventory-floor-retry':Inventory.retryFloorZone(S.detail);break;case'inventory-live-retry-detail':Inventory.loadLocation(el.dataset.id,true);render();break;case'inventory-state':S.filters.inventory.state=el.dataset.value;S.filters.inventory.page=1;render();break;case'inventory-retry':Inventory.loadIndex(true);render();break;case'inventory-retry-location':Inventory.loadLocation(el.dataset.id,true);render();break;case'nav':if(replay.isActive()){pendingNativeNavigation={page:el.dataset.page,direction:el.dataset.direction};command({action:'navigate',page:el.dataset.page},true);break;}if(el.dataset.direction)S.filters.orders.direction=el.dataset.direction;navigate(el.dataset.page);command({action:'navigate',page:el.dataset.page},true);break;case'back':back();break;case'overview':command({action:'overview'});break;case'zoomIn':case'zoomOut':command({action:a});break;case'device':selectDevice(el.dataset.id);break;case'focus':command({action:'focus',id:el.dataset.id});break;case'material':open({kind:'material-demo',id:'SKU2038'});break;case'order':open({kind:'order',id:el.dataset.id});break;case'alert':open({kind:'alert',id:el.dataset.id});break;case'demo-bin':S.filters.inventoryDemo.bin=Number(el.dataset.id);render();break;case'page':saveScroll();S.filters[el.dataset.scope].page=Number(el.dataset.value);S.scroll[viewKey()]=0;render(true,true);break;case'tab':setNested(el.dataset.key,el.dataset.value);if(el.dataset.key==='settings.density')sendSceneSettings('poiDensity');if(el.dataset.key==='devices.view'){S.filters.devices.query='';S.filters.devices.status='all';S.filters.devices.type='all';}if(el.dataset.key==='devices.facility'){S.filters.devices.status='all';S.filters.devices.type='all';}render(true);break;case'filter-exception':S.filters.orders.status='exception';S.filters.orders.page=1;render();break;case'reset':{const scope=el.dataset.scope,defaults=scope==='inventoryDemo'?{query:'',bin:12,state:'all'}:M.createState().filters[scope];const view=S.filters[scope].view;Object.assign(S.filters[scope],defaults);if(scope==='devices')S.filters[scope].view=view||'ledger';render();break;}case'ack':{const alert=M.alerts.find(a=>a.id===el.dataset.id);if(alert)alert.acknowledged=true;render();toast('告警已确认，恢复状态仍为“未恢复”。');break;}case'material-trace':case'device-trace':if(!ghsScene){navigate('trace');break;}replay.leave('打开订单追溯查询',()=>{traceSource='local';replay.resetQuery();navigate('trace');});break;case'preset':if(replay.isActive()){command({action:'preset',value:el.dataset.value});break;}S.settings.preset=el.dataset.value;command({action:'preset',value:el.dataset.value});render();break;case'toggle':if(['building','racks','equipment','pois'].includes(el.dataset.key)){S.settings[el.dataset.key]=!S.settings[el.dataset.key];sendSceneSettings('layers');render();}break;case'open-warehouse':command({action:'openWarehouse'});break;case'settings-reset':cancelCapacity();{const roof={roofClosed:S.settings.roofClosed,roofOpening:S.settings.roofOpening,roofClosing:S.settings.roofClosing,inventoryMode:S.settings.inventoryMode},preset=S.settings.preset;Object.assign(S.settings,M.createState().settings,roof,{preset});}command({action:'settingsReset',sequence:++settingsSequence},true);render();toast('已恢复默认显示，当前视角和屋顶状态保持不变。');break;case'photo':openPhoto(el.dataset.type,el.dataset.id);break;case'close-photo':closePhoto();break;}});
+switch(a){case'alert-service':queryWarehouse('healthLive');break;case'warehouse-business':business?.action(el.dataset);break;case'warehouse-check-retry':retryWarehouseCheck(el.dataset.id);break;case'warehouse-check-back':leaveWarehouseCheck();break;case'warehouse-check':queryWarehouse(el.dataset.id);break;case'trace-source':if(ghsScene&&!replay.isActive()){traceSource=el.dataset.value==='api'?'api':'local';render();}break;case'inventory-clear-query':{const input=page.querySelector('[data-search=inventory]');if(input){input.value='';applySearchInput(input);}break;}case'inventory-location':open({kind:'inventory-location',id:el.dataset.id,code:el.dataset.code});break;case'inventory-summary-refresh':if(liveConnected)Inventory.refreshSummary();break;case'inventory-live-refresh':if(liveConnected)Inventory.refreshList(el.dataset.scope);break;case'inventory-floor-retry':Inventory.retryFloorZone(S.detail);break;case'inventory-live-retry-detail':Inventory.loadLocation(el.dataset.id,true);render();break;case'inventory-state':S.filters.inventory.state=el.dataset.value;S.filters.inventory.page=1;render();break;case'inventory-retry':Inventory.loadIndex(true);render();break;case'inventory-retry-location':Inventory.loadLocation(el.dataset.id,true);render();break;case'nav':if(replay.isActive()){pendingNativeNavigation={page:el.dataset.page,direction:el.dataset.direction};command({action:'navigate',page:el.dataset.page},true);break;}if(el.dataset.direction)S.filters.orders.direction=el.dataset.direction;navigate(el.dataset.page);command({action:'navigate',page:el.dataset.page},true);break;case'back':back();break;case'overview':command({action:'overview'});break;case'zoomIn':case'zoomOut':command({action:a});break;case'device':selectDevice(el.dataset.id);break;case'focus':command({action:'focus',id:el.dataset.id});break;case'material':open({kind:'material-demo',id:'SKU2038'});break;case'order':open({kind:'order',id:el.dataset.id});break;case'alert':open({kind:'alert',id:el.dataset.id});break;case'demo-bin':S.filters.inventoryDemo.bin=Number(el.dataset.id);render();break;case'page':{
+ const scope=el.dataset.scope;
+ S.filters[scope].page=Number(el.dataset.value);
+ if(liveWarehouse && scope==='devices')render();
+ else{saveScroll();S.scroll[viewKey()]=0;render(true,true);}
+ break;
+}case'tab':
+ if(liveWarehouse && (el.dataset.key==='devices.facility' && el.dataset.value===String(S.filters.devices.facility) || el.dataset.key==='deviceTab' && el.dataset.value===S.deviceTab))break;
+ setNested(el.dataset.key,el.dataset.value);if(el.dataset.key==='settings.density')sendSceneSettings('poiDensity');if(el.dataset.key==='devices.view'){S.filters.devices.query='';S.filters.devices.status='all';S.filters.devices.type='all';}if(el.dataset.key==='devices.facility'){S.filters.devices.status='all';S.filters.devices.type='all';}render(true);break;case'filter-exception':S.filters.orders.status='exception';S.filters.orders.page=1;render();break;case'reset':{const scope=el.dataset.scope,defaults=scope==='inventoryDemo'?{query:'',bin:12,state:'all'}:M.createState().filters[scope];const view=S.filters[scope].view;Object.assign(S.filters[scope],defaults);if(scope==='devices')S.filters[scope].view=view||'ledger';render();break;}case'ack':{const alert=M.alerts.find(a=>a.id===el.dataset.id);if(alert)alert.acknowledged=true;render();toast('告警已确认，恢复状态仍为“未恢复”。');break;}case'material-trace':case'device-trace':if(!ghsScene){navigate('trace');break;}replay.leave('打开订单追溯查询',()=>{traceSource='local';replay.resetQuery();navigate('trace');});break;case'preset':if(replay.isActive()){command({action:'preset',value:el.dataset.value});break;}S.settings.preset=el.dataset.value;command({action:'preset',value:el.dataset.value});render();break;case'toggle':if(['building','racks','equipment','pois'].includes(el.dataset.key)){S.settings[el.dataset.key]=!S.settings[el.dataset.key];sendSceneSettings('layers');render();}break;case'open-warehouse':command({action:'openWarehouse'});break;case'settings-reset':cancelCapacity();{const roof={roofClosed:S.settings.roofClosed,roofOpening:S.settings.roofOpening,roofClosing:S.settings.roofClosing,inventoryMode:S.settings.inventoryMode},preset=S.settings.preset;Object.assign(S.settings,M.createState().settings,roof,{preset});}command({action:'settingsReset',sequence:++settingsSequence},true);render();toast('已恢复默认显示，当前视角和屋顶状态保持不变。');break;case'photo':openPhoto(el.dataset.type,el.dataset.id);break;case'close-photo':closePhoto();break;}});
 let composingSearch=null;
 function applySearchInput(input){
   const scope=input.dataset.search;if(!scope)return;
