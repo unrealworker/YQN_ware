@@ -154,9 +154,6 @@
 }
 .loc-list[data-read-state="loading"] .inv-heading .inv-action { color:#245abb;background:#ebf1fc;opacity:1;cursor:default }
 .loc-list[data-read-state="error"] .inv-heading .inv-action { color:white;background:#2569f0 }
-.loc-list[data-read-state="loading"] .inv-heading .icon { animation:loc-read-rotate 1.2s linear infinite }
-@keyframes loc-read-rotate { to { transform:rotate(360deg) } }
-@media(prefers-reduced-motion:reduce) { .loc-list[data-read-state="loading"] .inv-heading .icon { animation:none } }
 .loc-list .loc-search-card { min-height:129px;padding:15px 18px 18px }
 .loc-list .loc-search-card h2,.loc-list .loc-page h2,.loc-list .loc-summary h2 { font-size:19px;font-weight:500;line-height:28px }
 .loc-list .loc-search-card .inventory-search { margin-top:14px }
