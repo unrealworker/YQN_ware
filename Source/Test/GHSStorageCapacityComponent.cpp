@@ -11,6 +11,7 @@
 #include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "UObject/ConstructorHelpers.h"
 #include <numeric>
 
 namespace GHSStorageCapacity
@@ -41,6 +42,9 @@ float ClampCapacity(float Value,float Previous)
 UGHSStorageCapacityComponent::UGHSStorageCapacityComponent()
 {
     PrimaryComponentTick.bCanEverTick=false;
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> BeamMaterial(
+        TEXT("/Game/GHSZcoolSmartFactory/Materials/M_Zcool_SoftBlue.M_Zcool_SoftBlue"));
+    RackBeamMaterial = BeamMaterial.Object;
 }
 
 void UGHSStorageCapacityComponent::BeginPlay()
@@ -224,8 +228,19 @@ bool UGHSStorageCapacityComponent::InitializeForWorld()
             Component->MarkRenderStateDirty();
             auto& Cache=Group.bRack?RackCache:FloorCache;
             auto& Materials=Group.bRack?RackMaterials:FloorMaterials;
+            const int32 BeamSlot = Group.bRack && MeshName.StartsWith(TEXT("SM_GHS_V2Rack_CAD24_"))
+                ? Component->GetMaterialIndex(TEXT("M_GHS_CADRack_Beam")) : INDEX_NONE;
             for(int32 Slot=0;Slot<Component->GetNumMaterials();++Slot)
             {
+                if (Slot == BeamSlot && RackBeamMaterial)
+                {
+                    // Preserve inheritance from the mesh if this component had no beam override.
+                    SourceMaterials.Add(Component->OverrideMaterials.IsValidIndex(Slot)
+                        ? Component->OverrideMaterials[Slot].Get() : nullptr);
+                    SourceMaterialSlots.Emplace(Component,Slot);
+                    Component->SetMaterial(Slot,RackBeamMaterial);
+                    continue;
+                }
                 UMaterialInterface* Original=Component->GetMaterial(Slot);
                 UMaterialInterface* Source=bInventoryMaterialsReady && Replacements.Contains(Slot)?Replacements[Slot]:Original;
                 float ExistingCapacity=0;
