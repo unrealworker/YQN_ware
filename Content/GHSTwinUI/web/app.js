@@ -126,7 +126,7 @@ function trend(){const pts=M.trendPoints(),x=p=>30+p.x*282,y=v=>122-v/150*110;le
 function orders(){if(liveWarehouse)return business?.render('orders')||header('订单查询','业务接口未连接');const f=S.filters.orders,rows=M.filterOrders(M.makeOrders(f.direction),f.query,f.status),p=M.paginate(rows,f.page,5),summary=D.orders[f.direction];f.page=p.page;return header('今日出入库订单','2026-10-20 · 00:00–14:20 / 共 284 单')+tabs('orders.direction',f.direction,[['inbound','入库 128'],['outbound','出库 156']])+'<div class="stats-four">'+['completed','executing','waiting','exception'].map(k=>'<div><strong class="num '+(k==='executing'?'blue':k==='exception'?'red':k==='waiting'?'amber':'')+'">'+summary[k]+'</strong><span>'+M.stateNames[k]+'</span></div>').join('')+'</div>'+stack(orderParts(f.direction),summary.total)+legend(orderParts(f.direction),true)+'<div class="section" style="padding-top:24px"><div class="section-head"><h2>累计完成 / 单</h2></div>'+legend([{label:'入库',color:'#879bb8'},{label:'出库',color:'#356bfa'}],true)+trend()+'</div>'+search('orders',f.query,'搜索订单号 / 物料')+'<div class="filters">'+select('orders.status',f.status,[['all','全部状态'],...['completed','executing','waiting','exception'].map(k=>[k,M.stateNames[k]])])+'<span class="filter-tag">今日</span>'+link('只看异常','filter-exception')+'</div><div class="row-list">'+(p.rows.length?p.rows.map(o=>'<button class="list-row '+(o.id===D.material.outbound?'selected':'')+'" data-action="order" data-id="'+o.id+'"><span class="row-title"><span>'+o.id+'</span><span class="link">详情 →</span></span><span class="row-sub" style="display:block">'+o.sku+' · '+o.name+'</span><span class="row-foot"><span>'+o.completed+' / '+o.quantity+' 件</span><span class="'+(o.status==='exception'?'red':o.status==='executing'?'blue':o.status==='waiting'?'amber':'')+'">'+o.step+'</span></span></button>').join(''):empty('没有符合条件的订单','换一个订单号或状态继续查找。','orders'))+'</div>'+pager(p,'orders','单');}
 function devices(){if(liveWarehouse)return liveDeviceDirectory();const f=S.filters.devices,scene=f.view==='scene',title=header('设备监控','',scene?'unconnected':'verified')+tabs('devices.view',scene?'scene':'ledger',[['ledger','叉车台账'],['scene','场景模型']]);return title+(scene?sceneDevices():forkliftLedger());}
 function forkliftLedger(){const f=S.filters.devices,l=B.forklifts,q=f.query.trim().toLowerCase(),samples=l.samples.filter(r=>!q||[r.id,r.code,r.type].join(' ').toLowerCase().includes(q));return section('叉车台账 · '+fmt(l.total)+' 条',ledgerSummary())+section('台账类型分布','<div class="ledger-types"'+chartData({type:'bars',parts:l.types.map((t,index)=>({label:t.name,value:t.count,color:['#356bfa','#7b9af1','#a4bce9','#c3d0e3'][index%4]}))})+'>'+l.types.map(t=>'<div><span>'+esc(t.name)+'</span><strong class="num">'+fmt(t.count)+'</strong></div>').join('')+'</div>')+section('台账样例 · '+l.samples.length+' 条',search('devices',f.query,'搜索叉车 ID / 编码')+(samples.length?samples.map(r=>'<article class="ledger-sample" data-ledger-sample="'+esc(r.id)+'"><div class="flex-between"><span class="small muted">叉车 ID '+esc(r.id)+'</span><span class="status">'+esc(r.statusName||'状态待确认')+'</span></div><h3>'+esc(r.code)+'</h3><p class="small muted">'+esc(r.type||'类型待确认')+' · 台账管理状态</p></article>').join(''):empty('没有匹配的样例','换一个编号或编码继续查找。','devices')))+section('遥测与场景关联','<dl class="metric-lines">'+['实时电量','速度 / 载荷','当前货叉高度','当前位置 / 心跳','充电设施遥测'].map(label=>kv(label,'暂无')).join('')+'</dl>');}
-const unplugIcon='<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6l6 6m-3-9-3 3m6 3 3-3M5 12l7 7m-5-5-3 3a2.8 2.8 0 0 0 4 4l3-3m3-4 2-2M10 10l2-2M2 2l20 20"/></svg>';
+const unplugIcon='<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m19 5 3-3M2 22l3-3m7-13 2.5-2.5a2.1 2.1 0 0 1 3 0l3 3a2.1 2.1 0 0 1 0 3L18 12zM7.5 12.5l2-2m2 6 2-2M6 12l6 6-2.5 2.5a2.1 2.1 0 0 1-3 0l-3-3a2.1 2.1 0 0 1 0-3z"/></svg>';
 function deviceBadge(text,unconnected=false){
  return '<span class="device-state '+(unconnected?'unconnected':'observed')+'">'+(unconnected?unplugIcon:'')+esc(text)+'</span>';
 }
@@ -135,29 +135,32 @@ function deviceInfo(label,value,unconnected=false){
 }
 function scenePhoto(type){return Object.hasOwn(M.typeNames,type)?'assets/scene-'+type+'.webp':photo(type);}
 const deviceSymbols={
- bot:'M12 3v3 M9 3h3 M5 8h14v12H5z M2 12v5 M22 12v5 M9 13h.1 M15 13h.1 M10 17h4',
- plug:'M7 3v5 M12 3v5 M5 8h9v3a4.5 4.5 0 0 1-9 0z M9.5 15.5V18a3 3 0 0 0 6 0v-4a3 3 0 0 1 3-3h2',
- activity:'M2 12h5l3-8 4 16 3-8h5', next:'m9 5 7 7-7 7'
+ bot:'M12 8V4H8 M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z M2 14h2 M20 14h2 M9 13v2 M15 13v2',
+ plug:'m19 2-3 4h5l-3 4 M2 22l3-3m3-8 3-3m2 8 3-3M6 10l8 8-2.5 2.5a2.1 2.1 0 0 1-3 0l-5-5a2.1 2.1 0 0 1 0-3z',
+ activity:'M2 12h5l3-9 4 18 3-9h5', next:'m9 6 6 6-6 6'
 };
 const deviceIcon=name=>'<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="'+deviceSymbols[name]+'"/></svg>';
+const liveDevicePageSize=4;
 function liveDeviceDirectory(){
  const f=S.filters.devices,rows=equipment(),filtered=M.filterEquipment(rows,f.query,f.status,f.type);
- const result=M.paginate(filtered,f.page,4);f.page=result.page;
+ const result=M.paginate(filtered,f.page,liveDevicePageSize);f.page=result.page;
  const name=f.facility?'充电设施':'作业设备';
  const category=tabs('devices.facility',String(f.facility),[['false','作业设备'],['true','充电设施']]);
- const types=select('devices.type',f.type,[['all','全部设备类型'],...Object.entries(M.typeNames).filter(([id])=>id!=='charger')]);
+ const deviceTypes=Object.entries(M.typeNames).filter(([id])=>id!=='charger').map(([id,label])=>[id,id==='agv'?'AGV':label]);
+ const types=select('devices.type',f.type,[['all','全部设备类型'],...deviceTypes]);
+ const kindIcon=deviceIcon(f.facility?'plug':'bot');
  const choices=f.facility?['charging','idle','offline','unknown']:['running','idle','warning','fault','offline','unknown'];
  const filters='<div class="filters">'+(f.facility?'':types)+select('devices.status',f.status,[['all','全部场景状态'],...choices.map(k=>[k,M.stateNames[k]])])+'</div>';
  const tools='<section class="device-filter-card">'+category+search('devices',f.query,'搜索场景编号 / 任务')+filters+'</section>';
  const devices=result.rows.map(e=>{
   const observed=e.available!==false&&e.status!=='unknown';
-  return '<button type="button" class="device-record" data-action="device"'+attr('id',e.id)+'><span class="device-kind">'+deviceIcon(f.facility?'plug':'bot')+'</span><strong>'+esc(e.id)+'</strong>'+deviceBadge(observed?M.stateNames[e.status]:(e.status==='offline'?'设备离线':'遥测未接入'),!observed)+(f.facility?'':deviceIcon('next'))+'</button>';
+  return '<button type="button" class="device-record" data-action="device"'+attr('id',e.id)+'><span class="device-kind">'+kindIcon+'</span><strong>'+esc(e.id)+'</strong>'+deviceBadge(observed?M.stateNames[e.status]:(e.status==='offline'?'设备离线':'遥测未接入'),!observed)+deviceIcon('next')+'</button>';
  }).join('');
- const columns=f.facility?'':'<div class="device-columns"><span>'+deviceIcon('bot')+'场景编号</span><span>'+deviceIcon('activity')+'遥测状态</span></div>';
+ const columns='<div class="device-columns"><span>'+kindIcon+'场景编号</span><span>'+deviceIcon('activity')+'遥测状态</span></div>';
  const pageBtn=(n,label,disabled)=>'<button type="button" data-action="page" data-scope="devices" data-value="'+n+'"'+(disabled?' disabled':'')+'>'+label+'</button>';
  const paging=result.rows.length&&(!f.facility||result.pages>1)?'<div class="device-paging">'+pageBtn(result.page-1,'上一页',result.page===1)+'<span aria-label="第 '+result.page+' 页，共 '+result.pages+' 页">第 '+result.page+' 页</span>'+pageBtn(result.page+1,'下一页',result.page===result.pages)+'</div>':'';
  const fallback=!snapshot?'等待读取场景设备目录。':!rows.length?'当前场景未登记'+name+'。':'没有匹配的设备';
- const body='<section class="device-results"><h2>'+(f.facility?'充电设施':'场景设备')+'</h2>'+(devices?columns+devices+paging:'<p class="device-empty" role="status">'+fallback+'</p>')+'</section>';
+ const body='<section class="device-results"'+(!paging&&devices?' data-unpaged':'')+'><h2>'+(f.facility?'充电设施':'场景设备')+'</h2>'+(devices?columns+devices+paging:'<p class="device-empty" role="status">'+fallback+'</p>')+'</section>';
  return '<div class="device-directory'+(f.facility?' facility-directory':'')+'"><h1>设备监控</h1>'+tools+body+'</div>';
 }
 function sceneDevices(){const f=S.filters.devices,all=equipment(),rows=M.filterEquipment(all,f.query,f.status,f.type),p=M.paginate(rows,f.page,5);f.page=p.page;return tabs('devices.facility',String(f.facility),[['false','作业设备 '+prepared.equipment.length],['true','充电设施 '+prepared.facilities.length]])+section('',f.facility?facilityChart(all):stateBars(all))+search('devices',f.query,'搜索场景编号 / 任务')+'<div class="filters">'+(f.facility?'':select('devices.type',f.type,[['all','全部类型'],...Object.keys(M.typeNames).filter(k=>k!=='charger').map(k=>[k,M.typeNames[k]])]))+select('devices.status',f.status,[['all','全部场景状态'],...(f.facility?['charging','idle','offline','unknown']:['running','idle','warning','fault','offline','unknown']).map(k=>[k,M.stateNames[k]])])+'</div><div class="row-list">'+(p.rows.length?p.rows.map(equipRow).join(''):empty('没有匹配的设备','调整场景编号、类型或场景状态。','devices'))+'</div>'+pager(p,'devices',f.facility?'个':'台');}
