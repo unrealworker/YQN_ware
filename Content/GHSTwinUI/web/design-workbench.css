@@ -48,7 +48,10 @@ html:not([data-layout~="narrow"]):not([data-layout~="bottom-nav"]) #navigation .
   padding: var(--camera-padding, 8px 0 50px);
 }
 .nav-view-mode {
+  position: relative;
+  isolation: isolate;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: repeat(2, minmax(0, 1fr));
   flex: none;
   box-sizing: border-box;
@@ -65,15 +68,38 @@ html:not([data-layout~="narrow"]):not([data-layout~="bottom-nav"]) #navigation .
   font: 600 15px/1 Figtree, sans-serif;
   user-select: none;
 }
-.nav-view-mode span {
+.nav-view-mode input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.nav-view-mode label {
   display: grid;
   place-items: center;
   border-radius: 9px;
+  cursor: pointer;
 }
-.nav-view-mode [aria-checked="true"] {
-  background: var(--blue-pale);
+.nav-view-mode input:checked + label {
   color: #2054a7;
   font-weight: 700;
+}
+.nav-view-mode input:focus-visible + label {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+.nav-view-thumb {
+  z-index: -1;
+  grid-area: 1 / 1;
+  border-radius: 9px;
+  background: var(--blue-pale);
+  pointer-events: none;
+  transition: transform 180ms ease-out;
+}
+.nav-view-mode label:first-of-type { grid-area: 1 / 1; }
+.nav-view-mode label:last-of-type { grid-area: 2 / 1; }
+.nav-view-mode input[value="3D"]:checked ~ .nav-view-thumb {
+  transform: translateY(calc(100% + 2px));
 }
 html[data-layout~="short-rail"] {
   --camera-gap: 4px;
@@ -85,6 +111,13 @@ html[data-layout~="horizontal-zoom"] .nav-view-mode {
   width: 78px;
   height: 38px;
   margin: 0 6px 0 0;
+}
+html[data-layout~="horizontal-zoom"] .nav-view-mode label:last-of-type { grid-area: 1 / 2; }
+html[data-layout~="horizontal-zoom"] .nav-view-mode input[value="3D"]:checked ~ .nav-view-thumb {
+  transform: translateX(calc(100% + 2px));
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav-view-thumb { transition: none; }
 }
 html:not([data-layout~="narrow"]):not([data-layout~="bottom-nav"]) .nav-camera button {
   width: min(38px,100%);

@@ -344,8 +344,10 @@ function renderNavigation(){
       ['zoomOut','缩小场景','M5 12h14'],
       ['overview','返回园区并恢复屋顶','M3 7V5a2 2 0 0 1 2-2h2 M17 3h2a2 2 0 0 1 2 2v2 M21 17v2a2 2 0 0 1-2 2h-2 M7 21H5a2 2 0 0 1-2-2v-2']
     ].map(([action,title,path])=>'<button class="'+(action==='overview'?'nav-utility':'nav-zoom')+'" aria-label="'+title+'" title="'+title+'" data-action="'+action+'"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="'+path+'"/></svg></button>').join('');
-    const viewMode='<div class="nav-view-mode" role="radiogroup" aria-label="场景视图模式" aria-disabled="true">'+
-      '<span role="radio" aria-checked="false">2D</span><span role="radio" aria-checked="true">3D</span></div>';
+    const viewMode='<div class="nav-view-mode" role="radiogroup" aria-label="场景视图模式">'+
+      '<input type="radio" id="view-mode-2d" name="view-mode" value="2D"><label for="view-mode-2d">2D</label>'+
+      '<input type="radio" id="view-mode-3d" name="view-mode" value="3D" checked><label for="view-mode-3d">3D</label>'+
+      '<span class="nav-view-thumb" aria-hidden="true"></span></div>';
     nav.innerHTML=Object.keys(names).map(k=>'<button aria-label="'+names[k]+'" title="'+names[k]+'" data-action="nav" data-page="'+k+'">'+icon(k)+'<span>'+names[k]+'</span></button>').join('')+'<div class="nav-camera" role="group" aria-label="场景视角">'+viewMode+cameraButtons+'</div>';
   }
   nav.querySelectorAll('[data-page]').forEach(button=>{const active=button.dataset.page===section;button.classList.toggle('active',active);if(active)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');});
@@ -355,9 +357,8 @@ function scheduleReport(){
   clearTimeout(reportTimer);if(!diagnosticsEnabled||!panelVisible||window.TwinStartup&&!window.TwinStartup.presented)return;
   const token=renderToken;reportTimer=setTimeout(()=>{if(token===renderToken&&transitionPhase==='idle')report();},40);
 }
-// Keep the search field, tab controls and decoded model image mounted while
-// their sibling text, state or device rows change. Device controls use delegation.
-function updateDeviceNode(current,next){
+// Keep inputs, model previews and animated layer switches mounted during updates.
+function updatePanelNode(current,next){
   if(current.isEqualNode(next))return;
   if(current.nodeName!==next.nodeName || current.nodeType!==1){
     current.replaceWith(next);
@@ -373,7 +374,7 @@ function updateDeviceNode(current,next){
   if(current.tagName==='INPUT' && current.value!==next.value)current.value=next.value;
   const children=Array.from(next.childNodes);
   for(let i=0;i<children.length;i++){
-    if(current.childNodes[i])updateDeviceNode(current.childNodes[i],children[i]);
+    if(current.childNodes[i])updatePanelNode(current.childNodes[i],children[i]);
     else current.appendChild(children[i]);
   }
   while(current.childNodes.length>children.length)current.lastChild.remove();
@@ -388,10 +389,14 @@ function paint(restore,enter=false){
     ++performanceCounts.htmlBuilds;const html=content();
     if(renderedHtml!==html){
       Dropdown.close(false);
-      if(liveWarehouse && activeSection()==='devices' && displayedKey===key && page.firstElementChild?.matches('.device-directory,.device-detail-live')){
+      const root=page.firstElementChild;
+      const reusable=displayedKey===key && root &&
+        (S.page==='scene' && !S.detail && root.matches('.scene-settings') ||
+         liveWarehouse && activeSection()==='devices' && root.matches('.device-directory,.device-detail-live'));
+      if(reusable){
         const template=document.createElement('template');
         template.innerHTML=html;
-        if(template.content.childNodes.length===1)updateDeviceNode(page.firstElementChild,template.content.firstChild);
+        if(template.content.childNodes.length===1)updatePanelNode(root,template.content.firstChild);
         else page.replaceChildren(template.content);
       }else{
         if(window.TwinMotion)window.TwinMotion.beforePaint(page,key);
@@ -468,7 +473,28 @@ function cancelCapacity(){if(capacityTimer!==null)clearTimeout(capacityTimer);ca
 function sendSceneSettings(action){const t=S.settings;command(action==='poiDensity'?{action,value:t.density,sequence:++settingsSequence}:{action,building:t.building,equipment:t.equipment,racks:t.racks,pois:t.pois,sequence:++settingsSequence},true);}
 function sendCapacity(){capacityTimer=null;if(!capacityPending)return;capacityPending=false;command({action:'capacity',rack:S.settings.rackCapacity,floor:S.settings.floorCapacity,sequence:++settingsSequence},true);}
 function editCapacity(input,final=false){const key=input.dataset.capacity;if(!['rackCapacity','floorCapacity'].includes(key)||input.disabled||!S.settings.racks)return;const n=Number(input.value);if(!Number.isFinite(n))return;S.settings[key]=Math.max(0,Math.min(100,Math.round(n)))/100;const value=Math.round(S.settings[key]*100);input.style.setProperty('--fill',value+'%');const output=document.getElementById(key+'-value');if(output)output.innerHTML=value+'<small>%</small>';capacityPending=true;capacityEditing=!final;if(final){if(capacityTimer!==null)clearTimeout(capacityTimer);sendCapacity();if(sceneControlsDirty){sceneControlsDirty=false;if(S.page==='scene')render();}}else if(capacityTimer===null)capacityTimer=setTimeout(sendCapacity,34);}
-window.twinSceneControls=function(value){let data=value;if(typeof data==='string'){try{data=JSON.parse(data)}catch(e){return}}if(!data||typeof data!=='object')return;if(Number.isFinite(data.sequence)&&data.sequence<settingsSequence)return;const before=JSON.stringify(S.settings);for(const key of ['building','racks','equipment','pois','roofClosed','roofOpening','roofClosing','inventoryMode'])if(typeof data[key]==='boolean')S.settings[key]=data[key];if(['auto','minimal','all'].includes(data.density))S.settings.density=data.density;for(const key of ['rackCapacity','floorCapacity'])if(!capacityEditing&&!capacityPending&&Number.isFinite(data[key]))S.settings[key]=Math.max(0,Math.min(1,data[key]));if(data.notice)toast(data.notice);if(S.page==='scene'&&before!==JSON.stringify(S.settings)){if(capacityEditing)sceneControlsDirty=true;else{sceneControlsDirty=false;render();}}};
+window.twinSceneControls=function(value){
+ let data=value;
+ if(typeof data==='string'){try{data=JSON.parse(data);}catch{return;}}
+ if(!data||typeof data!=='object')return;
+ if(Number.isFinite(data.sequence)){
+  if(data.sequence<settingsSequence)return;
+  settingsSequence=data.sequence;
+ }
+ const before=JSON.stringify(S.settings);
+ for(const key of ['building','racks','equipment','pois','roofClosed','roofOpening','roofClosing','inventoryMode']){
+  if(typeof data[key]==='boolean')S.settings[key]=data[key];
+ }
+ if(['auto','minimal','all'].includes(data.density))S.settings.density=data.density;
+ for(const key of ['rackCapacity','floorCapacity']){
+  if(!capacityEditing&&!capacityPending&&Number.isFinite(data[key]))S.settings[key]=Math.max(0,Math.min(1,data[key]));
+ }
+ if(data.notice)toast(data.notice);
+ if(S.page==='scene'&&before!==JSON.stringify(S.settings)){
+  sceneControlsDirty=capacityEditing;
+  if(!capacityEditing)render();
+ }
+};
 function selectDevice(id){if(!replay.isActive())open({kind:'device',id});command({action:'select',id},true);}
 document.addEventListener('click',event=>{const el=event.target.closest('[data-action]');if(!el||el.disabled||transitionPhase!=='idle'&&page.contains(el))return;const a=el.dataset.action;if(liveWarehouse&&['ack','alert','material','demo-bin','order'].includes(a))return;
 switch(a){case'alert-service':queryWarehouse('healthLive');break;case'warehouse-business':business?.action(el.dataset);break;case'warehouse-check-retry':retryWarehouseCheck(el.dataset.id);break;case'warehouse-check-back':leaveWarehouseCheck();break;case'warehouse-check':queryWarehouse(el.dataset.id);break;case'trace-source':if(ghsScene&&!replay.isActive()){traceSource=el.dataset.value==='api'?'api':'local';render();}break;case'inventory-clear-query':{const input=page.querySelector('[data-search=inventory]');if(input){input.value='';applySearchInput(input);}break;}case'inventory-location':open({kind:'inventory-location',id:el.dataset.id,code:el.dataset.code});break;case'inventory-summary-refresh':if(liveConnected)Inventory.refreshSummary();break;case'inventory-live-refresh':if(liveConnected)Inventory.refreshList(el.dataset.scope);break;case'inventory-floor-retry':Inventory.retryFloorZone(S.detail);break;case'inventory-live-retry-detail':Inventory.loadLocation(el.dataset.id,true);render();break;case'inventory-state':S.filters.inventory.state=el.dataset.value;S.filters.inventory.page=1;render();break;case'inventory-retry':Inventory.loadIndex(true);render();break;case'inventory-retry-location':Inventory.loadLocation(el.dataset.id,true);render();break;case'nav':if(replay.isActive()){pendingNativeNavigation={page:el.dataset.page,direction:el.dataset.direction};command({action:'navigate',page:el.dataset.page},true);break;}if(el.dataset.direction)S.filters.orders.direction=el.dataset.direction;navigate(el.dataset.page);command({action:'navigate',page:el.dataset.page},true);break;case'back':back();break;case'overview':command({action:'overview'});break;case'zoomIn':case'zoomOut':command({action:a});break;case'device':selectDevice(el.dataset.id);break;case'focus':command({action:'focus',id:el.dataset.id});break;case'material':open({kind:'material-demo',id:'SKU2038'});break;case'order':open({kind:'order',id:el.dataset.id});break;case'alert':open({kind:'alert',id:el.dataset.id});break;case'demo-bin':S.filters.inventoryDemo.bin=Number(el.dataset.id);render();break;case'page':{
@@ -573,7 +599,7 @@ if(liveWarehouse){
 
 // Reading an explanation owns its DOM just like editing a control. Keep the
 // latest normalized snapshot until the explanation closes or control loses focus.
-function refreshHeldByControl(){const active=document.activeElement;return Dropdown.isOpen()||active&&(active.tagName==='INPUT'||active.tagName==='SELECT'||active.dataset&&active.dataset.filter);}
+function refreshHeldByControl(){const active=document.activeElement;return Dropdown.isOpen()||active&&(active.tagName==='INPUT'&&active.type!=='radio'||active.tagName==='SELECT'||active.dataset&&active.dataset.filter);}
 function refreshAfterControlBlur(){if(!pendingFocusRefresh)return;setTimeout(()=>{
   if(!pendingFocusRefresh||refreshHeldByControl())return;
   pendingFocusRefresh=false;if(panelVisible)render();

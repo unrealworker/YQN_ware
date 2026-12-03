@@ -27,6 +27,18 @@ test('slider coalesces rapid inputs and flushes final value without opening roof
  a.advance(100);assert.equal(a.commands.filter(c=>c.action==='capacity').at(-1).rack,.37);
  assert.ok(!a.commands.some(c=>c.action==='openWarehouse'));
 });
+test('layer edits continue the native sequence and discard older acknowledgements',()=>{
+ const a=open();
+ a.window.twinSceneControls({sequence:80,equipment:false});
+ for(const key of ['equipment','racks','pois','building'])a.click({action:'toggle',key});
+ const layers=a.commands.filter(c=>c.action==='layers');
+ assert.deepEqual(layers.map(c=>c.sequence),[81,82,83,84]);
+ a.window.twinSceneControls({sequence:81,equipment:false,building:true});
+ assert.equal(a.window.twinState.settings.equipment,true);
+ assert.equal(a.window.twinState.settings.building,false);
+ a.window.twinSceneControls({sequence:84,building:true});
+ assert.equal(a.window.twinState.settings.building,true);
+});
 test('restore defaults cancels a pending drag value and uses one reset action',()=>{
  const a=open();a.listeners.input({target:{dataset:{capacity:'floorCapacity'},value:'24',style:{setProperty(){}}}});
  a.click({action:'settings-reset'});a.advance(100);
