@@ -213,15 +213,3 @@ html[data-layout~="tiny"] .scene-open-roof { position: static; }
 @media (prefers-reduced-motion: reduce) {
   .scene-switch, .scene-switch::after { transition: none; }
 }
-
-html:not([data-layout~="compact"]):not([data-layout~="short-rail"]):not([data-layout~="bottom-nav"]) #navigation[data-view="scene"] {
-  gap:19px;
-}
-html:not([data-layout~="compact"]):not([data-layout~="short-rail"]):not([data-layout~="bottom-nav"]) #navigation[data-view="scene"] > button {
-  flex:0 0 64px;
-  justify-content:flex-start;
-  padding:8px 0 0;
-  gap:5px;
-  font-size:14px;
-  line-height:21px;
-}
