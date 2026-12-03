@@ -181,7 +181,7 @@ function renderInventoryRecord({location:l,source,sceneBinding,mappingConfidence
    '<div class="loc-updated">'+kv('库存更新时间',l.updatedAtMax&&Number.isFinite(Date.parse(l.updatedAtMax))?beijing(l.updatedAtMax).replace(' 北京时间',''):l.updatedAtMax)+'</div>';
  }
  const extra='<details class="inv-card inv-extended"><summary>库存构成与档案</summary>'+kv('库存状态',stateText(l.state))+mapping+(rack?info+contents:'')+part('可用库存 / 件',t.availableQuantity)+part('已分配 / 件',t.allocationQuantity)+part('冻结 / 件',t.freezeQuantity)+part('待移入 / 件',t.waitMoveInQuantity)+part('待移出 / 件',t.waitMoveOutQuantity)+kv('库存最近更新（UTC+8）',l.updatedAtMax)+kv('库位档案更新',f.location_updated_at)+kv('库位状态（源编码）',f.location_status)+kv('库位类型（源编码）',f.location_type)+kv('长 × 宽 × 高 / 米',[f.location_length_m,f.location_width_m,f.location_height_m].map(v=>v??'—').join(' × '))+(empty?'':lookup)+'</details>';
- return '<div class="inv-board loc-record '+(empty?'loc-vacant':'loc-rack')+'">'+invHead(title,invAction('返回','back'))+identity+body+extra+'</div>';
+ return '<div class="inv-board loc-record '+(empty?'loc-vacant':'loc-rack')+'" data-read-state="ready">'+invHead(title,invAction('返回','back'))+identity+body+extra+'</div>';
 }
 let index=null,revision=0;
 const byId=new Map(),shards=new Map(),pending=new Map(),errors=new Map(),listeners=new Set();
@@ -242,12 +242,21 @@ function renderList(f){
  return html;
 }
 function renderLocation(id,expectedCode){
- if(liveClient)return liveLocation(String(id),expectedCode);
- if(!ghsScene())return offline;
- if(!index)return renderList({});
- const row=byId.get(String(id));if(!row)return '<p>未找到该库位。</p>';
- const shard=shards.get(row.shard);if(!shard){loadLocation(id);const error=errors.get(row.shard);return '<p role="status">'+esc(error||'正在读取库存明细…')+'</p>'+(error?'<button class="btn" data-action="inventory-retry-location" data-id="'+esc(id)+'">重新读取</button>':'');}
- const l=shard[id];return l?renderDetail({mappingStatus:'mapped',source:index.source,location:l}):'<p>未找到该库位。</p>';
+ id=String(id??'');
+ if(liveClient)return liveLocation(id,expectedCode||liveState.codes.get(id));
+ if(!root.GHSInventorySummary||!ghsScene())return locationDetailLoading(id,expectedCode);
+ const row=byId.get(id),code=expectedCode||row?.code;
+ if(index&&(!row||(expectedCode&&row.code!==expectedCode)))return locationDetailFailure(id,code,'未找到该库位。');
+ const shard=row&&shards.get(row.shard);
+ if(!shard){
+  loadLocation(id);
+  const error=errors.get(row?.shard||'index');
+  return error?locationDetailFailure(id,code,error,{retry:row?'inventory-retry-location':'inventory-retry'}):
+   locationDetailLoading(id,code,{loadingLabel:'正在读取库存明细'});
+ }
+ const location=shard[id];
+ if(!location)return locationDetailFailure(id,code,'未找到该库位。');
+ return '<div data-read-state="ready">'+invAction('返回库存列表','back')+renderDetail({mappingStatus:'mapped',source:index.source,location})+'</div>';
 }
 function hasLocation(query){
  const key=String(query).toLowerCase();
@@ -435,41 +444,46 @@ function errorText(description,error={}){
  if(error.code==='inventory_timeout'||error.code==='timeout')return description+'请求超时。';
  return description+'读取失败。';
 }
-function liveStatus(request,description,retry){
- if(request.status!=='error')return '<p role="status">正在读取'+description+'…</p>';
- return '<p role="status">'+esc(errorText(description,request.error))+'</p>'+retry;
+function locationDetailHeading(options,badge){
+ const title=options.sceneBinding?'货架区 / 库位详情':'库位详情';
+ return invHead(title,'<div class="loc-read-actions">'+badge+invAction('返回','back')+'</div>');
 }
-function rackDetailLoading(id,code,cadId){
+function locationDetailLoading(id,code,options={}){
  const placeholder='<i class="loc-placeholder" aria-hidden="true"></i>';
- const badge='<span class="loc-reading-badge" role="status">'+overviewGlyph('loading')+'正在读取库位明细</span>';
+ const badge='<span class="loc-reading-badge" role="status">'+overviewGlyph('loading')+(options.loadingLabel||'正在读取库位明细')+'</span>';
  const coords=['排','列','层'].map(label=>'<div>'+placeholder+'<span>'+label+'</span></div>').join('');
- const identity='<section class="inv-card loc-reading-identity"><strong class="loc-code">'+esc(code)+'</strong>'+
+ const codeLabel=code?'<strong class="loc-code">'+esc(code)+'</strong>':'<span class="loc-code-pending" aria-label="库位编码待返回">'+placeholder+'</span>';
+ const identity='<section class="inv-card loc-reading-identity">'+codeLabel+
   '<p class="inv-sub">库位 ID&nbsp; '+esc(id)+'</p><h3>空间坐标</h3><div class="inv-coordinates">'+coords+'</div></section>';
  const totals=['件数','SKU 计数'].map(label=>'<div><span>'+label+'</span>'+placeholder+'</div>').join('');
  const rows=['可用库存','冻结 / 分配 / 待出','区域 ID'].map(label=>'<div class="inventory-field"><span>'+label+'</span>'+placeholder+'</div>').join('');
- return '<div class="inv-board loc-record loc-rack loc-rack-loading">'+invHead('货架区  /  库位详情',badge)+identity+
+ return '<div class="inv-board loc-record loc-rack loc-rack-loading" data-read-state="loading">'+locationDetailHeading(options,badge)+identity+
   invCard('库位库存','<div class="inv-metrics">'+totals+'</div>','','loc-reading-totals')+
-  invCard('',rows+(cadId?kv('场景构件',cadId):''),'','loc-reading-fields')+
+  invCard('',rows+(options.cadId?kv('场景构件',options.cadId):''),'','loc-reading-fields')+
   '<div class="loc-reading-time inventory-field"><span>库存更新时间</span>'+placeholder+'</div></div>';
 }
+function locationDetailFailure(id,code,reason,options={}){
+ const badge='<span class="loc-read-error-badge" role="status">'+overviewGlyph('alert')+'读取失败</span>';
+ const retry=options.retry?overviewAction('重新读取',options.retry,'data-id="'+esc(id)+'"','retry'):'';
+ const identity=(code?'<strong class="loc-code">'+esc(code)+'</strong>':'')+(id?kv('库位 ID',id):'')+(options.cadId?kv('场景构件',options.cadId):'');
+ const message='<h2>'+overviewGlyph('cloudOff')+'库位明细读取失败</h2><p>'+esc(reason)+'</p>'+retry;
+ return '<div class="inv-board loc-record loc-rack" data-read-state="error">'+locationDetailHeading(options,badge)+
+  (identity?invCard('',identity):'')+invCard('',message,'','loc-detail-failure')+'</div>';
+}
 function liveLocation(id,expectedCode,options={}){
- if(typeof id!=='string'||!/^[1-9]\d*$/.test(id)){liveState.detail=idle();return '<p role="status">缺少有效的库位 ID。</p>';}
+ if(typeof id!=='string'||!/^[1-9]\d*$/.test(id)){liveState.detail=idle();return locationDetailFailure(id,expectedCode,'缺少有效的库位 ID。',options);}
  const request=ensureLiveDetail(id);
- const retry='<button class="btn" data-action="inventory-live-retry-detail" data-id="'+esc(id)+'">重新查询</button>';
- if(options.sceneBinding && request.status==='loading')return rackDetailLoading(id,expectedCode,options.cadId);
- if(options.sceneBinding && request.status==='error'){
-  return '<div class="inv-board loc-record loc-rack">'+invHead('货架区 / 库位详情',invAction('返回','back'))+
-   invCard('', '<strong class="loc-code">'+esc(expectedCode)+'</strong><p class="inv-sub">库位 ID&nbsp; '+esc(id)+'</p>'+liveStatus(request,'库位明细',retry))+'</div>';
- }
- if(request.status!=='ready')return liveStatus(request,'库位明细',retry);
- const envelope=request.data,l=envelope.location;
- if(!l||l.id!==id||(expectedCode && l.code!==expectedCode))return '<p role="status">接口返回的库位 ID 或编码与所选档案不一致。</p>'+retry;
+ if(request.status==='loading')return locationDetailLoading(id,expectedCode,options);
+ const failed=reason=>locationDetailFailure(id,expectedCode,reason,{...options,retry:'inventory-live-retry-detail'});
+ if(request.status==='error')return failed(errorText('库位明细',request.error));
+ const envelope=request.data,l=envelope?.location;
+ if(!l||l.id!==id||(expectedCode&&l.code!==expectedCode))return failed('接口返回的库位 ID 或编码与所选档案不一致。');
  return renderDetail({...envelope,...options});
 }
 function renderSelection(envelope,selection){
  if(!ghsScene())return noBinding;
- if(!liveClient)return renderDetail({...envelope,sceneBinding:true});
  const id=envelope?.locationId||envelope?.location?.id,code=envelope?.locationCode||envelope?.location?.code;
+ if(!liveClient&&root.GHSInventorySummary)return renderDetail({...envelope,sceneBinding:true});
  if(envelope?.mappingStatus!=='mapped'||!id||!code){
   liveState.detail=idle();
   const kind=selection?.kind==='rack'?'货架实例':selection?.kind==='material'?'托盘 / 物料实例':null;
@@ -477,7 +491,8 @@ function renderSelection(envelope,selection){
   const state='<div class="loc-unmatched-status"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0z"/><circle cx="12" cy="10" r="2"/></svg><div><strong>'+reason+'</strong><p role="status">库存未知</p></div></div>';
   return '<div class="inv-board loc-record loc-unmatched">'+invHead('场景库位未匹配',invAction('返回','back'))+invCard('',state,'','loc-unknown')+invCard('场景选择',(kind?kv('选择类型',kind):'')+kv('WMS 库位编码',code)+kv('关联库存','未知')+invAction('返回库位列表','nav','data-page="inventory"'),'','loc-scene-selection')+'</div>';
  }
- return liveLocation(id,code,{sceneBinding:true,mappingConfidence:envelope.mappingConfidence,cadId:selection?.cadId||envelope.cadId});
+ const options={sceneBinding:true,mappingConfidence:envelope.mappingConfidence,cadId:selection?.cadId||envelope.cadId};
+ return liveClient?liveLocation(id,code,options):locationDetailLoading(id,code,options);
 }
 function listFailure(scope,request,showRetry){
  const isPage=scope==='page';
