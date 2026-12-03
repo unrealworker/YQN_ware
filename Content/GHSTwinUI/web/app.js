@@ -333,6 +333,33 @@ function saveScroll(){
 }
 const detailSections={device:'devices',rack:'inventory',material:'inventory','inventory-location':'inventory'};
 function activeSection(){return detailSections[S.detail?.kind]||S.page;}
+let cameraViewMode='3d';
+const perspectiveOverviewLabel='返回园区并恢复屋顶';
+function syncViewModeControl(){
+  for(const input of nav.querySelectorAll('[name="view-mode"]')){
+    input.checked=input.value.toLowerCase()===cameraViewMode;
+  }
+  const overview=nav.querySelector('[data-action="overview"]');
+  if(overview){
+    const label=cameraViewMode==='2d'?'查看全仓平面':perspectiveOverviewLabel;
+    overview.setAttribute('title',label);
+    overview.setAttribute('aria-label',label);
+  }
+}
+function requestViewMode(mode){
+  if(mode!=='2d'&&mode!=='3d')return;
+  if(typeof window.ue?.twin?.command!=='function'){
+    cameraViewMode=mode;
+    syncViewModeControl();
+    return;
+  }
+  // A camera change can require confirmation during replay. Show the actual
+  // projection until UE sends the updated scene controls.
+  syncViewModeControl();
+  if(replay.isActive()&&mode===cameraViewMode)return;
+  const sequence=replay.isActive()?settingsSequence:++settingsSequence;
+  command({action:'viewMode',value:mode,sequence},true);
+}
 function renderNavigation(){
   // Keep the navigation nodes so a keyboard user does not lose their focused destination.
   // The underlying page stays in history while a scene pick opens a different section.
@@ -342,13 +369,14 @@ function renderNavigation(){
     const cameraButtons=[
       ['zoomIn','放大场景','M12 5v14 M5 12h14'],
       ['zoomOut','缩小场景','M5 12h14'],
-      ['overview','返回园区并恢复屋顶','M3 7V5a2 2 0 0 1 2-2h2 M17 3h2a2 2 0 0 1 2 2v2 M21 17v2a2 2 0 0 1-2 2h-2 M7 21H5a2 2 0 0 1-2-2v-2']
+      ['overview',perspectiveOverviewLabel,'M3 7V5a2 2 0 0 1 2-2h2 M17 3h2a2 2 0 0 1 2 2v2 M21 17v2a2 2 0 0 1-2 2h-2 M7 21H5a2 2 0 0 1-2-2v-2']
     ].map(([action,title,path])=>'<button class="'+(action==='overview'?'nav-utility':'nav-zoom')+'" aria-label="'+title+'" title="'+title+'" data-action="'+action+'"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="'+path+'"/></svg></button>').join('');
     const viewMode='<div class="nav-view-mode" role="radiogroup" aria-label="场景视图模式">'+
-      '<input type="radio" id="view-mode-2d" name="view-mode" value="2D"><label for="view-mode-2d">2D</label>'+
-      '<input type="radio" id="view-mode-3d" name="view-mode" value="3D" checked><label for="view-mode-3d">3D</label>'+
+      '<input type="radio" id="view-mode-2d" name="view-mode" value="2D" data-action="view-mode"><label for="view-mode-2d">2D</label>'+
+      '<input type="radio" id="view-mode-3d" name="view-mode" value="3D" data-action="view-mode" checked><label for="view-mode-3d">3D</label>'+
       '<span class="nav-view-thumb" aria-hidden="true"></span></div>';
     nav.innerHTML=Object.keys(names).map(k=>'<button aria-label="'+names[k]+'" title="'+names[k]+'" data-action="nav" data-page="'+k+'">'+icon(k)+'<span>'+names[k]+'</span></button>').join('')+'<div class="nav-camera" role="group" aria-label="场景视角">'+viewMode+cameraButtons+'</div>';
+    syncViewModeControl();
   }
   nav.querySelectorAll('[data-page]').forEach(button=>{const active=button.dataset.page===section;button.classList.toggle('active',active);if(active)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');});
   if(window.TwinMotion)window.TwinMotion.navigation(nav);
@@ -481,6 +509,10 @@ window.twinSceneControls=function(value){
   if(data.sequence<settingsSequence)return;
   settingsSequence=data.sequence;
  }
+ if(data.viewMode==='2d'||data.viewMode==='3d'){
+  cameraViewMode=data.viewMode;
+  syncViewModeControl();
+ }
  const before=JSON.stringify(S.settings);
  for(const key of ['building','racks','equipment','pois','roofClosed','roofOpening','roofClosing','inventoryMode']){
   if(typeof data[key]==='boolean')S.settings[key]=data[key];
@@ -497,6 +529,7 @@ window.twinSceneControls=function(value){
 };
 function selectDevice(id){if(!replay.isActive())open({kind:'device',id});command({action:'select',id},true);}
 document.addEventListener('click',event=>{const el=event.target.closest('[data-action]');if(!el||el.disabled||transitionPhase!=='idle'&&page.contains(el))return;const a=el.dataset.action;if(liveWarehouse&&['ack','alert','material','demo-bin','order'].includes(a))return;
+if(a==='view-mode'){requestViewMode(el.value.toLowerCase());return;}
 switch(a){case'alert-service':queryWarehouse('healthLive');break;case'warehouse-business':business?.action(el.dataset);break;case'warehouse-check-retry':retryWarehouseCheck(el.dataset.id);break;case'warehouse-check-back':leaveWarehouseCheck();break;case'warehouse-check':queryWarehouse(el.dataset.id);break;case'trace-source':if(ghsScene&&!replay.isActive()){traceSource=el.dataset.value==='api'?'api':'local';render();}break;case'inventory-clear-query':{const input=page.querySelector('[data-search=inventory]');if(input){input.value='';applySearchInput(input);}break;}case'inventory-location':open({kind:'inventory-location',id:el.dataset.id,code:el.dataset.code});break;case'inventory-summary-refresh':if(liveConnected)Inventory.refreshSummary();break;case'inventory-live-refresh':if(liveConnected)Inventory.refreshList(el.dataset.scope);break;case'inventory-floor-retry':Inventory.retryFloorZone(S.detail);break;case'inventory-live-retry-detail':Inventory.loadLocation(el.dataset.id,true);render();break;case'inventory-state':S.filters.inventory.state=el.dataset.value;S.filters.inventory.page=1;render();break;case'inventory-retry':Inventory.loadIndex(true);render();break;case'inventory-retry-location':Inventory.loadLocation(el.dataset.id,true);render();break;case'nav':if(replay.isActive()){pendingNativeNavigation={page:el.dataset.page,direction:el.dataset.direction};command({action:'navigate',page:el.dataset.page},true);break;}if(el.dataset.direction)S.filters.orders.direction=el.dataset.direction;navigate(el.dataset.page);command({action:'navigate',page:el.dataset.page},true);break;case'back':back();break;case'overview':command({action:'overview'});break;case'zoomIn':case'zoomOut':command({action:a});break;case'device':selectDevice(el.dataset.id);break;case'focus':command({action:'focus',id:el.dataset.id});break;case'material':open({kind:'material-demo',id:'SKU2038'});break;case'order':open({kind:'order',id:el.dataset.id});break;case'alert':open({kind:'alert',id:el.dataset.id});break;case'demo-bin':S.filters.inventoryDemo.bin=Number(el.dataset.id);render();break;case'page':{
  const scope=el.dataset.scope;
  S.filters[scope].page=Number(el.dataset.value);

@@ -151,6 +151,7 @@ void AGHSWarehousePlayerController::ShutdownWarehouseExperience()
 {
     if(OrderReplay)OrderReplay->Stop();
     CancelCameraDrag();
+    if(auto* Camera=Cast<AGHSWarehouseCameraPawn>(GetPawn()); Camera && Camera->IsPlanView()) Camera->EndPlanView();
     if (TruckHUDWidget) { TruckHUDWidget->RemoveFromParent(); TruckHUDWidget = nullptr; }
     if (TwinViewportWidget.IsValid() && GetWorld()->GetGameViewport()) GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(TwinViewportWidget.ToSharedRef());
     TwinViewportWidget.Reset(); TwinHUDWidget=nullptr;
@@ -314,6 +315,14 @@ void AGHSWarehousePlayerController::PlayerTick(float DeltaSeconds)
     if (DragMode == EGHSWarehouseDragMode::Pan)
     {
         PendingMouse = FVector2D::ZeroVector;
+        if(Camera->IsPlanView())
+        {
+            FVector2D Cursor;
+            if(!HasValidMapDragCursor() || !GetMousePosition(Cursor.X,Cursor.Y)) { CancelCameraDrag();return; }
+            Camera->PanPixels(Cursor-LastPlanDragCursor,MapDragViewportSize.X);
+            LastPlanDragCursor=Cursor;
+            return;
+        }
         // The plugin updates the grabbed point once in the Pawn's Tick.
         if (!Camera->IsPreciseMouseDragging || !HasValidMapDragCursor()) CancelCameraDrag();
         return;
@@ -335,7 +344,12 @@ void AGHSWarehousePlayerController::ConsumeOrbitMotion()
         bPastDragThreshold = true;
         Delta = DragTravel;
     }
-    Camera->OrbitPixels(Delta);
+    if(Camera->IsPlanView())
+    {
+        int32 Width=0,Height=0;GetViewportSize(Width,Height);
+        Camera->PanPixels(Delta,Width);
+    }
+    else Camera->OrbitPixels(Delta);
 }
 
 void AGHSWarehousePlayerController::FinishTwinOrbitRelease()
@@ -362,13 +376,20 @@ bool AGHSWarehousePlayerController::BeginMapDrag()
 
     // Stop unfinished easing at the actual view, without jumping to its target.
     Camera->FreezeCurrentPose();
-    Camera->EnableFeatures(EEnabledFeatures::PreciseMouseDrag);
-    Camera->PreciseMouseDragMode = EPreciseMouseDragMode::Plane;
-    Camera->PreciseMouseDragPoint = FVector::ZeroVector;
-    Camera->PreciseMouseDragNormal = FVector::UpVector;
-    Camera->PreciseMouseDragIgnoreMovementLag = true;
-    Camera->TogglePreciseMouseDrag(true);
-    if (!Camera->IsPreciseMouseDragging) return false;
+    if(Camera->IsPlanView())
+    {
+        if(!GetMousePosition(LastPlanDragCursor.X,LastPlanDragCursor.Y)) return false;
+    }
+    else
+    {
+        Camera->EnableFeatures(EEnabledFeatures::PreciseMouseDrag);
+        Camera->PreciseMouseDragMode = EPreciseMouseDragMode::Plane;
+        Camera->PreciseMouseDragPoint = FVector::ZeroVector;
+        Camera->PreciseMouseDragNormal = FVector::UpVector;
+        Camera->PreciseMouseDragIgnoreMovementLag = true;
+        Camera->TogglePreciseMouseDrag(true);
+        if (!Camera->IsPreciseMouseDragging) return false;
+    }
     DragMode = EGHSWarehouseDragMode::Pan;
     bShowMouseCursor = true;
     // Called during InputKey, before SceneViewport acquires ordinary capture.
@@ -391,6 +412,7 @@ bool AGHSWarehousePlayerController::HasValidMapDragCursor() const
         || Position.X < Rect.Min.X || Position.Y < Rect.Min.Y
         || Position.X >= Rect.Max.X || Position.Y >= Rect.Max.Y) return false;
     if(TwinHUDWidget && !TwinHUDWidget->IsScenePoint(Position)) return false;
+    if(const auto* Camera=Cast<AGHSWarehouseCameraPawn>(GetPawn()); Camera && Camera->IsPlanView()) return true;
     FVector Origin, Direction;
     return DeprojectScreenPositionToWorld(Position.X, Position.Y, Origin, Direction)
         && !Origin.ContainsNaN() && !Direction.ContainsNaN()

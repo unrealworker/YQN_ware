@@ -321,6 +321,8 @@ FString UGHSTwinHUDWidget::GetSceneControlsState() const
 {
     auto Json=MakeShared<FJsonObject>();
     const auto* R=Roof();
+    const auto* Camera=Cast<AGHSWarehouseCameraPawn>(GetOwningPlayerPawn());
+    Json->SetStringField(TEXT("viewMode"),Camera && Camera->IsPlanView()?TEXT("2d"):TEXT("3d"));
     Json->SetBoolField(TEXT("building"),!R || R->IsBuildingVisible());
     Json->SetBoolField(TEXT("racks"),bRacks);Json->SetBoolField(TEXT("equipment"),bEquipment);Json->SetBoolField(TEXT("pois"),bShowPOIs);
     Json->SetStringField(TEXT("density"),Density);Json->SetNumberField(TEXT("sequence"),double(SettingsSequence));
@@ -689,6 +691,34 @@ void UGHSTwinHUDWidget::Command(const FString& Json)
     else if(Action==TEXT("clear")) ClearSelection();
     else if(Action==TEXT("navigate")) {SetSearchOpen(false);bWarehouseMenuOpen=false;}
     else if(Action==TEXT("overview")) Overview();
+    else if(Action==TEXT("viewMode"))
+    {
+        FString Value;
+        if(!Object->TryGetStringField(TEXT("value"),Value) || (Value!=TEXT("2d") && Value!=TEXT("3d"))) return;
+        const bool bPlan=Value==TEXT("2d");
+        auto* Cam=Cast<AGHSWarehouseCameraPawn>(GetOwningPlayerPawn());
+        if(Cam && bPlan!=Cam->IsPlanView())
+        {
+            auto* R=Roof();
+            const auto Destination=PanelMotion.LayoutFor(ViewSize,bPanelCollapsed);
+            Cam->SetPlanView(bPlan,R?R->GetRoofWorldBounds():FBox(ForceInit),ViewSize,Destination.ScenePosition,Destination.SceneSize);
+            if(Cam->IsPlanView()==bPlan)
+            {
+                if(bPlan)
+                {
+                    bRestoreRoofAfterPlan=R && (R->IsRoofClosed() || R->IsClosing());
+                    if(bRestoreRoofAfterPlan) R->OpenRoof(true);
+                }
+                else
+                {
+                    if(bRestoreRoofAfterPlan && R && R->IsBuildingVisible()) R->RestoreRoof();
+                    bRestoreRoofAfterPlan=false;
+                }
+                DeviceHover={};LastHoverPointer.Reset();POICadence.Invalidate();
+            }
+        }
+        PushSceneControls(TEXT(""),true);
+    }
     else if(Action==TEXT("zoomIn") || Action==TEXT("zoomOut"))
     { if(auto* Cam=Cast<AGHSWarehouseCameraPawn>(GetOwningPlayerPawn())) Cam->ZoomSteps(Action==TEXT("zoomIn")?1:-1); }
     else if(Action==TEXT("layers"))
@@ -717,8 +747,12 @@ void UGHSTwinHUDWidget::Command(const FString& Json)
             if(Value==TEXT("top"))
             {
                 PendingInteriorAction.Empty();PendingInteriorId.Empty();
-                const float Distance=FMath::Min(95000.f,float(Cam->OverviewDistance*ViewSize.X/FMath::Max(1.,Layout.SceneSize.X)));
-                Cam->TransitionToPose(Cam->OverviewCenter,Distance,FRotator(-78,Cam->OverviewYaw,0),ViewSize,Layout.ScenePosition+Layout.SceneSize*.5,true);
+                if(Cam->IsPlanView()) Cam->FrameOverview(ViewSize,Layout.ScenePosition,Layout.SceneSize);
+                else
+                {
+                    const float Distance=FMath::Min(95000.f,float(Cam->OverviewDistance*ViewSize.X/FMath::Max(1.,Layout.SceneSize.X)));
+                    Cam->TransitionToPose(Cam->OverviewCenter,Distance,FRotator(-78,Cam->OverviewYaw,0),ViewSize,Layout.ScenePosition+Layout.SceneSize*.5,true);
+                }
             }
             else if(Value==TEXT("racks") || Value==TEXT("floor")) FocusRegion(Value);
             else Overview();
@@ -803,12 +837,13 @@ void UGHSTwinHUDWidget::Overview()
 {
     SetSearchOpen(false); bWarehouseMenuOpen=false;
     ClearSelection();
-    if(auto* R=Roof()) {R->SetBuildingVisible(true);R->RestoreRoof(!bInitialViewPending);}
+    auto* Cam=Cast<AGHSWarehouseCameraPawn>(GetOwningPlayerPawn());
+    if(auto* R=Roof(); R && (!Cam || !Cam->IsPlanView())) {R->SetBuildingVisible(true);R->RestoreRoof(!bInitialViewPending);}
     PushSceneControls();
     VisibleLabels.Reset(); PreviousVisibleLabels.Reset(); PreviousPositions.Reset(); LabelAges.Reset();
     bWarehousePOIVisible=false;
     POICadence.Invalidate();
-    if(auto* Cam=Cast<AGHSWarehouseCameraPawn>(GetOwningPlayerPawn()))
+    if(Cam)
     {
         const auto Destination=bRoofInspectionOnly?FGHSTwinLayout::RoofInspection(ViewSize):PanelMotion.LayoutFor(ViewSize,bPanelCollapsed);
         Cam->FrameOverview(ViewSize,Destination.ScenePosition,Destination.SceneSize,bInitialViewPending?0.f:.85f);

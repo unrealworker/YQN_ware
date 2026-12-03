@@ -22,7 +22,7 @@ function boot({reducedMotion=true,search="",startup,inventory=false,productionEn
       dispatchEvent(event){event.target=this;if(listeners[event.type])listeners[event.type](event);return !event.defaultPrevented;},
       getBoundingClientRect(){if(this.rect)return this.rect;const left=parseFloat(this.style.left)||0,top=parseFloat(this.style.top)||0,width=parseFloat(this.style.width)||168,height=Math.min(this.scrollHeight+(this.className==='filter-listbox'?2:0),parseFloat(this.style.maxHeight)||Infinity);return{left,top,right:left+width,bottom:top+height,width,height};},scrollIntoView(){this.scrolledIntoView=true;}
     };
-    const markupNodes=id==='navigation'?/<(button)\b([^>]*\bdata-page="[^"]*"[^>]*)>/g:
+    const markupNodes=id==='navigation'?/<(button|input)\b([^>]*)>/g:
       /<(button|div)\b([^>]*\bdata-(?:dropdown-(?:options|index)|info)="[^"]*"[^>]*)>/g;
     Object.defineProperties(el,{innerHTML:{configurable:true,get:()=>markup,set:value=>{markup=value;if(el.children.some(child=>child.contains(document.activeElement)))document.activeElement=document.body;for(const child of el.children)child.isConnected=false;el.children=[];for(const match of value.matchAll(markupNodes)){const child=node(match[1]);for(const attr of match[2].matchAll(/([\w-]+)="([^"]*)"/g))child.setAttribute(attr[1],decode(attr[2]));el.appendChild(child);}}},offsetWidth:{get:()=>el.className==='filter-listbox'?168:480},scrollHeight:{get:()=>el.className==='filter-listbox'?el.children.length*34+10:1016}});
     return el;

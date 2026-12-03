@@ -1,6 +1,7 @@
 #include "GHSWarehouseCameraPawn.h"
 #include "GHSWarehousePlayerController.h"
 #include "Camera/CameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
 
 namespace
 {
@@ -83,6 +84,72 @@ void AGHSWarehouseCameraPawn::ApplyPose(FVector Pivot,FRotator Rotation,float Di
     SpringArmComponent->TargetArmLength=Distance;
     SpringArmComponent->SocketOffset=SocketOffset;
     SpringArmComponent->TargetOffset=TargetOffset;
+    UpdatePlanWidth();
+}
+
+bool AGHSWarehouseCameraPawn::IsPlanView() const
+{
+    return WarehouseCamera->ProjectionMode == ECameraProjectionMode::Orthographic;
+}
+
+void AGHSWarehouseCameraPawn::CalcCamera(float DeltaSeconds, FMinimalViewInfo& OutResult)
+{
+    Super::CalcCamera(DeltaSeconds, OutResult);
+    if (OutResult.ProjectionMode == ECameraProjectionMode::Orthographic)
+    {
+        // The camera manager's automatic near-plane target is the pawn pivot.
+        // Keeping the clip slab in warehouse Z preserves the HUD's lateral offset.
+        constexpr double VerticalMargin = 3000.0;
+        OutResult.bAutoCalculateOrthoPlanes = false;
+        OutResult.bUpdateOrthoPlanes = false;
+        OutResult.bUseCameraHeightAsViewTarget = false;
+        // A positive near plane would shift UE's rendering origin down onto the racks,
+        // producing a camera-centered shadow cutoff at overview scale.
+        OutResult.OrthoNearClipPlane = FMath::Min(0., OutResult.Location.Z - FMath::Max(PlanBounds.Max.Z, 0.) - VerticalMargin);
+        OutResult.OrthoFarClipPlane = OutResult.Location.Z - FMath::Min(PlanBounds.Min.Z, 0.) + VerticalMargin;
+    }
+}
+
+double AGHSWarehouseCameraPawn::PlanWidthPerArmUnit() const
+{
+    // Existing POI density, focus flights and zoom lag all use the arm's scale.
+    return 2.0 * FMath::Tan(FMath::DegreesToRadians(WarehouseCamera->FieldOfView * .5));
+}
+
+void AGHSWarehouseCameraPawn::UpdatePlanWidth()
+{
+    if (IsPlanView())
+        WarehouseCamera->SetOrthoWidth(SpringArmComponent->TargetArmLength * PlanWidthPerArmUnit());
+}
+
+void AGHSWarehouseCameraPawn::SetPlanView(bool bEnable, const FBox& WarehouseBounds,
+    FVector2D ViewportSize, FVector2D ScenePosition, FVector2D SceneSize)
+{
+    if (bEnable == IsPlanView()) return;
+    if (bEnable)
+    {
+        if (!WarehouseBounds.IsValid || !Finite(WarehouseBounds.Min) || !Finite(WarehouseBounds.Max)
+            || !Finite(ViewportSize) || !Finite(ScenePosition) || !Finite(SceneSize)
+            || ViewportSize.X <= 0 || ViewportSize.Y <= 0 || SceneSize.X <= 0 || SceneSize.Y <= 0) return;
+        PerspectivePose = CaptureReplayPose();
+        PerspectiveMaximumZoom = MaximumZoom;
+        PlanBounds = WarehouseBounds;
+        WarehouseCamera->SetProjectionMode(ECameraProjectionMode::Orthographic);
+        FrameOverview(ViewportSize, ScenePosition, SceneSize, 0.f);
+    }
+    else
+    {
+        WarehouseCamera->SetProjectionMode(ECameraProjectionMode::Perspective);
+        MaximumZoom = PerspectiveMaximumZoom;
+        RestoreReplayPose(PerspectivePose);
+    }
+    if (APlayerController* PC = Cast<APlayerController>(GetController()); PC && PC->PlayerCameraManager)
+        PC->PlayerCameraManager->SetGameCameraCutThisFrame();
+}
+
+void AGHSWarehouseCameraPawn::EndPlanView()
+{
+    SetPlanView(false, PlanBounds, PlanViewport, PlanScenePosition, PlanSceneSize);
 }
 
 void AGHSWarehouseCameraPawn::FocusOnTarget(FVector TargetCenter,float Distance,FRotator Rotation,
@@ -94,7 +161,7 @@ void AGHSWarehouseCameraPawn::FocusOnTarget(FVector TargetCenter,float Distance,
 FGHSCameraReplayPose AGHSWarehouseCameraPawn::CaptureReplayPose() const
 {
     return {GetActorLocation(),SpringArmComponent->SocketOffset,SpringArmComponent->TargetOffset,
-        FocusTarget,FramingOffsetRatio,GetActorRotation(),SpringArmComponent->TargetArmLength,
+        FocusTarget,FramingOffsetRatio,IsPlanView()?FRotator(-90,PlanYaw,0):GetActorRotation(),SpringArmComponent->TargetArmLength,
         bObjectPivot,bUseSceneFraming,bOverviewFraming,bGroundPanRecovery,GroundRecoveryMinimum,GroundRecoveryMaximum};
 }
 void AGHSWarehouseCameraPawn::RestoreReplayPose(const FGHSCameraReplayPose& Pose)
@@ -169,7 +236,12 @@ void AGHSWarehouseCameraPawn::TransitionToPose(FVector Pivot,float Distance,FRot
     FlightStartTargetOffset=SpringArmComponent->TargetOffset;
     if(bGroundMode) Pivot.Z=0;
     FlightEndPivot=Pivot; FocusTarget=Pivot;
-    Rotation.Pitch=FMath::Clamp(Rotation.Pitch,double(MinimumPitch),double(MaximumPitch));
+    if(IsPlanView())
+    {
+        Rotation=FRotator(-90,PlanYaw,0);
+        FlightStartRotation=Rotation;
+    }
+    else Rotation.Pitch=FMath::Clamp(Rotation.Pitch,double(MinimumPitch),double(MaximumPitch));
     Rotation.Roll=0;
     Rotation.Yaw=FlightStartRotation.Yaw+FMath::FindDeltaAngleDegrees(FlightStartRotation.Yaw,Rotation.Yaw);
     FlightEndRotation=Rotation;
@@ -213,6 +285,16 @@ void AGHSWarehouseCameraPawn::PrepareForGroundPan()
     bOverviewFraming=false;
     CancelPoseTransition();
     if(!bObjectPivot) return;
+    if(IsPlanView())
+    {
+        FVector GroundPivot=GetActorLocation();
+        GroundPivot.Z=0;
+        SetActorLocation(GroundPivot);
+        DesiredLocation=FocusTarget=GroundPivot;
+        bObjectPivot=false;
+        ConfigureGroundRestrictions();
+        return;
+    }
     const FRotator Rotation=GetActorRotation();
     const float Distance=SpringArmComponent->TargetArmLength;
     const FVector Ratio=SpringArmComponent->SocketOffset/FMath::Max(1.f,Distance);
@@ -260,6 +342,11 @@ void AGHSWarehouseCameraPawn::BeginPlay()
 
 void AGHSWarehouseCameraPawn::ResetOverview(bool Immediate)
 {
+    if(IsPlanView())
+    {
+        FrameOverview(PlanViewport,PlanScenePosition,PlanSceneSize,Immediate?0.f:.85f);
+        return;
+    }
     bReplayFollowing=false;
     CancelPoseTransition();
     bOverviewFraming=true;
@@ -280,8 +367,18 @@ void AGHSWarehouseCameraPawn::FrameOverview(FVector2D ViewportSize,FVector2D Sce
 {
     if(!Finite(ViewportSize) || !Finite(ScenePosition) || !Finite(SceneSize)
         || ViewportSize.X<=0 || ViewportSize.Y<=0 || SceneSize.X<=0 || SceneSize.Y<=0 || !FMath::IsFinite(Duration)) return;
-    const float Distance=FMath::Min(MaximumZoom,float(OverviewDistance*ViewportSize.X/SceneSize.X));
-    TransitionToPose(OverviewCenter,Distance,FRotator(OverviewPitch,OverviewYaw,0),ViewportSize,
+    float Distance=FMath::Min(MaximumZoom,float(OverviewDistance*ViewportSize.X/SceneSize.X));
+    FVector Center=OverviewCenter;
+    if(IsPlanView())
+    {
+        PlanViewport=ViewportSize; PlanScenePosition=ScenePosition; PlanSceneSize=SceneSize;
+        const FVector Span=PlanBounds.GetSize();
+        const double UnitsPerPixel=FMath::Max(Span.X/SceneSize.X,Span.Y/SceneSize.Y)*1.10;
+        Distance=FMath::Max(MinimumZoom,float(UnitsPerPixel*ViewportSize.X/PlanWidthPerArmUnit()));
+        MaximumZoom=FMath::Max(PerspectiveMaximumZoom,Distance);
+        Center=PlanBounds.GetCenter();
+    }
+    TransitionToPose(Center,Distance,FRotator(OverviewPitch,OverviewYaw,0),ViewportSize,
         ScenePosition+SceneSize*.5,true,Duration);
     bOverviewFraming=true;
     UE_LOG(LogTemp,Display,TEXT("GHS_OVERVIEW_FRAME viewport=%s scene=%s+%s distance=%.1f duration=%.2f"),
@@ -290,7 +387,7 @@ void AGHSWarehouseCameraPawn::FrameOverview(FVector2D ViewportSize,FVector2D Sce
 
 void AGHSWarehouseCameraPawn::OrbitPixels(FVector2D Delta)
 {
-    if (!Finite(Delta)) return;
+    if (IsPlanView() || !Finite(Delta)) return;
     if(Delta.IsNearlyZero()) return;
     bOverviewFraming=false;
     CancelPoseTransition();
@@ -378,10 +475,12 @@ void AGHSWarehouseCameraPawn::Tick(float DeltaSeconds)
     if(LastDeltaTime<=SMALL_NUMBER) LastDeltaTime=DeltaSeconds;
     Super::Tick(DeltaSeconds);
     UpdateFraming();
+    UpdatePlanWidth();
 }
 
 FRotator AGHSWarehouseCameraPawn::Lag_GetTickDesiredRotation_Implementation(float DeltaTime)
 {
+    if(IsPlanView()) return FRotator(-90,PlanYaw,0);
     // Reuse the plugin's native interpolation. Its quaternion path can bank
     // while yaw and pitch change together; keep a level warehouse horizon.
     FRotator Rotation = Super::Lag_GetTickDesiredRotation_Implementation(DeltaTime);

@@ -234,6 +234,7 @@ private:
     FString WarehouseStreet=TEXT("17335 Glen Helen Pkwy"),WarehouseCity=TEXT("San Bernardino, CA 92407");
     FString WarehouseTitle=TEXT("GHS · 主仓库");
     bool bInitialViewPending = true;
+    bool bRestoreRoofAfterPlan = false;
     bool bInitialLayoutPending = true;
     bool bPanelWidthChanged = false;
     bool bBrowserActive=true,bDiagnostics=false;

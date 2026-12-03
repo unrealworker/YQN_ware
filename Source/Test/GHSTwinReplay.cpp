@@ -82,6 +82,11 @@ bool UGHSTwinHUDWidget::GuardReplayOperation(const FString& Json,const FString& 
         else if(Action==TEXT("overview")) Target=TEXT("全景视角");
         else if(Action==TEXT("select") || Action==TEXT("focus")) Target=TEXT("设备定位");
         else if(Action==TEXT("preset")) Target=TEXT("预设视角");
+        else if(Action==TEXT("viewMode"))
+        {
+            FString Mode;Object->TryGetStringField(TEXT("value"),Mode);
+            Target=Mode==TEXT("2d")?TEXT("二维视图"):TEXT("三维视图");
+        }
         else Target=TEXT("原场景操作");
     }
     Session->RequestExit(Json,TEXT("停止追溯并前往")+Target+TEXT("？"),TEXT("停止并前往")+Target);

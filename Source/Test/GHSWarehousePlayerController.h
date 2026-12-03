@@ -77,6 +77,7 @@ private:
     bool bManualDoubleClickCapture = false;
     FIntPoint DoubleClickCursorPosition = FIntPoint::ZeroValue;
     FIntPoint MapDragViewportSize = FIntPoint::ZeroValue;
+    FVector2D LastPlanDragCursor = FVector2D::ZeroVector;
     FVector2D TwinPressPosition = FVector2D::ZeroVector;
     TSharedPtr<SWidget> TwinViewportWidget;
 };

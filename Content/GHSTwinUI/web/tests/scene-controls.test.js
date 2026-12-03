@@ -2,6 +2,57 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const {boot}=require('./harness');
 function open(){const app=boot();app.window.twinNavigate('settings');app.flush();return app;}
+test('the shared warehouse rail follows confirmed camera mode through navigation and rapid requests',()=>{
+ for(const warehouseId of ['108','66']){
+  const a=boot({search:'?liveInventory=1&warehouseId='+warehouseId,productionEntry:true});
+  const nav=a.elements.navigation;
+  const pick=mode=>a.listeners.click({target:nav.querySelector('[value="'+mode+'"]')});
+  const selected=()=>nav.querySelectorAll('[name="view-mode"]').filter(input=>input.checked).map(input=>input.value);
+  const overview=nav.querySelector('[data-action="overview"]');
+  const resetLabels=()=>['title','aria-label'].map(attr=>overview.getAttribute(attr));
+  assert.deepEqual(selected(),['3D']);
+  assert.deepEqual(resetLabels(),['返回园区并恢复屋顶','返回园区并恢复屋顶']);
+  a.window.twinSceneControls({viewMode:'2d',sequence:7});
+  assert.deepEqual(selected(),['2D']);
+  assert.deepEqual(resetLabels(),['查看全仓平面','查看全仓平面']);
+  const original=nav.querySelector('[value="2D"]');
+  const page=a.html();
+  pick('3D');pick('2D');
+  assert.deepEqual(a.commands.filter(c=>c.action==='viewMode'),[
+   {action:'viewMode',value:'3d',sequence:8},{action:'viewMode',value:'2d',sequence:9}
+  ]);
+  a.window.twinSceneControls({viewMode:'3d',sequence:8});
+  assert.deepEqual(selected(),['2D']);
+  a.window.twinSceneControls({viewMode:'2d',sequence:9});
+  assert.equal(a.html(),page);
+  a.window.twinNavigate('devices');a.flush();
+  assert.equal(nav.querySelector('[value="2D"]'),original);
+  assert.deepEqual(selected(),['2D']);
+  a.window.twinSceneControls({viewMode:'3d',sequence:9});
+  assert.deepEqual(selected(),['3D']);
+  assert.deepEqual(resetLabels(),['返回园区并恢复屋顶','返回园区并恢复屋顶']);
+  a.window.twinSceneControls({viewMode:'unknown'});
+  assert.deepEqual(selected(),['3D']);
+ }
+});
+test('a replay camera request waits for native confirmation and the browser preview can switch locally',()=>{
+ const a=boot(),nav=a.elements.navigation;
+ const two=nav.querySelector('[value="2D"]');
+ a.window.twinSceneControls({viewMode:'3d',sequence:10});
+ a.window.twinReplayReceive({active:true,playing:true,duration:60,time:0,devices:[],events:[],markers:[]});
+ a.listeners.click({target:two});
+ assert.deepEqual(a.commands.at(-1),{action:'viewMode',value:'2d',sequence:10});
+ assert.equal(two.checked,false);
+ a.window.twinSceneControls({viewMode:'3d',sequence:10});
+ assert.equal(two.checked,false);
+ a.window.twinSceneControls({viewMode:'2d',sequence:10});
+ assert.equal(two.checked,true);
+ const p=boot();delete p.window.ue;
+ const preview=p.elements.navigation.querySelector('[value="2D"]');
+ p.listeners.click({target:preview});
+ assert.equal(preview.checked,true);
+ assert.ok(!p.commands.some(c=>c.action==='viewMode'));
+});
 test('scene settings start at 80/100 with four immediate layers and no apply button',()=>{
   const a=open(),s=a.window.twinState.settings;
   assert.equal(s.building,true);assert.equal(s.rackCapacity,.8);assert.equal(s.floorCapacity,1);

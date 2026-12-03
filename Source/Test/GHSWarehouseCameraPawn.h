@@ -22,6 +22,7 @@ class TEST_API AGHSWarehouseCameraPawn : public AUniversalCamera
 public:
     AGHSWarehouseCameraPawn();
     virtual void Tick(float DeltaSeconds) override;
+    virtual void CalcCamera(float DeltaSeconds, FMinimalViewInfo& OutResult) override;
 
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Warehouse Camera")
     TObjectPtr<UCameraComponent> WarehouseCamera;
@@ -58,6 +59,10 @@ public:
     void ResetOverview(bool Immediate = false);
     /** The overview may be reframed when the real viewport replaces the startup window size. */
     void FrameOverview(FVector2D ViewportSize, FVector2D ScenePosition, FVector2D SceneSize, float Duration = 0.85f);
+    /** Enter the warehouse plan, or restore the actual perspective pose saved on entry. */
+    void SetPlanView(bool bEnable, const FBox& WarehouseBounds, FVector2D ViewportSize, FVector2D ScenePosition, FVector2D SceneSize);
+    void EndPlanView();
+    bool IsPlanView() const;
     bool IsOverviewFraming() const { return bOverviewFraming; }
     /** Delta is measured in screen pixels, positive Y down. Do not multiply by time. */
     UFUNCTION(BlueprintCallable, Category="Warehouse Camera")
@@ -113,6 +118,14 @@ private:
     void ConfigureObjectRestrictions();
     void ApplyPose(FVector Pivot, FRotator Rotation, float Distance, FVector SocketOffset, FVector TargetOffset);
     void UpdateFraming();
+    double PlanWidthPerArmUnit() const;
+    void UpdatePlanWidth();
+    FBox PlanBounds = FBox(ForceInit);
+    // Both warehouse CAD plans have their long side along X and their loading frontage on +Y.
+    static constexpr float PlanYaw = -90.f;
+    float PerspectiveMaximumZoom = 0.f;
+    FGHSCameraReplayPose PerspectivePose{};
+    FVector2D PlanViewport = FVector2D::ZeroVector, PlanScenePosition = FVector2D::ZeroVector, PlanSceneSize = FVector2D::ZeroVector;
     bool bPoseTransitionActive = false;
     bool bObjectPivot = false;
     bool bUseSceneFraming = false;

@@ -7,6 +7,7 @@
 #include "Camera/CameraComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "SceneView.h"
 #include "GHSAutomationTestFlags.h"
 
 namespace GHSCameraFocusTests
@@ -330,5 +331,76 @@ bool FGHSCameraSiteOverview::RunTest(const FString&)
     TestNearlyEqual(TEXT("Home restores this site's distance"),F.Camera->SpringArmComponent->TargetArmLength,Definition.EntryDistance,.1f);
     TestFalse(TEXT("Home exits object-centered orbit"),F.Camera->UsesObjectPivot());
     Experience->Exit(*Controller);Controller->UnPossess();return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGHSCameraOrthographicPlan,
+    "GHS.WarehouseCamera.Plan.RealProjectionFrameFocusAndRestore", GHSCameraFocusTests::Flags)
+bool FGHSCameraOrthographicPlan::RunTest(const FString&)
+{
+    GHSCameraFocusTests::FFixture F;
+    auto* Camera=F.Camera;
+    if(!TestNotNull(TEXT("Camera"),Camera))return false;
+    const FBox Roof(FVector(-20100,-4500,800),FVector(24000,5600,1450));
+    const FVector2D View(1920,1080),Start(0,84),Size(1360,996),Center=Start+Size*.5;
+    Camera->FocusOnTarget(FVector(240,520,740),4200,FRotator(-42,164,0),View,Center,0);
+    F.Settle();
+    const auto Before=Camera->CaptureReplayPose();
+    Camera->SetPlanView(true,Roof,View,Start,Size);
+    F.Settle();
+    TestTrue(TEXT("The camera renders a real orthographic plan"),Camera->IsPlanView());
+    auto Project=[&](const FVector& Point)
+    {
+        FMinimalViewInfo Info;
+        Camera->CalcCamera(0.f,Info);
+        // APlayerCameraManager does this after the pawn returns its final view.
+        Info.SetCameraToViewTarget(Camera->GetActorLocation());
+        FSceneViewProjectionData Projection;
+        const FIntRect Rect(0,0,1920,1080);
+        Projection.SetViewRectangle(Rect);
+        Projection.ViewOrigin=Info.Location;
+        Projection.ViewRotationMatrix=FInverseRotationMatrix(Info.Rotation)*FMatrix(
+            FPlane(0,0,1,0),FPlane(1,0,0,0),FPlane(0,1,0,0),FPlane(0,0,0,1));
+        FMinimalViewInfo::CalculateProjectionMatrixGivenViewRectangle(Info,AspectRatio_MaintainXFOV,Rect,Projection);
+        FVector2D Screen;
+        FSceneView::ProjectWorldToScreen(Point,Rect,Projection.ComputeViewProjectionMatrix(),Screen);
+        return Screen;
+    };
+    TestTrue(TEXT("Warehouse center is in the free scene"),Project(Roof.GetCenter()).Equals(Center,1));
+    const FBox2D Visible(Start,Start+Size);
+    for(int I=0;I<4;++I)
+    {
+        const FVector Corner(I&1?Roof.Min.X:Roof.Max.X,I&2?Roof.Min.Y:Roof.Max.Y,0);
+        TestTrue(TEXT("Every warehouse corner fits the scene"),Visible.IsInside(Project(Corner)));
+        TestTrue(TEXT("Rack and roof heights project to the same XY"),Project(Corner).Equals(Project(Corner+FVector(0,0,1450)),.1));
+    }
+    const auto Plan=Camera->CaptureReplayPose();
+    const float Width=Camera->WarehouseCamera->OrthoWidth;
+    Camera->OrbitPixels(FVector2D(30,60));
+    Camera->ZoomSteps(2);F.Settle();
+    TestTrue(TEXT("Zoom changes orthographic width"),Camera->WarehouseCamera->OrthoWidth<Width);
+    Camera->PanPixels(FVector2D(45,20),1920);F.Settle();
+    TestTrue(TEXT("Plan drag matches requested screen displacement"),Project(Roof.GetCenter()).Equals(Center+FVector2D(45,20),1));
+    const FVector Object(800,600,400);
+    Camera->FocusOnTarget(Object,2300,FRotator(-23,40,0),View,Center,.15f);F.Settle();
+    TestTrue(TEXT("Focus remains perpendicular"),Camera->WarehouseCamera->GetForwardVector().Equals(FVector::DownVector,.001));
+    TestTrue(TEXT("Selected model stays in the free scene"),Project(Object).Equals(Center,1));
+    Camera->RestoreReplayPose(Plan);F.Settle();
+    TestTrue(TEXT("Replay restores original plan"),Camera->IsPlanView()&&Project(Roof.GetCenter()).Equals(Center,1));
+    TestNearlyEqual(TEXT("Replay restores plan scale"),Camera->WarehouseCamera->OrthoWidth,Width,.1f);
+    for(float ZoomSteps:{100.f,-100.f})
+    {
+        Camera->ZoomSteps(ZoomSteps);F.Settle();
+        FMinimalViewInfo Info;
+        Camera->CalcCamera(0.f,Info);
+        TestTrue(TEXT("Zoom keeps the highest roof and ground inside the depth range"),
+            Info.Location.Z-Roof.Max.Z>Info.OrthoNearClipPlane && Info.Location.Z<Info.OrthoFarClipPlane);
+        TestTrue(TEXT("Overview near plane does not pull the rendering origin toward the floor"),Info.OrthoNearClipPlane<=0.f);
+    }
+    Camera->SetPlanView(false,Roof,View,Start,Size);F.Settle();
+    const auto After=Camera->CaptureReplayPose();
+    TestFalse(TEXT("Perspective resumes"),Camera->IsPlanView());
+    TestTrue(TEXT("Exact previous perspective pose restored"),After.Pivot.Equals(Before.Pivot,.01)&&
+        After.Rotation.Equals(Before.Rotation,.01)&&After.SocketOffset.Equals(Before.SocketOffset,.01)&&
+        FMath::IsNearlyEqual(After.Distance,Before.Distance,.01f)&&After.ObjectPivot==Before.ObjectPivot);
+    return true;
 }
 #endif
