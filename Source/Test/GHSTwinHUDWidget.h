@@ -5,6 +5,7 @@
 #include "Components/EditableTextBox.h"
 #include "GHSTwinLayout.h"
 #include "GHSTwinViewport.h"
+#include "GHSHUDMotion.h"
 #include "GHSTwinSceneData.h"
 #include "GHSTwinSearchLayout.h"
 #include "GHSTwinTypography.h"
@@ -264,12 +265,11 @@ private:
     {
         FString Id;
         FVector2D Card=FVector2D::ZeroVector, Size=FVector2D::ZeroVector;
-        double Started=0;
-        bool bOpen=false;
+        GHSHUDMotion::FDeviceHoverMotion Motion;
     };
     FDeviceHover DeviceHover;
     TOptional<FVector2D> LastHoverPointer;
-    void UpdateDeviceHover();
+    void UpdateDeviceHover(float DeltaSeconds);
     const FLabel* HoveredDeviceLabel() const;
     FGHSTwinPOIRefreshPolicy POICadence;
     TArray<FLabel> Labels;

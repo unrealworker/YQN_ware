@@ -5,6 +5,36 @@
 /** Local label fades: screen-space regrouping must never create long travel. */
 namespace GHSHUDMotion
 {
+struct FDeviceHoverMotion
+{
+    void Advance(bool bHovered, float DeltaSeconds)
+    {
+        float Step = FMath::Max(DeltaSeconds, 0.f);
+        if (bHovered)
+        {
+            const float Wait = FMath::Min(DwellRemaining, Step);
+            DwellRemaining -= Wait;
+            Step -= Wait;
+            Progress = FMath::Min(1.f, Progress + Step / .14f);
+        }
+        else
+        {
+            Progress = FMath::Max(0.f, Progress - Step / .1f);
+            if (Progress == 0.f) DwellRemaining = DwellSeconds;
+        }
+        bInteractive = bHovered && Progress > 0.f;
+    }
+
+    float Opacity() const { return Progress * (2.f - Progress); }
+    bool IsInteractive() const { return bInteractive; }
+
+private:
+    static constexpr float DwellSeconds = .045f;
+    float DwellRemaining = DwellSeconds;
+    float Progress = 0.f;
+    bool bInteractive = false;
+};
+
 constexpr float Duration = .12f;
 constexpr double MaxLocalDrift = 8.0;
 constexpr double RelocationDistance = 64.0;

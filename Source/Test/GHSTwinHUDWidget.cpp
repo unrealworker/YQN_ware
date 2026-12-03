@@ -854,7 +854,7 @@ bool UGHSTwinHUDWidget::HandleChromeClick(FVector2D Position)
     if(bInitialLayoutPending) return false;
     if(auto* Replay=ReplaySession();Replay && Replay->IsExitPending()) return true;
     Position=Viewport.ToLogical(Position);
-    if(DeviceHover.bOpen && !IsReplayActive() && IsInteriorAvailable() && Inside(Position,DeviceHover.Card,DeviceHover.Size))
+    if(DeviceHover.Motion.IsInteractive() && !IsReplayActive() && IsInteriorAvailable() && Inside(Position,DeviceHover.Card,DeviceHover.Size))
     {
         if(!HoveredDeviceLabel()) { DeviceHover={};return false; }
         const FVector2D Local=Position-DeviceHover.Card;
@@ -1126,7 +1126,7 @@ void UGHSTwinHUDWidget::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
     const bool bRelayout=bCandidatesChanged || bViewportChanged || bFastMovement;
     if(bRelayout) {LastLayoutRotation=Rotation;LastLayoutLocation=Location;}
     UpdateVisiblePOIs(DeltaSeconds,bRelayout);
-    UpdateDeviceHover();
+    UpdateDeviceHover(DeltaSeconds);
 }
 void UGHSTwinHUDWidget::ClearReplayPOIs()
 {
@@ -1332,7 +1332,7 @@ const UGHSTwinHUDWidget::FLabel* UGHSTwinHUDWidget::HoveredDeviceLabel() const
         if(Labels.IsValidIndex(Index) && Labels[Index].Id==DeviceHover.Id) return &Labels[Index];
     return nullptr;
 }
-void UGHSTwinHUDWidget::UpdateDeviceHover()
+void UGHSTwinHUDWidget::UpdateDeviceHover(float DeltaSeconds)
 {
     auto* PC=Cast<AGHSWarehousePlayerController>(GetOwningPlayer());
     FVector2D Pixel;
@@ -1347,40 +1347,46 @@ void UGHSTwinHUDWidget::UpdateDeviceHover()
     const bool bMoved=LastHoverPointer.IsSet() && !LastHoverPointer.GetValue().Equals(Pointer,.25);
     // A stationary cursor at startup or after closing a panel must not open a preview by itself.
     LastHoverPointer=Pointer;
-    if(!IsScenePoint(Pixel)) { DeviceHover={};return; }
     const FLabel* Hit=nullptr;
-    if(DeviceHover.bOpen)
+    if(IsScenePoint(Pixel))
     {
-        Hit=HoveredDeviceLabel();
-        if(Hit && Inside(Pointer,DeviceHover.Card,DeviceHover.Size)) return;
-    }
-    Hit=nullptr;
-    for(int32 I=VisibleLabels.Num()-1;I>=0;--I)
-    {
-        const auto& Label=Labels[VisibleLabels[I]];
-        if(Inside(Pointer,Label.Position,Label.Size))
+        if(DeviceHover.Motion.Opacity()>0 && Inside(Pointer,DeviceHover.Card,DeviceHover.Size)) Hit=HoveredDeviceLabel();
+        if(!Hit)
         {
-            if(!Label.bGroup && !Label.bRegion && DeviceTypeLabel(Label.Kind)) Hit=&Label;
-            break;
+            for(int32 I=VisibleLabels.Num()-1;I>=0;--I)
+            {
+                const auto& Label=Labels[VisibleLabels[I]];
+                if(Inside(Pointer,Label.Position,Label.Size))
+                {
+                    if(!Label.bGroup && !Label.bRegion && DeviceTypeLabel(Label.Kind)) Hit=&Label;
+                    break;
+                }
+            }
         }
     }
-    if(!Hit) { DeviceHover={};return; }
-    if(Hit->Id!=DeviceHover.Id)
+    if(Hit && Hit->Id!=DeviceHover.Id)
     {
         DeviceHover={};
         if(!bMoved) return;
         DeviceHover.Id=Hit->Id;
-        DeviceHover.Started=FPlatformTime::Seconds();
+        DeltaSeconds=0.f; // The time before the first hit belongs to the previous target.
     }
-    if(FPlatformTime::Seconds()-DeviceHover.Started<.35) return;
+    if(DeviceHover.Id.IsEmpty()) return;
+    DeviceHover.Motion.Advance(Hit!=nullptr,DeltaSeconds);
+    if(!Hit)
+    {
+        Hit=HoveredDeviceLabel();
+        if(!Hit || DeviceHover.Motion.Opacity()<=0) { DeviceHover={};return; }
+    }
     const FVector2D Min=Layout.ScenePosition+FVector2D(6,6), Max=Layout.ScenePosition+Layout.SceneSize-FVector2D(6,6);
     const double Width=FMath::Min(348.,Max.X-Min.X);
     if(Width<235. || Max.Y-Min.Y<160.) { DeviceHover={};return; }
     DeviceHover.Size={Width,160};
     const double Below=Hit->Position.Y+Hit->Size.Y-1;
+    const bool bBelow=Below+160<=Max.Y;
+    const double Offset=(bBelow?-1.:1.)*GHSHUDMotion::EntryOffset().Y*(1.-DeviceHover.Motion.Opacity());
     DeviceHover.Card={FMath::Clamp(Hit->Position.X,Min.X,Max.X-Width),
-        FMath::Clamp(Below+160<=Max.Y?Below:Hit->Position.Y-159,Min.Y,Max.Y-160)};
-    DeviceHover.bOpen=true;
+        FMath::Clamp((bBelow?Below:Hit->Position.Y-159)+Offset,Min.Y,Max.Y-160)};
 }
 FString UGHSTwinHUDWidget::GetPOIReport() const
 {
@@ -1414,10 +1420,12 @@ FString UGHSTwinHUDWidget::GetPOIReport() const
         Items.Add(MakeShared<FJsonValueObject>(Item));
     }
     auto Root=MakeShared<FJsonObject>(); Root->SetArrayField(TEXT("labels"),Items); Root->SetNumberField(TEXT("selectionStroke"),6);
-    if(DeviceHover.bOpen)
+    if(DeviceHover.Motion.Opacity()>0)
         if(const auto* Device=HoveredDeviceLabel())
         {
             auto Preview=MakeShared<FJsonObject>();
+            Preview->SetNumberField(TEXT("opacity"),DeviceHover.Motion.Opacity());
+            Preview->SetBoolField(TEXT("interactive"),DeviceHover.Motion.IsInteractive());
             Preview->SetStringField(TEXT("id"),Device->Id);Preview->SetStringField(TEXT("type"),Device->Kind);
             Preview->SetStringField(TEXT("status"),Device->Status);Preview->SetStringField(TEXT("state"),Device->State);
             Preview->SetNumberField(TEXT("x"),DeviceHover.Card.X);Preview->SetNumberField(TEXT("y"),DeviceHover.Card.Y);
@@ -1669,15 +1677,17 @@ int32 UGHSTwinHUDWidget::NativePaint(const FPaintArgs& Args,const FGeometry& G,c
             Caption(ButtonAt+FVector2D((B.Y-TextWidth)*.5,0),LabelsForModes[I],11,30,bSelected?Blue:Muted);
         }
     }
-    if(DeviceHover.bOpen)
+    if(DeviceHover.Motion.Opacity()>0)
         if(const auto* Device=HoveredDeviceLabel())
         {
+            DrawOpacity=DeviceHover.Motion.Opacity();
+            const FLinearColor Accent=Device->Accent.CopyWithNewOpacity(DrawOpacity);
             const FVector2D At=DeviceHover.Card,Size=DeviceHover.Size;
             const double W=(Size.X-40.)*.5;
             Box(At+FVector2D(0,3),Size,FLinearColor(.03,.05,.08,.10),15);
             Box(At,Size,FLinearColor::White,15,EdgeColor);
             Box(At+FVector2D(16,16),{38,38},Pale,12);
-            DrawPOIGlyph(Device->Kind,At+FVector2D(26,26),Blue);
+            DrawPOIGlyph(Device->Kind,At+FVector2D(26,26),Blue.CopyWithNewOpacity(DrawOpacity));
             Caption(At+FVector2D(67,10),Device->Id,15,29,Ink);
             if(const auto* Type=DeviceTypeLabel(Device->Kind)) Caption(At+FVector2D(67,39),*Type,11,21,Muted);
             const bool bActive=Device->Status==TEXT("running") || Device->Status==TEXT("charging");
@@ -1687,12 +1697,12 @@ int32 UGHSTwinHUDWidget::NativePaint(const FPaintArgs& Args,const FGeometry& G,c
             const double StatusWidth=GHSTwinTypography::Measure(Device->State,Font(11)).Size.X;
             const double StateX=(70.-StatusWidth-15.)*.5;
             const FVector2D Pulse=StatusAt+FVector2D(StateX,13);
-            Line(Pulse,Pulse+FVector2D(3,0),Device->Accent,1.4);
-            Line(Pulse+FVector2D(3,0),Pulse+FVector2D(5,-4),Device->Accent,1.4);
-            Line(Pulse+FVector2D(5,-4),Pulse+FVector2D(8,4),Device->Accent,1.4);
-            Line(Pulse+FVector2D(8,4),Pulse+FVector2D(10,0),Device->Accent,1.4);
+            Line(Pulse,Pulse+FVector2D(3,0),Accent,1.4);
+            Line(Pulse+FVector2D(3,0),Pulse+FVector2D(5,-4),Accent,1.4);
+            Line(Pulse+FVector2D(5,-4),Pulse+FVector2D(8,4),Accent,1.4);
+            Line(Pulse+FVector2D(8,4),Pulse+FVector2D(10,0),Accent,1.4);
             Caption(StatusAt+FVector2D(StateX+15,0),Device->State,11,26,Device->Accent);
-            Line(At+FVector2D(16,73),At+FVector2D(Size.X-16,73),EdgeColor,1);
+            Line(At+FVector2D(16,73),At+FVector2D(Size.X-16,73),EdgeColor.CopyWithNewOpacity(DrawOpacity),1);
             for(int32 I=0;I<2;++I)
             {
                 const FVector2D ButtonAt=At+FVector2D(15+(W+10)*I,100);
@@ -1706,12 +1716,13 @@ int32 UGHSTwinHUDWidget::NativePaint(const FPaintArgs& Args,const FGeometry& G,c
                     Box(Pin-FVector2D(5,5),{10,10},FLinearColor::Transparent,5,Blue,1.3f);
                     for(const FVector2D Axis : {FVector2D(1,0),FVector2D(0,1)})
                     {
-                        Line(Pin+Axis*5,Pin+Axis*8,Blue,1.4);
-                        Line(Pin-Axis*5,Pin-Axis*8,Blue,1.4);
+                        Line(Pin+Axis*5,Pin+Axis*8,Blue.CopyWithNewOpacity(DrawOpacity),1.4);
+                        Line(Pin-Axis*5,Pin-Axis*8,Blue.CopyWithNewOpacity(DrawOpacity),1.4);
                     }
                 }
                 Caption(ButtonAt+FVector2D(LabelX,0),Label,12,40,I==0?FLinearColor::White:Blue);
             }
+            DrawOpacity=1.f;
         }
     if(WarehouseMenuProgress>0)
     {
