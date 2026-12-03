@@ -58,6 +58,27 @@ test('floor detail follows the selected pallet within a zone, rejects late zones
  assert.deepEqual(requests().map(c=>c.locationId),['8001','8002','8003','8003']);
 });
 
+test('collapsed floor selection completes its code lookup and detail read before manual expansion',async()=>{
+ const {app,zones,select,requests,reply,data,text}=setup();
+ const code='TEST-C';
+ zones[code].locationId=null;
+ app.window.twinSetVisibility(false);
+ const writes=app.window.twinGetPerformance().domWrites;
+ select(code);await tick();
+ const lookup=app.commands.find(c=>c.operation==='lookupLocations');
+ assert.equal(lookup?.query,code);
+ await reply(lookup,{warehouse_id:'108',locations:[{location_id:'8200',location_code:code}]});
+ app.advance(5000);await tick();
+ const detail=requests().at(-1);assert.equal(detail?.locationId,'8200');
+ const result=data(code,'FLOOR-READY',321);result.inventory.location_id='8200';
+ await reply(detail,result);
+ assert.equal(app.window.twinGetPerformance().domWrites,writes);
+ assert.equal(app.window.twinGetPerformance().visible,false);
+ app.window.twinSetVisibility(true);await tick();
+ assert.match(app.html(),/data-read-state="ready"/);assert.match(text(),/FLOOR-READY/);
+ assert.equal(requests().length,1);
+});
+
 test('retry resolves an unbound floor code again after ambiguous candidates or a mismatched detail',async()=>{
  const {app,zones,select,requests,reply,data,text}=setup();
  const code='TEST-A';

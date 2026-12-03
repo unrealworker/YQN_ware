@@ -3,8 +3,12 @@
 #include "../GHSWarehouseCameraPawn.h"
 #include "../GHSWarehousePlayerController.h"
 #include "../GHSTwinHUDWidget.h"
+#include "../GHSTwinHeaderLayout.h"
 #include "Camera/CameraComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "Engine/LocalPlayer.h"
 #include "GameFramework/PlayerInput.h"
@@ -506,6 +510,10 @@ bool FGHSWarehouseInitialViewport::RunTest(const FString&)
     using namespace GHSWarehouseCameraTests;
     FFixture F;
     if (!F.Check(*this)) return false;
+    auto* Device=F.World->SpawnActor<AStaticMeshActor>();
+    if(!TestNotNull(TEXT("Scene device"),Device)) return false;
+    Device->Tags.Add(TEXT("TwinId=GHS_AGV_34"));
+    Device->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube")));
     auto* Local=NewObject<ULocalPlayer>(GEngine);
     Local->PlayerController=F.Controller; F.Controller->Player=Local;
     auto* HUD=NewObject<UGHSTwinHUDWidget>(F.Controller);
@@ -532,11 +540,21 @@ bool FGHSWarehouseInitialViewport::RunTest(const FString&)
     TestTrue(TEXT("Final viewport reserves the desktop panel when fitting the whole warehouse"),Distance>F.Pawn->OverviewDistance*1.2);
 
     const FDesiredPose BeforeCollapse(*F.Pawn);
-    HUD->HandleChromeClick(FVector2D(1900,20));
+    const auto Header=FGHSTwinHeaderLayout::Calculate(1920);
+    const FVector2D PanelButton=Header.PanelButtonPosition+Header.PanelButtonSize*.5;
+    TestTrue(TEXT("Header handles the collapse click"),HUD->HandleChromeClick(PanelButton));
+    TestTrue(TEXT("Scene device can be selected during collapse"),HUD->SelectObject(TEXT("AGV-34"),false));
     for(int I=0;I<40;++I) { TickHUD(FVector2D(1920,1080)); F.CameraFrame(); }
+    TestEqual(TEXT("Selecting during the slide leaves the drawer fully collapsed"),HUD->GetPanelTransitionProgress(),0.f);
+    TestTrue(TEXT("Scene device can be reselected while fully hidden"),HUD->SelectObject(TEXT("AGV-34"),false));
+    TickHUD(FVector2D(1920,1080));
+    TestEqual(TEXT("Hidden drawer receives the selected scene ID"),HUD->SelectedId,FString(TEXT("AGV-34")));
+    TestEqual(TEXT("Reselecting leaves the drawer closed"),HUD->GetPanelTransitionProgress(),0.f);
     BeforeCollapse.CheckUnchanged(*this,*F.Pawn,TEXT("Panel collapse never triggers overview recentering"));
-    HUD->HandleChromeClick(FVector2D(1900,20));
+    TestTrue(TEXT("Header handles explicit expansion"),HUD->HandleChromeClick(PanelButton));
     for(int I=0;I<40;++I) { TickHUD(FVector2D(1920,1080)); F.CameraFrame(); }
+    TestEqual(TEXT("Manual expansion restores the drawer"),HUD->GetPanelTransitionProgress(),1.f);
+    HUD->ClearSelection();
     BeforeCollapse.CheckUnchanged(*this,*F.Pawn,TEXT("Panel expand never triggers overview recentering"));
 
     F.Pawn->OrbitPixels(FVector2D(100,20)); Settle();

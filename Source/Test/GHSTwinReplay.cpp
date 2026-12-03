@@ -85,7 +85,7 @@ bool UGHSTwinHUDWidget::GuardReplayOperation(const FString& Json,const FString& 
         else Target=TEXT("原场景操作");
     }
     Session->RequestExit(Json,TEXT("停止追溯并前往")+Target+TEXT("？"),TEXT("停止并前往")+Target);
-    SetPanelCollapsed(false);PushReplayState();return true;
+    PushReplayState();return true;
 }
 void UGHSTwinHUDWidget::ReplayOverview()
 {
@@ -130,7 +130,7 @@ bool UGHSTwinHUDWidget::HandleReplayCommand(const FString& Action,const TSharedP
             SelectedId.Empty();ActiveRegionId.Empty();PendingInteriorAction.Empty();PendingInteriorId.Empty();
             bSelectedScreenBoundsValid=false;bWarehousePOIVisible=false;
             ClearReplayPOIs();
-            SetSearchOpen(false);bWarehouseMenuOpen=false;SetPanelCollapsed(false);
+            SetSearchOpen(false);bWarehouseMenuOpen=false;
             ReplayOverview();
         }
     }
@@ -145,7 +145,7 @@ bool UGHSTwinHUDWidget::HandleReplayCommand(const FString& Action,const TSharedP
     {double Start=0,End=0;bool Reset=false;Object->TryGetNumberField(TEXT("start"),Start);Object->TryGetNumberField(TEXT("end"),End);Object->TryGetBoolField(TEXT("reset"),Reset);Session->SetEventWindow(Start,End,Reset);}
     else if(Action==TEXT("replayOverview")) ReplayOverview();
     else if(Action==TEXT("replayEndRequest"))
-    {Session->RequestExit(TEXT("{\"action\":\"replayEnd\"}"),TEXT("停止追溯？"),TEXT("停止并恢复场景"));SetPanelCollapsed(false);}
+        Session->RequestExit(TEXT("{\"action\":\"replayEnd\"}"),TEXT("停止追溯？"),TEXT("停止并恢复场景"));
     else if(Action==TEXT("replayLeave"))
     {
         FString Title;Object->TryGetStringField(TEXT("title"),Title);

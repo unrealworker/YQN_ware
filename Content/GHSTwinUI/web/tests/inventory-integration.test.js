@@ -155,6 +155,12 @@ test('floor selection reads zone totals and SKU records through the snapshot sha
  assert.doesNotMatch(app.html(),/地堆区库存/);
 });
 
+const overviewResponse={warehouse_id:'108',source_mode:'adb',source_read_at_utc:'2026-11-30T08:55:00Z',
+ complete_through_utc:null,freshness_status:'unverified',
+ inventory:{location_count:3,stocked_location_count:1,empty_location_count:2,unverified_location_count:0,
+  inventory_record_count:1,sku_count:1,quantity:4321,available_quantity:4320,allocation_quantity:1,
+  freeze_quantity:0,wait_move_in_quantity:0,wait_move_out_quantity:0,inventory_updated_at_utc8:null}};
+
 test('GHS overview waits for the native bridge and updates quantities only from its live response',async()=>{
  const app=boot({inventory:true,search:'?liveInventory=1'});
  assert.doesNotMatch(app.html(),/361,661|337,783/);
@@ -163,11 +169,7 @@ test('GHS overview waits for the native bridge and updates quantities only from 
  await new Promise(resolve=>setImmediate(resolve));
  const calls=app.commands.filter(c=>c.action==='inventoryApi');
  assert.deepEqual(calls.map(c=>c.operation).sort(),['sceneSyncPlan','summary']);
- const inventory={location_count:3,stocked_location_count:1,empty_location_count:2,unverified_location_count:0,
-  inventory_record_count:1,sku_count:1,quantity:4321,available_quantity:4320,allocation_quantity:1,
-  freeze_quantity:0,wait_move_in_quantity:0,wait_move_out_quantity:0,inventory_updated_at_utc8:null};
- app.window.twinInventoryResponse({requestId:calls.find(c=>c.operation==='summary').requestId,ok:true,status:200,data:{warehouse_id:'108',source_mode:'adb',
-  source_read_at_utc:'2026-11-30T08:55:00Z',complete_through_utc:null,freshness_status:'unverified',inventory}});
+ app.window.twinInventoryResponse({requestId:calls.find(c=>c.operation==='summary').requestId,ok:true,status:200,data:overviewResponse});
  await new Promise(resolve=>setImmediate(resolve));
  assert.match(app.html(),/4,321/);
  assert.equal((app.html().match(/接口读取/g)||[]).length,1);
@@ -235,15 +237,33 @@ test('a mapped rack pick shows its identity while WMS reads, rejects late detail
  assert.doesNotMatch(app.html(),/LATE-SKU|TEST-SKU-A|正在读取库位明细/);
 });
 
+test('an initial hidden scene snapshot preloads the selected rack before any warehouse summary',async()=>{
+ const app=boot({productionEntry:true});
+ app.window.twinSetVisibility(false,true);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(app.commands.filter(c=>c.action==='inventoryApi').length,0);
+ const writes=app.window.twinGetPerformance().domWrites;
+ app.window.twinReceive({equipment:[],facilities:[],selection:{kind:'rack',id:'RACK-8001',
+  inventory:{mappingStatus:'mapped',locationId:'8001',locationCode:'TEST-R-01'}}});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(app.commands.filter(c=>c.action==='inventoryApi').map(c=>c.operation).sort(),['detail','sceneSyncPlan']);
+ assert.equal(app.commands.find(c=>c.operation==='detail').locationId,'8001');
+ assert.equal(app.window.twinGetPerformance().domWrites,writes);
+ assert.equal(app.window.twinGetPerformance().visible,false);
+});
+
 test('GHS sync starts with the panel collapsed and shows the actual count only with the roof fully open',async()=>{
  const app=boot({productionEntry:true,clockEpoch:Date.UTC(2026,11,1)});
  const reply=(cmd,data)=>app.window.twinInventoryResponse({requestId:cmd.requestId,ok:true,status:200,data});
- app.window.twinSetVisibility(false);
+ app.window.twinSetVisibility(false,true);
+ app.window.twinReceive({equipment:[],facilities:[]});
  const plans=app.commands.filter(c=>c.operation==='sceneSyncPlan');assert.equal(plans.length,1);
  reply(plans[0],{warehouse_id:'108',start_after_location_id:'490'});await new Promise(resolve=>setImmediate(resolve));
- app.advance(260);const probe=app.commands.find(c=>c.operation==='scenePage');
- assert.deepEqual([probe.cursor,probe.limit],['0',1]);
- reply(probe,{warehouse_id:'108',source_mode:'adb',row_count:1,next_after_location_id:'3'});await new Promise(resolve=>setImmediate(resolve));
+ const summary=app.commands.find(c=>c.operation==='summary');
+ assert.ok(summary,'the default overview starts reading even while collapsed');
+ reply(summary,overviewResponse);await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(app.window.twinGetPerformance().visible,false);
+ assert.doesNotMatch(app.html(),/4,321/);
  app.advance(5000);const first=app.commands.filter(c=>c.operation==='scenePage').at(-1);
  assert.equal(first.cursor,'490');assert.equal(first.limit,20);
  app.window.twinNavigate('scene');app.window.twinSetVisibility(true);

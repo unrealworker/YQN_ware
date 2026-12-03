@@ -39,6 +39,33 @@ function record(id,code,warehouseId,empty=false){
   items:[],skuCount:0,recordCount:0}};
 }
 
+test('rapid scene picks while collapsed read only the latest queued rack and reuse it on expansion',async()=>{
+ const {app,reads}=inventoryApp('108',[]);
+ await tick();
+ app.window.twinSetVisibility(false);
+ const writes=app.window.twinGetPerformance().domWrites;
+ function pick(id){
+  app.window.twinSelect({equipment:[],facilities:[],selection:{kind:'rack',id:'RACK-'+id,
+   inventory:{mappingStatus:'mapped',locationId:id,locationCode:'CODE-'+id}}});
+ }
+ app.window.twinSelect({equipment:[],facilities:[],selection:{kind:'rack',id:'RACK-INCOMPLETE',
+  inventory:{mappingStatus:'mapped',locationId:'9999'}}});
+ await tick();
+ assert.equal(reads.length,0,'incomplete rack bindings display an unmatched location and need no read');
+ pick('9001');await tick();
+ pick('9002');pick('9003');await tick();
+ assert.deepEqual(reads.map(r=>r.id),['9001']);
+ reads[0].resolve(record('9001','CODE-9001','108'));await tick();
+ assert.deepEqual(reads.map(r=>r.id),['9001','9003']);
+ reads[1].resolve(record('9003','CODE-9003','108'));await tick();
+ assert.equal(app.window.twinGetPerformance().domWrites,writes);
+ assert.equal(app.window.twinGetPerformance().visible,false);
+ app.window.twinSetVisibility(true);await tick();
+ assert.match(app.html(),/CODE-9003/);assert.match(app.html(),/>6,543</);
+ assert.doesNotMatch(app.html(),/CODE-9001|CODE-9002|loc-placeholder/);
+ assert.equal(reads.length,2);
+});
+
 for(const [warehouseId,code] of [['108','GHS-TMP-GA-01-03'],['66','MPR-TMP-03']]){
  test('filtered inventory row keeps its identity through loading, retry and empty detail in warehouse '+warehouseId,async()=>{
   const id='4100017';

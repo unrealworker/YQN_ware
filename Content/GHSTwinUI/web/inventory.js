@@ -501,11 +501,15 @@ function liveLocation(id,expectedCode,options={}){
  if(!l||l.id!==id||(expectedCode&&l.code!==expectedCode))return failed('接口返回的库位 ID 或编码与所选档案不一致。');
  return renderDetail({...envelope,...options});
 }
+function mappedLocationId(envelope){
+ if(envelope?.mappingStatus!=='mapped'||!(envelope.locationCode||envelope.location?.code))return null;
+ return envelope.locationId||envelope.location?.id;
+}
 function renderSelection(envelope,selection){
  if(!ghsScene())return noBinding;
- const id=envelope?.locationId||envelope?.location?.id,code=envelope?.locationCode||envelope?.location?.code;
+ const id=mappedLocationId(envelope),code=envelope?.locationCode||envelope?.location?.code;
  if(!liveClient&&root.GHSInventorySummary)return renderDetail({...envelope,sceneBinding:true});
- if(envelope?.mappingStatus!=='mapped'||!id||!code){
+ if(!id){
   liveState.detail=idle();
   const kind=selection?.kind==='rack'?'货架实例':selection?.kind==='material'?'托盘 / 物料实例':null;
   const reason=envelope?.mappingStatus==='unknown'?'库位绑定待核验':'库位编码未匹配';
@@ -606,14 +610,36 @@ function indexListBatch(entry,data){
  entry.reread=false;
  return last;
 }
-function renderLiveList(filters={}){
+function loadListView(filters){
  const pages=liveState.pages;
  let page=Math.min(pages.length,Math.max(1,Math.floor(Number(filters.page))||1));
  const entry=pages[page-1],request=livePage(entry,false,false,page!==liveState.visiblePage),summary=ensureSummary();
  if(request.status==='ready')page=Math.min(page,indexListBatch(entry,request.data));
  liveState.visiblePage=filters.page=page;
- const query=String(filters.query||'').trim().toLowerCase(),state=filters.state||'all';
+ const query=String(filters.query||'').trim().toLowerCase();
  scheduleLookup(query);
+ return {pages,page,entry,request,summary,query};
+}
+function preloadView(page,detail,filters){
+ if(!liveClient)return;
+ if(!detail){
+  if(page==='overview')ensureSummary();
+  else if(page==='inventory')loadListView(filters);
+  return;
+ }
+ if(isFloorSelection(detail)){
+  const {instances,zones}=root.GHSFloorZones,code=instances[detail.cadId].zoneCode;
+  floorStock(code,zones[code]);
+  return;
+ }
+ if(detail.kind!=='inventory-location'&&!(ghsScene()&&['rack','material'].includes(detail.kind)))return;
+ const id=detail.kind==='inventory-location'?detail.id:mappedLocationId(detail.inventory);
+ if(typeof id==='string'&&/^[1-9]\d*$/.test(id))ensureLiveDetail(id);
+ else liveState.detail=idle();
+}
+function renderLiveList(filters={}){
+ const {pages,page,entry,request,summary,query}=loadListView(filters);
+ const state=filters.state||'all';
  const waiting=request.status==='loading'||summary.status==='loading';
  const failed=request.status==='error'&&summary.status==='error';
  const action=waiting?overviewAction('正在读取','inventory-live-refresh','disabled','loading'):
@@ -639,7 +665,7 @@ function renderLiveList(filters={}){
  return html+'</section><section class="inv-hero loc-summary" data-read-state="'+summary.status+'"><h2>整仓库存</h2>'+liveSummaryMarkup(summary,!failed)+'</section></div>';
 }
 const api={renderOverview,renderWarehouseInfo,filterPage,renderDetail,renderList,renderLocation,renderFloorZone,isFloorSelection,loadIndex,loadLocation,receive,hasLocation,subscribe:fn=>listeners.add(fn),revision:()=>revision,
- setLiveClient,refreshSummary,summaryState:()=>liveState.summary,refreshList,renderSelection,retryFloorZone,revalidateVisible,errorText};
+ setLiveClient,preloadView,refreshSummary,summaryState:()=>liveState.summary,refreshList,renderSelection,retryFloorZone,revalidateVisible,errorText};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 else{root.TwinInventory=api;root.GHSInventoryPayload=receive;}
 })(typeof window!=='undefined'?window:globalThis);

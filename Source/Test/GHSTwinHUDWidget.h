@@ -189,8 +189,8 @@ private:
     FString LastSceneControls;
     int64 SettingsSequence=0;
     void PushSnapshot(bool bExplicitSelection=false,bool bForce=false);
-    void SetPanelCollapsed(bool bCollapsed,bool bExplicitSelection=false);
-    void UpdateBrowserVisibility(bool bForce=false,bool bExplicitSelection=false);
+    void TogglePanel();
+    void UpdateBrowserVisibility(bool bInitialize=false);
     void UpdateBrowserViewport(bool bForce=false);
     void RebuildPOICandidates(bool bAggregate);
     void UpdateVisiblePOIs(float DeltaSeconds,bool bRelayout);

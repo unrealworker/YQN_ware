@@ -1,7 +1,5 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const fs=require('node:fs');
-const path=require('node:path');
 const {boot:bootController}=require('./harness');
 // These existing tests exercise scene browsing; verified ledger defaults have their own suite.
 function boot(options){const app=bootController(options);app.window.twinState.filters.devices.view='scene';return app;}
@@ -180,30 +178,28 @@ test('CAD return records match instance index as well as kind and ID',()=>{
   assert.ok(app.html().includes('实例 2'));assert.ok(!app.html().includes('实例 3 更新'));
 });
 
-test('native hidden-selection bridge resumes on the new object without an outgoing stale detail',()=>{
+test('scene picks update the hidden drawer and manual expansion shows the latest object immediately',()=>{
   const app=boot({reducedMotion:false});
   const rows=[device('AGV-07'),device('AGV-08')];
   app.window.twinSelect(snapshot(rows,{selection:{kind:'device',id:'AGV-07'}}));app.flush();
   app.window.twinSetVisibility(false);
-  // Read the native emitter's two operations and replay their source order into
-  // the actual JS controller. UE/CEF execution still belongs to the runtime suite.
-  const native=fs.readFileSync(path.join(__dirname,'../../../../Source/Test/GHSTwinHUDWidget.cpp'),'utf8');
-  const emitter=native.split('void UGHSTwinHUDWidget::UpdateBrowserVisibility(')[1].split('FVector2D UGHSTwinHUDWidget::GetPanelVisualPosition')[0];
-  const select=native.split('bool UGHSTwinHUDWidget::SelectObject(')[1].split('void UGHSTwinHUDWidget::ClearSelection')[0];
-  assert.match(select,/if\(bOpening\) SetPanelCollapsed\(false,true\); else PushSnapshot\(true\);/);
-  assert.match(emitter,/PushSnapshot\(bExplicitSelection,true\)/);
-  const replaySelection=selection=>[
-    [emitter.indexOf('PushSnapshot('),()=>app.window.twinSelect(snapshot(rows,{selection}))],
-    [emitter.indexOf('Panel->Evaluate('),()=>app.window.twinSetVisibility(true)]
-  ].sort((a,b)=>a[0]-b[0]).forEach(([,run])=>run());
-  replaySelection({kind:'device',id:'AGV-08'});
+  function selectAndManuallyExpand(selection){
+    const writes=metrics(app).domWrites;
+    app.window.twinSelect(snapshot(rows,{selection}));
+    app.window.twinReceive(snapshot(rows,{selection}));
+    app.advance(250);
+    assert.equal(metrics(app).visible,false);
+    assert.equal(metrics(app).domWrites,writes);
+    app.window.twinSetVisibility(true);
+  }
+  selectAndManuallyExpand({kind:'device',id:'AGV-08'});
   assert.ok(app.html().includes('AGV-08'));
   assert.ok(!app.html().includes('AGV-07'));
   const builds=metrics(app).htmlBuilds;app.advance(119);
   assert.ok(app.html().includes('AGV-08'));assert.equal(metrics(app).htmlBuilds,builds);
   app.flush();assert.equal(app.commands.at(-1).transition.phase,'idle');
   app.window.twinSetVisibility(false);const stack=app.window.twinState.stack.length;
-  replaySelection({kind:'material',id:'CAD-2',instanceIndex:2,title:'最新 CAD 物料'});
+  selectAndManuallyExpand({kind:'material',id:'CAD-2',instanceIndex:2,title:'最新 CAD 物料'});
   assert.ok(app.html().includes('最新 CAD 物料'));assert.ok(!app.html().includes('AGV-08'));
   assert.equal(app.window.twinState.stack.length,stack+1);app.flush();
   assert.equal(app.window.twinState.stack.length,stack+1);

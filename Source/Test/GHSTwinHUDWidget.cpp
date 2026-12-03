@@ -336,7 +336,7 @@ FString UGHSTwinHUDWidget::GetSceneControlsState() const
 }
 void UGHSTwinHUDWidget::PushSceneControls(const FString& Notice,bool bForce)
 {
-    if(!Panel || !bBrowserReady || !bBrowserActive) return;
+    if(!Panel || !bBrowserReady || (!bBrowserActive && !bForce)) return;
     const FString State=GetSceneControlsState();
     if(!bForce && Notice.IsEmpty() && State==LastSceneControls) return;
     LastSceneControls=State;FString Json=State;
@@ -368,7 +368,7 @@ bool UGHSTwinHUDWidget::RevealForNavigation(const FString& Id)
 void UGHSTwinHUDWidget::PushSnapshot(bool bExplicitSelection,bool bForce)
 {
     TRACE_CPUPROFILER_EVENT_SCOPE(GHSTwinHUD_PushSnapshot);
-    if(!Panel || !bBrowserReady || !bBrowserActive) return;
+    if(!Panel || !bBrowserReady || (!bBrowserActive && !bExplicitSelection && !bForce)) return;
     FString Json;
     if(!UsesGHSScene())
     {
@@ -378,23 +378,28 @@ void UGHSTwinHUDWidget::PushSnapshot(bool bExplicitSelection,bool bForce)
     if(SceneData.BuildSnapshotIfChanged(SelectedId,Json,bForce || bExplicitSelection))
         Panel->Evaluate(FString(bExplicitSelection?TEXT("window.twinSelect && window.twinSelect("):TEXT("window.twinReceive && window.twinReceive("))+Json+TEXT(");"));
 }
-void UGHSTwinHUDWidget::SetPanelCollapsed(bool bCollapsed,bool bExplicitSelection)
+void UGHSTwinHUDWidget::TogglePanel()
 {
-    const bool bOpening=bPanelCollapsed && !bCollapsed;
-    bPanelCollapsed=bCollapsed;POICadence.Invalidate();
-    if(bOpening) UpdateBrowserVisibility(true,bExplicitSelection);
+    bPanelCollapsed=!bPanelCollapsed;
+    POICadence.Invalidate();
+    if(!bPanelCollapsed) UpdateBrowserVisibility();
 }
-void UGHSTwinHUDWidget::UpdateBrowserVisibility(bool bForce,bool bExplicitSelection)
+void UGHSTwinHUDWidget::UpdateBrowserVisibility(bool bInitialize)
 {
     const bool bActive=GHSTwinHUDPerformance::ShouldRefreshBrowser(bPanelCollapsed,PanelVisibilityProgress);
     if(!Panel || !bBrowserReady) { bBrowserActive=bActive;return; }
-    if(bActive==bBrowserActive && !bForce) return;
+    if(bActive==bBrowserActive && !bInitialize) return;
     bBrowserActive=bActive;
-    // Queue the newest full snapshot while the page is still paused, then render
-    // it once as visibility resumes. Explicit picks use this same ordering and do
-    // not send a second selection snapshot after the panel has become visible.
-    if(bActive) {PushSnapshot(bExplicitSelection,true);PushSceneControls(TEXT(""),true);}
-    Panel->Evaluate(bActive?TEXT("window.twinSetVisibility && window.twinSetVisibility(true);"):TEXT("window.twinSetVisibility && window.twinSetVisibility(false);"));
+    if(!bActive)
+    {
+        // On first load the next snapshot identifies which hidden page needs data.
+        Panel->Evaluate(bInitialize ? TEXT("window.twinSetVisibility && window.twinSetVisibility(false,true);")
+                                   : TEXT("window.twinSetVisibility && window.twinSetVisibility(false);"));
+        if(!bInitialize) return;
+    }
+    PushSnapshot(false,true);
+    PushSceneControls(TEXT(""),true);
+    if(bActive) Panel->Evaluate(TEXT("window.twinSetVisibility && window.twinSetVisibility(true);"));
 }
 void UGHSTwinHUDWidget::UpdateBrowserViewport(bool bForce)
 {
@@ -732,12 +737,9 @@ bool UGHSTwinHUDWidget::SelectObject(const FString& Id,bool bFocus)
     FVector Location,Extent; if(!SceneData.Resolve(Id,Location,Extent)) return false;
     if(!RevealForNavigation(Id)) return false;
     if(!IsInteriorAvailable()) return QueueInteriorAction(TEXT("select"),Id,bFocus);
-    const bool bOpening=bPanelCollapsed;
     SelectedId=Id; ActiveRegionId.Empty(); POICadence.Invalidate();
-    // Selection may open a previously collapsed panel. Use its final content area once.
-    Layout=PanelMotion.LayoutFor(ViewSize,false);
     if(bFocus) Focus(Id);
-    if(bOpening) SetPanelCollapsed(false,true); else PushSnapshot(true);
+    PushSnapshot(true);
     return true;
 }
 void UGHSTwinHUDWidget::ClearSelection() { PendingInteriorAction.Empty(); PendingInteriorId.Empty(); SelectedId.Empty(); ActiveRegionId.Empty(); POICadence.Invalidate(); bSelectedScreenBoundsValid=false; PushSnapshot(); if(Panel) Panel->Evaluate(TEXT("window.twinClearSelection && window.twinClearSelection();")); }
@@ -826,7 +828,8 @@ void UGHSTwinHUDWidget::Focus(const FString& Id)
         if(Id.StartsWith(TEXT("AGV-")) || Id.StartsWith(TEXT("CH-"))) Rotation.Pitch=ViewSize.X<900?-78:-65;
         const double Pitch=FMath::DegreesToRadians(-Rotation.Pitch);
         const float Distance=FMath::Clamp(float(FMath::Max(Extent.GetMax()*7,(Location.Z+550)/FMath::Sin(Pitch))),1600.f,18000.f);
-        Cam->FocusOnTarget(Location,Distance,Rotation,ViewSize,Layout.ScenePosition+Layout.SceneSize*.5);
+        const auto Destination=PanelMotion.LayoutFor(ViewSize,bPanelCollapsed);
+        Cam->FocusOnTarget(Location,Distance,Rotation,ViewSize,Destination.ScenePosition+Destination.SceneSize*.5);
     }
 }
 void UGHSTwinHUDWidget::FocusRegion(const FString& Region)
@@ -918,7 +921,7 @@ bool UGHSTwinHUDWidget::HandleChromeClick(FVector2D Position)
         }
     }
     if(FGHSTwinHeaderLayout::Calculate(ViewSize.X).IsPanelButton(Position))
-    { SetPanelCollapsed(!bPanelCollapsed); return true; }
+    { TogglePanel(); return true; }
     return false;
 }
 bool UGHSTwinHUDWidget::HandleSceneClick(FVector2D Position)
@@ -955,7 +958,6 @@ bool UGHSTwinHUDWidget::HandleSceneClick(FVector2D Position)
         if(Label.bRegion) { FocusRegion(Label.Id.Mid(7)); return true; }
         if(Label.bGroup)
         {
-            SetPanelCollapsed(false);
             if(Label.Id==TEXT("GROUP:rack")) Navigate(TEXT("inventory"));
             else if(Panel) Panel->Evaluate(FString::Printf(TEXT("window.twinFilterType && window.twinFilterType('%s');"),*Label.Id.Mid(6)));
             return true;

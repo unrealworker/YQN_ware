@@ -431,8 +431,8 @@ function completeWithoutMotion(){
 }
 function render(animate=false,restore=false){
   setActionPanelWide(business?.actionPanelWide?.());
+  if(!panelVisible){hiddenRestore=hiddenRestore||restore;preloadHiddenPage();return;}
   if(window.TwinStartup&&!window.TwinStartup.ready){hiddenRestore=hiddenRestore||restore;return;}
-  if(!panelVisible){hiddenRestore=hiddenRestore||restore;return;}
   // Filtering, paging and drilling into a device are part of the same workspace.
   // The page fade is reserved for entering or leaving the equipment section.
   if(liveWarehouse && transitionPhase==='idle' && nav.dataset.view==='devices' && activeSection()==='devices')animate=false;
@@ -560,30 +560,35 @@ function connectLiveInventory(){
  window.GHSLiveInventory.subscribeSceneSync(updateSceneInventoryText);
  window.GHSLiveInventory.startSceneSync();
 }
+function preloadHiddenPage(){
+ if(liveConnected)Inventory.preloadView(S.page,S.detail,S.filters.inventory);
+}
 function receiveSnapshot(value){
   let next=value;if(typeof next==='string'){try{next=JSON.parse(next);}catch(e){return;}}
   if(!next||typeof next!=='object')return;
   ++performanceCounts.receivedSnapshots;snapshot=next;snapshotDirty=true;
-  connectLiveInventory();
-  if(panelVisible)normalizePendingSnapshot();else ++performanceCounts.hiddenSnapshots;
+  if(panelVisible){connectLiveInventory();normalizePendingSnapshot();}else ++performanceCounts.hiddenSnapshots;
   const selection=replay.isActive()?null:next.selection;
   updateSceneDetailRecords(selection);
   const key=selection&&selection.id?selection.kind+':'+selection.id+':'+(selection.instanceIndex??''):'';
   if(key&&key!==selectionKey){
     selectionKey=key;
     if(!(S.detail&&S.detail.kind==='device'&&selection.kind==='device'&&S.detail.id===selection.id)){
-      open(selection.kind==='device'?{kind:'device',id:selection.id}:Object.assign({},selection));return;
+      open(selection.kind==='device'?{kind:'device',id:selection.id}:Object.assign({},selection));
+      // Connecting publishes inventory state immediately. The hidden drawer must already target this pick.
+      if(!panelVisible)connectLiveInventory();
+      return;
     }
   }else if(!key)selectionKey='';
-  if(!panelVisible)return;
+  if(!panelVisible){connectLiveInventory();preloadHiddenPage();return;}
   if(transitionPhase!=='idle'){deferredRender=true;return;}
   if(refreshHeldByControl()){pendingFocusRefresh=true;return;}
   if(contentDependency()===renderedDependency){++performanceCounts.skippedRenders;return;}
   render();
 }
 window.twinReceive=receiveSnapshot;
-function refreshVisibleInventory(){
- if(!liveConnected||!panelVisible||document.hidden)return;
+function refreshCurrentInventory(){
+ if(!liveConnected||document.hidden)return;
  if(S.detail){
   if(Inventory.isFloorSelection(S.detail))Inventory.revalidateVisible('floor');
   else if(S.detail.kind==='inventory-location'||S.detail.inventory?.mappingStatus==='mapped')
@@ -592,7 +597,7 @@ function refreshVisibleInventory(){
  else if(S.page==='inventory')Inventory.revalidateVisible('list');
 }
 if(liveWarehouse){
- setInterval(refreshVisibleInventory,60000);
+ setInterval(refreshCurrentInventory,60000);
  window.addEventListener('pagehide',()=>window.GHSLiveInventory?.stopSceneSync());
  window.addEventListener('pageshow',()=>{if(liveConnected)window.GHSLiveInventory.startSceneSync();});
 }
@@ -606,15 +611,17 @@ function refreshAfterControlBlur(){if(!pendingFocusRefresh)return;setTimeout(()=
 },0);}
 document.addEventListener('focusout',refreshAfterControlBlur);
 document.addEventListener('twin-dropdown-close',refreshAfterControlBlur);
-window.twinSetVisibility=function(value){
-  const visible=!!value;if(visible===panelVisible){connectLiveInventory();return;}
+window.twinSetVisibility=function(value,initialSnapshotFollows=false){
+  const visible=!!value;if(visible===panelVisible){if(!initialSnapshotFollows)connectLiveInventory();return;}
   if(window.TwinMotion)window.TwinMotion.setVisibility(visible);
   if(!visible){
     saveScroll();Dropdown.close(false);hiddenRestore=transitionPhase==='out'?restoreNext:false;panelVisible=false;
     clearTimeout(transitionTimer);clearTimeout(reportTimer);++transitionSerial;
     transitionPhase='idle';deferredRender=false;main.removeAttribute('aria-busy');
     if(window.TwinMotion)window.TwinMotion.setTransitioning(false);
-    page.classList.remove('page-leave','page-enter-start','page-enter');connectLiveInventory();return;
+    page.classList.remove('page-leave','page-enter-start','page-enter');
+    if(!initialSnapshotFollows){connectLiveInventory();preloadHiddenPage();}
+    return;
   }
   panelVisible=true;connectLiveInventory();normalizePendingSnapshot();pendingFocusRefresh=false;
   const restore=hiddenRestore||displayedKey!==viewKey();hiddenRestore=false;
