@@ -44,8 +44,47 @@ html:not([data-layout~="narrow"]):not([data-layout~="bottom-nav"]) #navigation >
   box-shadow: none;
 }
 html:not([data-layout~="narrow"]):not([data-layout~="bottom-nav"]) #navigation .nav-camera {
-  gap: 6px;
-  padding: 8px 0;
+  gap: var(--camera-gap, 10px);
+  padding: var(--camera-padding, 8px 0 50px);
+}
+.nav-view-mode {
+  display: grid;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  flex: none;
+  box-sizing: border-box;
+  width: 38px;
+  max-width: 100%;
+  height: var(--mode-height, 78px);
+  padding: 2px;
+  gap: 2px;
+  margin-bottom: 2px;
+  border: 1px solid #dadde3;
+  border-radius: 12px;
+  background: #fff;
+  color: var(--muted);
+  font: 600 15px/1 Figtree, sans-serif;
+  user-select: none;
+}
+.nav-view-mode span {
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+}
+.nav-view-mode [aria-checked="true"] {
+  background: var(--blue-pale);
+  color: #2054a7;
+  font-weight: 700;
+}
+html[data-layout~="short-rail"] {
+  --camera-gap: 4px;
+  --camera-padding: 0;
+  --mode-height: 60px;
+}
+html[data-layout~="horizontal-zoom"] .nav-view-mode {
+  grid-template: 1fr / repeat(2, minmax(0, 1fr));
+  width: 78px;
+  height: 38px;
+  margin: 0 6px 0 0;
 }
 html:not([data-layout~="narrow"]):not([data-layout~="bottom-nav"]) .nav-camera button {
   width: min(38px,100%);
