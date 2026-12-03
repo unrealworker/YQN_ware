@@ -311,13 +311,22 @@ function renderFloorZone(detail){
 }
 const idle=()=>({status:'idle',data:null,error:null});
 const maxBrowsedCodes=2000;
-const newLiveState=()=>({summary:idle(),page:idle(),detail:idle(),floorZone:idle(),detailTransport:null,cursors:['0'],codes:new Map(),lookup:null});
+const visibleRows=20,listBatchSize=100;
+const newLiveState=()=>({summary:idle(),page:idle(),detail:idle(),floorZone:idle(),detailTransport:null,
+ pages:[{first:1,cursor:'0'}],visiblePage:1,codes:new Map(),lookup:null});
 let liveClient=null,liveState=newLiveState();
 function setLiveClient(client){
  if(client?.warehouseId&&urlWarehouse!=null&&client.warehouseId!==urlWarehouse)client=null;
  if(liveClient===client)return;
  if(liveState.lookup?.timer!=null)root.clearTimeout(liveState.lookup.timer);
  liveClient=client;liveState=newLiveState();changed();
+}
+function rememberPageCodes(state,rows){
+ for(const row of rows){
+  state.codes.delete(row.id);
+  if(row.code)state.codes.set(row.id,row.code);
+ }
+ while(state.codes.size>maxBrowsedCodes)state.codes.delete(state.codes.keys().next().value);
 }
 // Only the latest selection/page may update its view, even when the previous request finishes last.
 function requestState(slot,key,fetch,refresh=false,background=false){
@@ -344,13 +353,7 @@ function requestState(slot,key,fetch,refresh=false,background=false){
  }
  Promise.resolve().then(start).then(data=>{
   if(liveState[slot]!==request)return;
-  if(slot==='page'){
-   for(const row of data.rows){
-    state.codes.delete(row.id);
-    if(row.code)state.codes.set(row.id,row.code);
-   }
-   while(state.codes.size>maxBrowsedCodes)state.codes.delete(state.codes.keys().next().value);
-  }
+  if(slot==='page')rememberPageCodes(state,data.rows);
   if(slot==='detail')request.readAt=Date.now();
   Object.assign(request,{status:'ready',data,pending:false});changed();
  },error=>{
@@ -364,15 +367,33 @@ function ensureSummary(refresh=false,background=false){
  if(client)return requestState('summary','warehouse',()=>client.summary({refresh}),refresh,background);
 }
 function refreshSummary(){const result=ensureSummary(true);changed();return result;}
-function livePage(entry,refresh=false,background=false){
+function livePage(entry,refresh=false,background=false,turnPage=false){
  const client=liveClient;
- const cursor=entry.cursor||entry;
- return requestState('page',entry,()=>client.page(cursor,20,{refresh,sourceMode:entry.sourceMode,sourcePartition:entry.sourcePartition}),refresh,background);
+ const cursor=entry.cursor;
+ if(entry.reread&&entry!==liveState.page.key)refresh=true;
+ if(refresh&&!background){
+  // A manual read starts a new continuation chain after this batch.
+  entry.replaceContinuation=true;
+ }
+ const options={refresh,sourceMode:entry.sourceMode,sourcePartition:entry.sourcePartition};
+ if(!refresh&&(entry!==liveState.page.key||turnPage)){
+  const data=client.cachedPage?.(cursor,listBatchSize,options);
+  if(data){
+   if(liveState.page.key!==entry||liveState.page.data!==data){
+    rememberPageCodes(liveState,data.rows);
+    liveState.page={key:entry,status:'ready',data,pending:false,error:null};
+   }
+   return liveState.page;
+  }
+  // A turn within this same batch must still respect the transport cache expiry.
+  if(turnPage&&client.cachedPage&&entry===liveState.page.key&&liveState.page.status==='ready'&&!liveState.page.pending)refresh=true;
+ }
+ return requestState('page',entry,()=>client.page(cursor,listBatchSize,options),refresh,background);
 }
 function refreshList(scope){
  if(!liveClient)return;
  if(scope!=='page')ensureSummary(true);
- if(scope!=='summary')livePage(liveState.page.key||'0',true);
+ if(scope!=='summary')livePage(liveState.page.key||liveState.pages[0],true);
  changed();
 }
 function ensureLiveDetail(id,refresh=false,background=false){
@@ -571,11 +592,26 @@ function liveCandidates(query,rows){
  const matches=(title,items)=>items.length?'<div class="loc-matches"><h3>'+esc(title)+'</h3>'+items.map(row=>'<button class="loc-candidate" data-action="inventory-location" data-id="'+esc(row.id)+'" data-code="'+esc(row.code)+'"><strong>'+esc(row.code)+'</strong><span class="loc-query">查询库存</span><small>'+(nativeIds.has(row.id)?'场景库位目录':'库位目录')+'　/　ID '+esc(row.id)+'</small></button>').join('')+'</div>':'';
  return (liveState.lookup?.error?'<p role="status">场景库位目录暂不可用。</p>':'')+matches('精确匹配',exact)+matches('其他匹配库位 · 最多 10 项',partial);
 }
+function indexListBatch(entry,data){
+ const pages=liveState.pages,count=Math.max(1,Math.ceil(data.rows.length/visibleRows));
+ const last=entry.first+count-1,prior=pages[last],next=data.nextCursor,source=data.source;
+ for(let page=entry.first;page<=last;page++)pages[page-1]=entry;
+ if(!next)pages.length=last;
+ else if(entry.replaceContinuation||prior?.first!==last+1||prior.cursor!==next||
+   prior.sourceMode!==source?.sourceMode||prior.sourcePartition!==source?.sourcePartition){
+  pages.length=last;
+  pages.push({first:last+1,cursor:next,sourceMode:source?.sourceMode,sourcePartition:source?.sourcePartition,reread:!!entry.replaceContinuation});
+ }
+ entry.replaceContinuation=false;
+ entry.reread=false;
+ return last;
+}
 function renderLiveList(filters={}){
- // A cursor identifies the start of a server page. Keep cursor history only, not historical quantities.
- const cursors=liveState.cursors,page=Math.min(cursors.length,Math.max(1,Math.floor(Number(filters.page))||1));
- filters.page=page;
- const request=livePage(cursors[page-1]),summary=ensureSummary();
+ const pages=liveState.pages;
+ let page=Math.min(pages.length,Math.max(1,Math.floor(Number(filters.page))||1));
+ const entry=pages[page-1],request=livePage(entry,false,false,page!==liveState.visiblePage),summary=ensureSummary();
+ if(request.status==='ready')page=Math.min(page,indexListBatch(entry,request.data));
+ liveState.visiblePage=filters.page=page;
  const query=String(filters.query||'').trim().toLowerCase(),state=filters.state||'all';
  scheduleLookup(query);
  const waiting=request.status==='loading'||summary.status==='loading';
@@ -583,7 +619,8 @@ function renderLiveList(filters={}){
  const action=waiting?overviewAction('正在读取','inventory-live-refresh','disabled','loading'):
   overviewAction(failed?'重新读取':'刷新库存','inventory-live-refresh','',failed?'retry':'refresh');
  let html='<div class="inv-board loc-list" data-read-state="'+(waiting?'loading':failed?'error':'ready')+'">'+invHead('库存与货位',action);
- const rows=request.data?.rows||[];
+ const offset=(page-entry.first)*visibleRows;
+ const rows=request.data?.rows.slice(offset,offset+visibleRows)||[];
  const clearQuery=filters.query?'<button type="button" class="loc-clear-query" data-action="inventory-clear-query" aria-label="清空库位搜索">'+locationGlyph('clear')+'</button>':'';
  html+=invCard('查询库位','<div class="search inventory-search">'+locationGlyph('search')+'<input type="search" aria-label="搜索库位编码或 ID" data-search="inventory" value="'+esc(filters.query)+'" placeholder="搜索库位编码或 ID" autocomplete="off">'+clearQuery+'</div>'+(query?liveCandidates(query,rows):''),'','loc-search-card');
  html+='<section class="inv-card loc-page" data-read-state="'+request.status+'"><h2>本页库存</h2>';
@@ -592,18 +629,13 @@ function renderLiveList(filters={}){
   const matches=rows.filter(row=>(state==='all'||state===row.state)&&(!query||row.id===query||String(row.code||'').toLowerCase().includes(query)));
   html+='<p class="loc-count">本页 '+num(rows.length)+' 个库位</p>';
   html+='<div class="row-list">'+(matches.length?matches.map(r=>locationButton(r)).join(''):'<p>本页没有符合条件的库位。</p>')+'</div>';
-  const next=request.data.nextCursor,source=request.data.source,existing=cursors[page];
-  if(next!==existing?.cursor||source?.sourceMode!==existing?.sourceMode||source?.sourcePartition!==existing?.sourcePartition){
-   cursors.length=page;
-   if(next)cursors.push({cursor:next,sourceMode:source?.sourceMode,sourcePartition:source?.sourcePartition});
-  }
  }else if(request.status==='error'){
   html+=listFailure('page',request,!failed);
  }else{
   const row='<div>'+listPlaceholder+listPlaceholder+'</div>';
   html+='<div class="loc-loading-rows" role="status" aria-busy="true" aria-label="正在读取库位列表">'+row+row+row+'</div>';
  }
- html+='<div class="inventory-pager"><button class="btn" data-action="page" data-scope="inventory" data-value="'+(page-1)+'"'+(page===1?' disabled':'')+'>上一页</button><span>第 '+page+' 页</span><button class="btn" data-action="page" data-scope="inventory" data-value="'+(page+1)+'"'+(request.status!=='ready'||!request.data.nextCursor?' disabled':'')+'>下一页</button></div>';
+ html+='<div class="inventory-pager"><button class="btn" data-action="page" data-scope="inventory" data-value="'+(page-1)+'"'+(page===1?' disabled':'')+'>上一页</button><span>第 '+page+' 页</span><button class="btn" data-action="page" data-scope="inventory" data-value="'+(page+1)+'"'+(request.status!=='ready'||page>=pages.length?' disabled':'')+'>下一页</button></div>';
  return html+'</section><section class="inv-hero loc-summary" data-read-state="'+summary.status+'"><h2>整仓库存</h2>'+liveSummaryMarkup(summary,!failed)+'</section></div>';
 }
 const api={renderOverview,renderWarehouseInfo,filterPage,renderDetail,renderList,renderLocation,renderFloorZone,isFloorSelection,loadIndex,loadLocation,receive,hasLocation,subscribe:fn=>listeners.add(fn),revision:()=>revision,

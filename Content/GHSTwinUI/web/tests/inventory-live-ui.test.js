@@ -93,7 +93,7 @@ test('service availability and query readiness remain independent when a health 
 test('cursor pages use live rows and preserve null codes; filters describe only the displayed page',async()=>{
  const cursors=[];
  const inventory=view({summary:async()=>summary,page:async(cursor,limit)=>{
-  assert.equal(limit,20);cursors.push(cursor);
+  assert.equal(limit,100);cursors.push(cursor);
   return {rows:cursor==='0'?[{id:'91',code:null,state:'unknown',quantity:null}]:[{id:'98',code:'ADDED-TODAY',state:'occupied',quantity:56,skuCount:1}],nextCursor:cursor==='0'?'91':null,source};
  }});
  assert.match(inventory.renderList({page:99}),/正在读取库位列表/);
@@ -107,6 +107,21 @@ test('cursor pages use live rows and preserve null codes; filters describe only 
  assert.match(second,/ADDED-TODAY/);assert.doesNotMatch(second,/data-id="91"/);
  assert.deepEqual(cursors,['0','91']);
  assert.match(inventory.renderList({page:2,state:'empty'}),/本页没有符合条件/);
+});
+test('revisiting a fresh page immediately restores its rows and a late page response cannot replace them',async()=>{
+ const second=pending(),reads=[];
+ const first={rows:[{id:'91',code:'PAGE-ONE',state:'empty',quantity:0,skuCount:0}],nextCursor:'91',source};
+ const live=view({summary:async()=>summary,
+  page:cursor=>{reads.push(cursor);return cursor==='0'?Promise.resolve(first):second.promise;},
+  cachedPage:cursor=>cursor==='0'&&reads.includes('0')?first:undefined
+ });
+ live.renderList({page:1});await finish();
+ live.renderList({page:1});assert.match(live.renderList({page:2}),/正在读取库位列表/);await finish();
+ const back=live.renderList({page:1});
+ assert.match(back,/PAGE-ONE/);assert.match(back,/整仓库位 3/);assert.doesNotMatch(back,/loc-loading-rows/);
+ second.resolve({rows:[{id:'99',code:'LATE-OTHER-PAGE'}],nextCursor:null,source});await finish();
+ assert.doesNotMatch(live.renderList({page:1}),/LATE-OTHER-PAGE/);
+ assert.deepEqual(reads,['0','91']);
 });
 test('revisiting a location page uses the partition from its cursor, even when the warehouse summary has advanced',async()=>{
  let partition='20261201';

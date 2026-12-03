@@ -501,7 +501,7 @@ switch(a){case'alert-service':queryWarehouse('healthLive');break;case'warehouse-
  const scope=el.dataset.scope;
  S.filters[scope].page=Number(el.dataset.value);
  if(liveWarehouse && scope==='devices')render();
- else{saveScroll();S.scroll[viewKey()]=0;render(true,true);}
+ else{saveScroll();S.scroll[viewKey()]=0;render(!(liveWarehouse&&scope==='inventory'),true);}
  break;
 }case'tab':
  if(liveWarehouse && (el.dataset.key==='devices.facility' && el.dataset.value===String(S.filters.devices.facility) || el.dataset.key==='deviceTab' && el.dataset.value===S.deviceTab))break;

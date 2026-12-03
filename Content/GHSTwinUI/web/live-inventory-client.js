@@ -237,13 +237,20 @@ function createClient({send, warehouseId='108', floorZones, now=Date.now, setTim
       }
     }
   }
+  function freshData(key) {
+    const hit=cache.get(key);
+    return hit && hit.until>now() ? hit.data : undefined;
+  }
   function request(command, options) {
     if(!supported)return Promise.reject(failure('unsupported_warehouse',400));
     const key = JSON.stringify(command);
     if (pending.has(key)) return pending.get(key);
     const write=businessWrites.has(command.operation);
-    const hit = write?null:cache.get(key);
-    if (hit && !options?.refresh && hit.until > now()) return Promise.resolve(hit.data);
+    if (!write && !options?.refresh) {
+      const data=freshData(key);
+      if (data!==undefined) return Promise.resolve(data);
+    }
+    if (command.operation==='page' && options?.refresh) cache.delete(key);
     if (pending.size >= 12) return Promise.reject(failure('inventory_queue_full',429));
     const startedAt=now();
     const promise = run(command).then(data => {
@@ -274,16 +281,24 @@ function createClient({send, warehouseId='108', floorZones, now=Date.now, setTim
     pending.set(key,promise);
     return promise;
   }
-  function page(cursor='0', limit=20, options) {
-    if (!validId(cursor,true) || !Number.isInteger(limit) || limit<1 || limit>500) return Promise.reject(failure('invalid_location_pagination',400));
+  function pageCommand(cursor,limit,options) {
+    if (!validId(cursor,true) || !Number.isInteger(limit) || limit<1 || limit>500) throw failure('invalid_location_pagination',400);
     let source;
     if(options?.sourceMode){
-      try{source=pagingSource(options.sourceMode,options.sourcePartition);}catch(error){return Promise.reject(error);}
+      source=pagingSource(options.sourceMode,options.sourcePartition);
     }else if(cursor!=='0'){
       source=continuations.get(cursor);
-      if(!source)return Promise.reject(failure('unknown_location_cursor',400));
+      if(!source)throw failure('unknown_location_cursor',400);
     }
-    return request({operation:'page',cursor,limit,...source},options);
+    return {operation:'page',cursor,limit,...source};
+  }
+  function page(cursor='0',limit=20,options) {
+    try { return request(pageCommand(cursor,limit,options),options); }
+    catch(error) { return Promise.reject(error); }
+  }
+  function cachedPage(cursor='0',limit=20,options) {
+    try { return freshData(JSON.stringify(pageCommand(cursor,limit,options))); }
+    catch { return undefined; }
   }
   function detail(locationId, options) {
     if (!validId(locationId)) return Promise.reject(failure('invalid_location_id',400));
@@ -412,7 +427,7 @@ function createClient({send, warehouseId='108', floorZones, now=Date.now, setTim
     if(sceneTimer!==null)clearTimer(sceneTimer);
     sceneTimer=null;notifyScene();
   }
-  return {warehouseId,warehouseCode:warehouseCodes[warehouseId],sceneBindings,summary:options=>request({operation:'summary'},options),page,detail,receive,business,lookupLocations,startSceneSync,stopSceneSync,sceneSyncStatus,subscribeSceneSync};
+  return {warehouseId,warehouseCode:warehouseCodes[warehouseId],sceneBindings,summary:options=>request({operation:'summary'},options),page,cachedPage,detail,receive,business,lookupLocations,startSceneSync,stopSceneSync,sceneSyncStatus,subscribeSceneSync};
 }
 if (typeof module !== 'undefined' && module.exports) module.exports = {createClient,parse};
 else {

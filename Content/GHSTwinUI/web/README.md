@@ -16,6 +16,8 @@ GHS 业务页面由 UE 内嵌浏览器加载，数据经 UE 原生 HTTPS 客户�
 
 `live-inventory-client.js` 共用请求节流、去重和有界缓存。整仓汇总、可见库位列表和所选库位每分钟刷新，也可手动刷新。场景同步与前台业务共用网关节流，每两次请求至少间隔 5 秒。一轮场景同步完成后等待一分钟再开始下一轮；临时失败按原游标重试。数据服务返回的不可用状态会显示在对应业务视图。
 
+库存列表每次按服务端游标最多读取 100 个库位，每页显示 20 个。60 秒缓存有效期内，同批翻页直接显示。进入尚未读取的批次时，使用服务返回的下一游标和数据来源继续读取。整仓汇总独立刷新。
+
 `FGHSInventoryApi` 将页面操作限制到 GHS 服务契约，`FWarehouseJsonHttpClient` 负责异步 HTTPS、响应大小限制和 JSON 解码。项目游戏配置的 `[GHS.Inventory]` 节可设置 `BaseUrl`。网关凭据由原生运行环境变量 `GHS_GATEWAY_BEARER_TOKEN` 提供。
 
 页面向原生调用 `window.ue.twin.command(JSON.stringify(payload))`。场景快照使用 `twinReceive`，显式点选使用 `twinSelect`，清空选择使用 `twinClearSelection`。开启 TwinDiagnostics 后原生可读取当前页面和显示内容。

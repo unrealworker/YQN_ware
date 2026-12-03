@@ -141,6 +141,60 @@ test('uses shared rate limit for pages and detail and waits for Retry-After befo
   await advance(1);assert.equal(sent[2].operation,'detail');reply(response());await detail;
 });
 
+test('pagination can synchronously reuse only fresh pages of the exact size and source',async()=>{
+ const {client,advance,reply,sent}=harness();
+ const data={...common,locations:[{...row,inventory:stats}],next_after_location_id:null};
+ const read=client.page();reply(data);const loaded=await read;
+ assert.equal(client.cachedPage(),loaded);
+ assert.equal(client.cachedPage('0',21),undefined);
+ assert.equal(client.cachedPage('0',20,{sourceMode:'odps',sourcePartition:'20261202'}),undefined);
+ assert.equal(harness(undefined,'66').client.cachedPage(),undefined);
+ await advance(60000);assert.equal(client.cachedPage(),undefined);
+ const again=client.page();reply(data);await again;
+ const refresh=client.page('0',20,{refresh:true});
+ assert.equal(client.cachedPage(),undefined);
+ await advance(5000);client.receive({requestId:sent.at(-1).requestId,status:503,ok:false});
+ await assert.rejects(refresh);assert.equal(client.cachedPage(),undefined);
+});
+
+test('inventory displays verified batches in twenty-row pages and rebuilds the continuation after refresh',async()=>{
+ const inventory=require('../inventory');
+ const {client,advance,sent,reply,primeSource}=harness();
+ const tick=()=>new Promise(resolve=>setImmediate(resolve));
+ const draw=n=>inventory.renderList({page:n});
+ const batch=(start,n,next,label='BIN')=>({...common,locations:Array.from({length:n},(_,i)=>({
+  ...row,location_id:String(start+i),location_code:label+'-'+(start+i),inventory:stats
+ })),next_after_location_id:next});
+ function codes(html){
+  return [...html.matchAll(/class="list-row inventory-result"[^>]*data-code="([^"]+)"/g)].map(match=>match[1]);
+ }
+ await primeSource();inventory.setLiveClient(client);
+ try{
+  draw(1);await tick();assert.deepEqual(sent.map(cmd=>[cmd.operation,cmd.cursor,cmd.limit]),[['page','0',100]]);
+  reply(batch(1,100,'100'));await tick();
+  for(let n=1;n<=5;n++){
+   const html=draw(n),rows=codes(html);
+   assert.equal(rows.length,20);assert.deepEqual([rows[0],rows.at(-1)],['BIN-'+(n*20-19),'BIN-'+(n*20)]);
+   assert.doesNotMatch(html,/loc-loading-rows/);
+  }
+  await tick();assert.equal(sent.length,1);
+  assert.match(draw(6),/loc-loading-rows/);await advance(5000);
+  assert.deepEqual([sent[1].cursor,sent[1].limit,sent[1].sourceMode],['100',100,'adb']);
+  reply(batch(101,23,'123'));await tick();assert.equal(codes(draw(6)).length,20);
+  assert.deepEqual(codes(draw(7)),['BIN-121','BIN-122','BIN-123']);
+  assert.match(draw(8),/loc-loading-rows/);await advance(5000);assert.equal(sent[2].cursor,'123');
+  client.receive({requestId:sent[2].requestId,ok:false,status:503});await tick();
+  assert.match(draw(8),/库位列表读取失败/);assert.doesNotMatch(draw(8),/本页没有符合条件/);
+  assert.equal(codes(draw(4))[0],'BIN-61');inventory.refreshList('page');
+  assert.match(draw(4),/第 4 页/);await advance(5000);assert.equal(sent[3].cursor,'0');
+  reply(batch(1,100,'100','NEW'));await tick();assert.equal(codes(draw(4))[0],'NEW-61');
+  // Even an unchanged boundary must not resurrect the unexpired pre-refresh continuation.
+  assert.match(draw(6),/loc-loading-rows/);await advance(5000);assert.equal(sent[4].cursor,'100');
+  reply(batch(101,1,null,'NEW'));await tick();assert.deepEqual(codes(draw(6)),['NEW-101']);
+  assert.match(draw(6),/data-value="7" disabled>下一页/);
+ }finally{inventory.setLiveClient(null);}
+});
+
 test('timeout clears the pending request and late responses cannot replace a subsequent read',async()=>{
   const {client,sent,advance,reply}=harness();
   const first=client.summary(), stale=sent[0];
@@ -365,6 +419,9 @@ test('ODPS list cursor and cache stay tied to their source even when two partiti
  reply(pageData(first,'15',null),oldRequest);await oldMore;
  await assert.rejects(client.page('10'),/unknown_location_cursor/);
  const cached=await client.page('10',20,pinned(first));assert.equal(cached.rows[0].id,'15');
+ assert.equal(client.cachedPage('10',20,pinned(first)),cached);
+ assert.equal(client.cachedPage('10',20,pinned(second)),undefined);
+ assert.equal(client.cachedPage('10'),undefined);
  const newMore=client.page('10',20,pinned(second));await advance(5000);
  assert.equal(sent.at(-1).sourcePartition,second);assert.equal(sent.at(-1).warehouseId,'66');
  reply(pageData(first,'20',null));await assert.rejects(newMore,/inventory_source_changed/);
