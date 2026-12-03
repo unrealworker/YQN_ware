@@ -26,21 +26,45 @@ def build(variant, spec, rack, storage, lod):
         slots.extend([slot]*6)
 
     width, depth = rack['physical_span_m'], rack['physical_depth_m']
-    post = spec.get('post_width_m', .0762)
+    # A 6.5 cm rail projects to a fraction of a pixel in the campus view.
+    # Group the steel at the same distances as the cartons. Keep the lowest
+    # and highest real supports, including the clearance above pass-throughs.
+    far = lod == 3
+    post = max(spec.get('post_width_m', .0762), .18 if far else .115)
     height = spec['post_height_m']
     clear = width - 2*post
+    supports = [z for z in spec['support_z_m'] if z > .001]
+    band_count = min(len(supports), 2 if far else 4)
+    if band_count > 1:
+        supports = [supports[round(i*(len(supports)-1)/(band_count-1))]
+                    for i in range(band_count)]
+    rail_depth = .30 if far else .14
+    rail_height = max(spec['beam_height_m'], .24 if far else .15)
     for side in (-1,1):
         x = side*(width-post)/2
-        for face in (-1,1):
-            y = face*(depth-post)/2
-            cuboid((x,y,height/2),(post,post,height),0)
-        for z in (.12,height-.09):
-            cuboid((x,0,z),(.032,depth-2*post,.032),2)
-    for z in spec['support_z_m']:
-        if z > .001:
-            thickness = spec['beam_height_m']
-            for side in (-1,1):
-                cuboid((0,side*(depth-post)/2,z-thickness/2),(clear,.065,thickness),1)
+        if far:
+            # At overview scale the front and back posts project onto each
+            # other. A single wider member resolves the end-frame silhouette.
+            cuboid((x,0,height/2),(post,rail_depth,height),0)
+            wing_depth = (depth-rail_depth)/2
+            for face in (-1,1):
+                y = face*(rail_depth+wing_depth)/2
+                cuboid((x,y,height-.06),(post,wing_depth,.12),2)
+        else:
+            for face in (-1,1):
+                y = face*(depth-post)/2
+                cuboid((x,y,height/2),(post,post,height),0)
+            cuboid((x,0,height-.09),(post,depth-2*post,.09),2)
+    for z in supports:
+        rail_centers = (0.,) if far else (-(depth-rail_depth)/2,(depth-rail_depth)/2)
+        for y in rail_centers:
+            # Across a whole aisle the top of the load support reads as one
+            # shelf. Its broad neutral face filters the overlapping rails below
+            # while its blue fascia keeps the warehouse's rack color visible.
+            deck_depth = depth if far else rail_depth
+            cuboid((0,y,z-rail_height/2),(clear,deck_depth,rail_height),1)
+            if far:
+                materials[-6:] = [0, 0, 1, 1, 0, 0]
 
     for index, stack in enumerate(storage['cargo_stacks']):
         slot = storage['slots'][index]

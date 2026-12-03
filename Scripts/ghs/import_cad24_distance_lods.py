@@ -67,7 +67,9 @@ def apply(variants=None, preview=False):
             assert mesh and mesh!=original
         original_materials = signature(original)
         before = [original.get_num_triangles(i) for i in range(4)]
-        screen = list(editor.get_lod_screen_sizes(original))
+        # Keep both near meshes and their close-up transition. By the time a
+        # full bay is only 9% of the view, individual tiers are subpixel.
+        screen = list(editor.get_lod_screen_sizes(original))[:2] + [.16, .09]
         for level in (2,3):
             expected = lods[str(level)]
             fbx = OUT/expected['fbx']
@@ -86,9 +88,10 @@ def apply(variants=None, preview=False):
             roles = {editor.get_lod_material_slot(mesh,level,i) for i in range(mesh.get_num_sections(level))}
             assert roles==set(range(5)),(name,level,roles)
             verify_slot_uvs(mesh,level,expected['slots'])
-        if list(editor.get_lod_screen_sizes(mesh))!=screen:
-            assert editor.set_lod_screen_sizes(mesh,screen)
-        assert signature(mesh)==original_materials and list(editor.get_lod_screen_sizes(mesh))==screen
+        assert editor.set_lod_screen_sizes(mesh,screen)
+        installed_screen = list(editor.get_lod_screen_sizes(mesh))
+        assert len(installed_screen)==4 and all(abs(a-b)<1e-6 for a,b in zip(installed_screen,screen))
+        assert signature(mesh)==original_materials
         assert [mesh.get_num_triangles(i) for i in range(2)]==before[:2]
         result.append(dict(asset=mesh.get_path_name(),before=before,
                            after=[mesh.get_num_triangles(i) for i in range(4)],screen=screen))
