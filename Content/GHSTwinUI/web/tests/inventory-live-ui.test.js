@@ -10,7 +10,7 @@ const finish = () => new Promise(resolve => setImmediate(resolve));
 function view(client,extra={},clock=Date){
  const window = {...extra};
  const context=vm.createContext({window,Date:clock});
- for(const file of ['warehouse-health.js','inventory.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),context,{filename:file});
+ for(const file of ['warehouse-health.js','floor-inventory.js','inventory.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),context,{filename:file});
  window.TwinInventory.setLiveClient(client);
  return window.TwinInventory;
 }
@@ -219,9 +219,9 @@ test('floor selections check both area ID and code before rendering area totals'
  assert.doesNotMatch(inventory.renderFloorZone(selected),/>527<|全区有货/);
  area='513';inventory.loadLocation('91',true);await finish();
  const result=inventory.renderFloorZone(selected);
- assert.match(result,/单托明细<\/span><strong>未提供/);assert.match(result,/全区有货/);
- assert.doesNotMatch(result,/接口读取/);assert.match(result,/2026\.11\.30 16:00:00 北京时间/);
- assert.match(result,/全区库存（件）/);assert.match(result,/>527</);
+ assert.match(result,/单托明细<\/span><strong>未提供/);assert.match(result,/全区合计/);
+ assert.match(result,/更新时间<\/span><strong>—/);
+ assert.match(result,/库存总量（件）/);assert.match(result,/>527</);
 });
 test('background refresh keeps the current detail visible, coalesces ticks and clears failed quantities',async()=>{
  const update=pending(),calls=[];
@@ -253,7 +253,7 @@ test('a CAD floor area without an initial ID can resolve after a live directory 
  matches=[{id:'12',code:zoneCode}];
  inventory.revalidateVisible('floor');await finish();
  inventory.renderFloorZone(selected);await finish();
- assert.match(inventory.renderFloorZone(selected),/全区库存（件）/);
+ assert.match(inventory.renderFloorZone(selected),/库存总量（件）/);
  assert.match(inventory.renderFloorZone(selected),/>678</);
  assert.deepEqual(calls,['12']);
 });
@@ -282,7 +282,7 @@ test('an unbound floor area excludes IDs reserved for other areas and rechecks c
  const draw=()=>inventory.renderFloorZone(selected);
  draw();await finish();assert.match(draw(),/没有唯一匹配/);assert.deepEqual(reads,[]);
  matches=['41','42'];inventory.revalidateVisible('floor');await finish();
- draw();await finish();assert.match(draw(),/全区有货/);assert.deepEqual(reads,['42']);
+ draw();await finish();assert.match(draw(),/data-read-state="ready"/);assert.match(draw(),/>731</);assert.deepEqual(reads,['42']);
  query=pending();inventory.revalidateVisible('floor');inventory.revalidateVisible('floor');
  assert.match(draw(),/>731</);await finish();assert.deepEqual(lookups,['B','B','B']);
  query.resolve(['42']);await finish();assert.match(draw(),/>731</);assert.deepEqual(reads,['42']);

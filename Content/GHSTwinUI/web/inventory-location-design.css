@@ -17,12 +17,7 @@
 .loc-record .inventory-field strong{font-size:16px;font-weight:500}
 .loc-record .loc-identity{min-height:228px}
 .loc-record .section-head h2{font-size:20px}
-.loc-floor .loc-floor-info,.loc-vacant .loc-items{margin-top:3px}
-.loc-floor .loc-floor-info{padding-top:14px;min-height:264px}
-.loc-floor .loc-floor-info .section-head{margin-bottom:21px}
-.loc-floor .loc-items{margin-top:15px;min-height:180px;padding-top:13px}
-.loc-floor .loc-sku-bar{display:flex;height:10px;border-radius:5px;overflow:hidden;margin:14px 0 5px;background:#edf1f8}
-.loc-sku-bar i,.loc-floor .inv-stock-row>i{background:var(--group)}
+.loc-vacant .loc-items{margin-top:3px}
 .loc-record .inv-stock-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:start;min-height:85px;padding:12px 0;cursor:pointer}
 .loc-record .inv-stock-row>i{width:9px;height:9px;border-radius:50%;margin:10px 0 0}
 .loc-record .inv-stock-row strong,.loc-record .inv-stock-row b{font-size:18px;color:#222}
@@ -171,9 +166,8 @@ html[data-layout~="compact"] .loc-rack-loading .inv-coordinates>div {padding-inl
 .loc-list .inv-stock-distribution{display:grid;gap:9px;background:white}
 .loc-list .inv-distribution-key{display:flex;justify-content:space-between}
 .loc-list .loc-read{margin-top:11px}
-.loc-vacant .loc-code,.loc-floor .loc-code{color:#2569f0}
-.loc-vacant .inv-metrics,.loc-floor .inv-metrics{background:#e0eaf8}
-.loc-floor .loc-floor-info .section-head{margin-bottom:12px}
+.loc-vacant .loc-code{color:#2569f0}
+.loc-vacant .inv-metrics{background:#e0eaf8}
 .loc-record .inventory-field{border:0}
 .loc-record .loc-identity .inv-metric strong{font-weight:500}
 .loc-rack .loc-rack-info .inventory-field+.inventory-field{border-top:1px solid #e6e7ea}
