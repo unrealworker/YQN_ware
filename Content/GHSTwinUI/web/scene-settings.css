@@ -214,7 +214,6 @@ html[data-layout~="tiny"] .scene-open-roof { position: static; }
   .scene-switch, .scene-switch::after { transition: none; }
 }
 
-.nav-camera .scene-nav-camera-icon { display:none; }
 html:not([data-layout~="compact"]):not([data-layout~="short-rail"]):not([data-layout~="bottom-nav"]) #navigation[data-view="scene"] {
   gap:19px;
 }
@@ -226,12 +225,3 @@ html:not([data-layout~="compact"]):not([data-layout~="short-rail"]):not([data-la
   font-size:14px;
   line-height:21px;
 }
-html:not([data-layout~="compact"]):not([data-layout~="short-rail"]):not([data-layout~="bottom-nav"]) #navigation[data-view="scene"] .nav-camera button {
-  width:38px;
-  height:38px;
-  padding:0;
-  border:1px solid #dadde3;
-  color:#222;
-}
-html:not([data-layout~="compact"]):not([data-layout~="short-rail"]):not([data-layout~="bottom-nav"]) #navigation[data-view="scene"] .nav-camera button > :not(.scene-nav-camera-icon) { display:none; }
-html:not([data-layout~="compact"]):not([data-layout~="short-rail"]):not([data-layout~="bottom-nav"]) #navigation[data-view="scene"] .scene-nav-camera-icon { display:block; stroke-width:1.75; }

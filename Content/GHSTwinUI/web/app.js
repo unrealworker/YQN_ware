@@ -320,12 +320,11 @@ function renderNavigation(){
   const section=detailSections[S.detail?.kind]||S.page;
   nav.dataset.view=section;
   if(!nav.innerHTML){
-    const cameraGlyph=path=>'<svg class="scene-nav-camera-icon icon" aria-hidden="true" viewBox="0 0 24 24"><path d="'+path+'"/></svg>';
     const cameraButtons=[
-      ['zoomIn','放大场景','<span>+</span>','M12 5v14 M5 12h14'],
-      ['zoomOut','缩小场景','<span>−</span>','M5 12h14'],
-      ['overview','返回园区并恢复屋顶',icon('focus')+'<span>全仓</span>','M3 7V5a2 2 0 0 1 2-2h2 M17 3h2a2 2 0 0 1 2 2v2 M21 17v2a2 2 0 0 1-2 2h-2 M7 21H5a2 2 0 0 1-2-2v-2']
-    ].map(([action,title,defaultContent,glyph])=>'<button class="'+(action==='overview'?'nav-utility':'nav-zoom')+'" aria-label="'+title+'" title="'+title+'" data-action="'+action+'">'+defaultContent+cameraGlyph(glyph)+'</button>').join('');
+      ['zoomIn','放大场景','M12 5v14 M5 12h14'],
+      ['zoomOut','缩小场景','M5 12h14'],
+      ['overview','返回园区并恢复屋顶','M3 7V5a2 2 0 0 1 2-2h2 M17 3h2a2 2 0 0 1 2 2v2 M21 17v2a2 2 0 0 1-2 2h-2 M7 21H5a2 2 0 0 1-2-2v-2']
+    ].map(([action,title,path])=>'<button class="'+(action==='overview'?'nav-utility':'nav-zoom')+'" aria-label="'+title+'" title="'+title+'" data-action="'+action+'"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="'+path+'"/></svg></button>').join('');
     nav.innerHTML=Object.keys(names).map(k=>'<button aria-label="'+names[k]+'" title="'+names[k]+'" data-action="nav" data-page="'+k+'">'+icon(k)+'<span>'+names[k]+'</span></button>').join('')+'<div class="nav-camera" role="group" aria-label="场景视角">'+cameraButtons+'</div>';
   }
   nav.querySelectorAll('[data-page]').forEach(button=>{const active=button.dataset.page===section;button.classList.toggle('active',active);if(active)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');});

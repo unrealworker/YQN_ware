@@ -51,15 +51,17 @@ html:not([data-layout~="narrow"]):not([data-layout~="bottom-nav"]) .nav-camera b
   width: min(38px,100%);
   min-height: 36px;
   height: 38px;
-  border: 1px solid var(--line);
+  border: 1px solid #dadde3;
   border-radius: 12px;
 }
-html:not([data-layout~="narrow"]):not([data-layout~="bottom-nav"]) .nav-camera .nav-utility span {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
+#navigation .nav-camera button {
+  color: #222;
+}
+#navigation .nav-camera .icon {
+  display: block;
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.75;
 }
 html:not([data-layout~="narrow"]):not([data-layout~="bottom-nav"]) #page {
   padding-top: 12px;
