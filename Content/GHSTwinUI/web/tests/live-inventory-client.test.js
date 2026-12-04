@@ -331,3 +331,61 @@ test('a failed full scene read retains the last snapshot and does not switch to 
  assert.equal(status().lastError.code,'inventory_timeout');assert.equal(status().rows,800);
  assert.deepEqual(sent.map(c=>c.operation),Array(4).fill('sceneSync'));client.stopSceneSync();
 });
+
+test('MPR automatically retries a first gateway timeout once and resumes its ten-minute schedule',async()=>{
+  const {client,sent,advance,reply}=harness('66');
+  const status=()=>client.sceneSyncStatus();
+  const fail=code=>client.receive({requestId:sent.at(-1).requestId,ok:false,status:code});
+  client.startSceneSync();
+  fail(504);await advance(0);
+  assert.equal(status().retryAt,30000);
+  await advance(29999);assert.equal(sent.length,1);
+  await advance(1);assert.equal(sent.length,2);assert.equal(status().retryAt,null);
+  client.refreshSceneSync();assert.equal(sent.length,2);
+  fail(503);await advance(0);
+  assert.equal(status().retryAt,null);
+  await advance(599999);assert.equal(sent.length,2);
+  await advance(1);assert.equal(sent.length,3);
+  reply({warehouse_id:'66',row_count:744535,mapped_count:44});await advance(0);
+  assert.equal(status().mapped,44);
+  client.refreshSceneSync();fail(504);await advance(30000);
+  assert.equal(sent.length,4);assert.equal(status().rows,744535);
+  assert.ok(sent.every(c=>c.operation==='sceneSync'));
+  client.stopSceneSync();
+});
+
+test('MPR manual refresh reuses rate-limit cooldown and cancels pending timeout retries',async()=>{
+  for (const [code,seconds,delay] of [[429,0,60000],[429,90,90000],[503,101,101000],[504,180,180000]]){
+    const {client,sent,advance,reply}=harness('66');
+    client.startSceneSync();
+    client.receive({requestId:sent[0].requestId,ok:false,status:code,retryAfter:seconds});
+    await advance(0);
+    assert.equal(client.sceneSyncStatus().retryAt,delay);
+    client.refreshSceneSync();await advance(delay-1);client.refreshSceneSync();
+    assert.equal(sent.length,1);
+    await advance(1);client.refreshSceneSync();assert.equal(sent.length,2);
+    reply({warehouse_id:'66',row_count:5,mapped_count:1});await advance(60000);
+    assert.equal(sent.length,2);client.stopSceneSync();
+  }
+  const {client,sent,advance}=harness('66');
+  client.startSceneSync();
+  client.receive({requestId:sent[0].requestId,ok:false,status:503});
+  await advance(50);
+  client.refreshSceneSync();assert.equal(sent.length,2);
+  await advance(30000);assert.equal(sent.length,2);
+  client.stopSceneSync();
+});
+
+test('MPR cancels a scheduled retry on exit and honors server Retry-After on re-entry',async()=>{
+  const {client,sent,advance}=harness('66');
+  client.startSceneSync();
+  client.receive({requestId:sent[0].requestId,ok:false,status:429,retryAfter:120});
+  await advance(0);client.stopSceneSync();
+  assert.equal(client.sceneSyncStatus().retryAt,null);
+  await advance(90000);assert.equal(sent.length,1);
+  client.startSceneSync();client.refreshSceneSync();
+  assert.equal(client.sceneSyncStatus().retryAt,120000);
+  await advance(29999);assert.equal(sent.length,1);
+  await advance(1);assert.equal(sent.length,2);
+  client.stopSceneSync();
+});

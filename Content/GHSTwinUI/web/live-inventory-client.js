@@ -293,21 +293,41 @@ function createClient({send, warehouseId='108', now=Date.now, setTimer=setTimeou
       return {id:row.location_id,code:row.location_code};
     });
   }
-  const sync={running:false,inFlight:false,rows:0,mapped:0,rounds:0,lastCompleteAt:null,lastError:null};
+  const sync={running:false,inFlight:false,rows:0,mapped:0,rounds:0,lastCompleteAt:null,lastError:null,retryAt:null};
   const sceneListeners=new Set();
   const sceneSyncStatus=()=>({...sync,lastError:sync.lastError&&{...sync.lastError}});
   function notifyScene(){for(const callback of sceneListeners)callback(sceneSyncStatus());}
   function subscribeSceneSync(callback){sceneListeners.add(callback);return ()=>sceneListeners.delete(callback);}
   let sceneTimer=null;
+  const sceneInterval=10*60*1000;
+  let recoveryUsed=false,sceneNotBefore=0;
   function cancelSceneTimer(){
     if(sceneTimer!==null)clearTimer(sceneTimer);
     sceneTimer=null;
+    sync.retryAt=null;
+  }
+  function scheduleSceneSync(at,recovery){
+    cancelSceneTimer();
+    if(recovery)sync.retryAt=at;
+    // Browsers accept at most a signed 32-bit delay for one timer.
+    function wake(){
+      const remaining=at-now();
+      if(remaining>0)sceneTimer=setTimer(wake,Math.min(remaining,2147483647));
+      else {sceneTimer=null;refreshSceneSync();}
+    }
+    wake();
   }
   async function refreshSceneSync(){
     if(!sync.running||sync.inFlight)return;
+    if(now()<sceneNotBefore){
+      if(sceneTimer===null)scheduleSceneSync(sceneNotBefore,true);
+      notifyScene();
+      return;
+    }
     cancelSceneTimer();
     sync.inFlight=true;
     sync.lastError=null;
+    let recoveryDelay=0;
     notifyScene();
     try{
       const result=await dispatch({operation:'sceneSync'});
@@ -319,15 +339,25 @@ function createClient({send, warehouseId='108', now=Date.now, setTimer=setTimeou
       sync.lastCompleteAt=now();
     }catch(error){
       sync.lastError={code:error.code||'scene_sync_failed',status:error.status||0};
+      if(warehouseId==='66' && [429,503,504].includes(error.status)){
+        const serverDelay=error.retryAfter*1000;
+        const rateLimited=error.status===429;
+        sceneNotBefore=now()+(serverDelay||(rateLimited?60000:0));
+        if(sync.rounds===0 && !recoveryUsed){
+          recoveryUsed=true;
+          recoveryDelay=rateLimited?(serverDelay||60000):30000;
+        }
+      }
     }finally{
       sync.inFlight=false;
-      if(sync.running)sceneTimer=setTimer(refreshSceneSync,10*60*1000);
+      if(sync.running)scheduleSceneSync(Math.max(sceneNotBefore,now()+(recoveryDelay||sceneInterval)),recoveryDelay>0);
       notifyScene();
     }
   }
   function startSceneSync(){
     if(sync.running||!supported)return;
     sync.running=true;
+    recoveryUsed=false;
     refreshSceneSync();
   }
   function stopSceneSync(){

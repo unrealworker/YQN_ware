@@ -252,6 +252,44 @@ test('an initial hidden scene snapshot preloads the selected rack before any war
  assert.equal(app.window.twinGetPerformance().visible,false);
 });
 
+test('MPR scene shows sync progress with the roof closed and retains the last matched count on rate limit',async()=>{
+ const app=boot({productionEntry:true,search:'?liveInventory=1&warehouseId=66'});
+ app.window.twinReceive({equipment:[],facilities:[]});
+ app.window.twinNavigate('scene');
+ const requests=()=>app.commands.filter(c=>c.operation==='sceneSync');
+ assert.match(app.html(),/正在同步场景库存/);
+ assert.equal(requests().length,1);
+ assert.equal(requests()[0].warehouseId,'66');
+ app.window.twinInventoryResponse({requestId:requests()[0].requestId,ok:true,status:200,
+  data:{warehouse_id:'66',row_count:744535,mapped_count:44}});
+ await new Promise(resolve=>setImmediate(resolve));
+ const status=()=>app.elements['scene-inventory-progress'].textContent;
+ assert.equal(status(),'已读取 744,535 个库位，已匹配 44 个地堆区');
+ app.window.GHSLiveInventory.refreshSceneSync();
+ assert.match(status(),/正在同步 · 上次已读取/);
+ app.window.twinInventoryResponse({requestId:requests()[1].requestId,ok:false,status:429});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(status(),'刷新受限 · 上次已读取 744,535 个库位，已匹配 44 个地堆区');
+});
+
+test('MPR reports a first-load gateway timeout while waiting for the recovery request',async()=>{
+ const app=boot({productionEntry:true,search:'?liveInventory=1&warehouseId=66',clockEpoch:Date.UTC(2026,11,4)});
+ app.window.twinReceive({equipment:[],facilities:[]});
+ app.window.twinNavigate('scene');
+ const reads=()=>app.commands.filter(c=>c.operation==='sceneSync');
+ app.window.twinInventoryResponse({requestId:reads()[0].requestId,ok:false,status:504});
+ await new Promise(resolve=>setImmediate(resolve));
+ const status=()=>app.elements['scene-inventory-progress'].textContent;
+ assert.equal(status(),'库位接口超时 · 将自动重试');
+ app.advance(30000);
+ assert.equal(reads().length,2);
+ assert.equal(status(),'正在同步场景库存');
+ app.window.twinInventoryResponse({requestId:reads()[1].requestId,ok:true,status:200,
+  data:{warehouse_id:'66',row_count:744535,mapped_count:44}});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(status(),'已读取 744,535 个库位，已匹配 44 个地堆区');
+});
+
 test('GHS sync starts with the panel collapsed and shows the actual count only with the roof fully open',async()=>{
  const app=boot({productionEntry:true,clockEpoch:Date.UTC(2026,11,1)});
  const reply=(cmd,data)=>app.window.twinInventoryResponse({requestId:cmd.requestId,ok:true,status:200,data});

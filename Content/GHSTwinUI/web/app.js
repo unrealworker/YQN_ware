@@ -182,9 +182,19 @@ function trace(){
 function sceneInventoryText(){
  const sync=window.GHSLiveInventory?.sceneSyncStatus();
  if(!sync||!liveConnected)return '等待连接仓库';
- const progress='已读取 '+sync.rows.toLocaleString('zh-CN')+' 个库位';
+ let progress='已读取 '+sync.rows.toLocaleString('zh-CN')+' 个库位';
+ if(sync.rounds && window.GHSLiveInventory.warehouseId==='66'){
+  progress+='，已匹配 '+sync.mapped.toLocaleString('zh-CN')+' 个地堆区';
+ }
  if(!sync.running)return '同步已暂停 · '+progress;
- if(sync.lastError)return sync.rounds?'同步失败 · 上次'+progress:'场景库存同步失败';
+ if(sync.lastError){
+  let reason='同步失败';
+  if(sync.lastError.status===429)reason='刷新受限';
+  if(sync.lastError.status===504)reason='库位接口超时';
+  if(sync.retryAt!=null && !sync.rounds)return reason+' · 将自动重试';
+  if(sync.rounds)return reason+' · 上次'+progress;
+  return reason+' · 尚未取得场景库存';
+ }
  if(sync.inFlight)return sync.rounds?'正在同步 · 上次'+progress:'正在同步场景库存';
  return progress;
 }
@@ -225,12 +235,12 @@ function settings(){
   '<span class="scene-layer-icon">'+sceneIcon(key==='racks'?'devices':key)+'</span><span>'+label+'</span><span class="scene-switch" aria-hidden="true"></span></button>'
  ).join('');
  const movingRoof=t.roofOpening||t.roofClosing;
- const showProgress=liveWarehouse&&ghsScene&&!t.roofClosed&&!movingRoof;
+ const showProgress=liveWarehouse&&(window.GHSLiveInventory?.warehouseId==='66'||(ghsScene&&!t.roofClosed&&!movingRoof));
  const roofStatus=t.roofOpening?'屋顶正在打开…':t.roofClosing?'屋顶正在恢复…':t.roofClosed?'屋顶已关闭':'屋顶已打开';
  const card=(name,title,body)=>'<section class="scene-card scene-'+name+'"><h2>'+title+'</h2>'+body+'</section>';
  return '<div class="scene-settings"><h1>场景设置</h1>'+
   card('views','常用视角','<div class="scene-view-grid">'+views+'</div>')+
-  card('layers','图层显示',rows+(showProgress?'<p id="scene-inventory-progress">'+esc(sceneInventoryText())+'</p>':''))+
+  card('layers','图层显示',rows+(showProgress?'<p id="scene-inventory-progress" role="status">'+esc(sceneInventoryText())+'</p>':''))+
   (liveWarehouse?'':card('capacity',t.inventoryMode?'未匹配货位展示比例':'场景货物展示比例','<div class="capacity-body '+(!t.racks?'disabled':'')+'">'+slider('rackCapacity','货架货物')+slider('floorCapacity','地堆货物')+'</div>'))+
   card('roof','屋顶','<span class="scene-roof-status">'+sceneIcon('building')+roofStatus+'</span>'+
    (!movingRoof&&t.roofClosed?'<button class="scene-open-roof" data-action="open-warehouse">'+sceneIcon('openRoof')+'打开屋顶</button>':''))+
