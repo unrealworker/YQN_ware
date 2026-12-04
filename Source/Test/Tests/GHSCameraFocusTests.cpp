@@ -8,6 +8,7 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "SceneView.h"
+#include "SceneViewExtension.h"
 #include "GHSAutomationTestFlags.h"
 
 namespace GHSCameraFocusTests
@@ -401,6 +402,45 @@ bool FGHSCameraOrthographicPlan::RunTest(const FString&)
     TestTrue(TEXT("Exact previous perspective pose restored"),After.Pivot.Equals(Before.Pivot,.01)&&
         After.Rotation.Equals(Before.Rotation,.01)&&After.SocketOffset.Equals(Before.SocketOffset,.01)&&
         FMath::IsNearlyEqual(After.Distance,Before.Distance,.01f)&&After.ObjectPivot==Before.ObjectPivot);
+    return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGHSCameraPlanShadows,
+    "GHS.WarehouseCamera.Plan.ShadowsFollowOnlyTheWarehousePlan", GHSCameraFocusTests::Flags)
+bool FGHSCameraPlanShadows::RunTest(const FString&)
+{
+    GHSCameraFocusTests::FFixture F;
+    if (!TestNotNull(TEXT("Camera"), F.Camera)) return false;
+    const FSceneViewExtensionContext Context(F.World->Scene);
+    const auto OtherExtensions = GEngine->ViewExtensions->GatherActiveExtensions(Context);
+    auto DrawFlags = [&](const AActor* Target, bool bSceneCapture)
+    {
+        FEngineShowFlags Flags(ESFIM_Game);
+        Flags.SetDynamicShadows(true);
+        Flags.SetAmbientOcclusion(true);
+        FSceneViewFamilyContext Family(FSceneViewFamily::ConstructionValues(nullptr, F.World->Scene, Flags));
+        FMinimalViewInfo CameraView;
+        F.Camera->CalcCamera(0.f, CameraView);
+        FSceneViewInitOptions Options;
+        Options.ViewFamily = &Family;
+        Options.ViewActor = Target;
+        Options.bIsSceneCapture = bSceneCapture;
+        Options.SetViewRectangle(FIntRect(0, 0, 1600, 900));
+        Options.ViewRotationMatrix = FMatrix::Identity;
+        Options.ProjectionMatrix = CameraView.CalculateProjectionMatrix();
+        FSceneView View(Options);
+        for (const auto& Extension : GEngine->ViewExtensions->GatherActiveExtensions(Context))
+            if (!OtherExtensions.Contains(Extension)) Extension->SetupView(Family, View);
+        return Family.EngineShowFlags;
+    };
+    F.Camera->SetPlanView(true, FBox(FVector(-5000), FVector(5000)), {1600,900}, {0,0}, {1100,900});
+    const auto PlanFlags = DrawFlags(F.Camera, false);
+    TestFalse(TEXT("Plan disables cast shadows"), bool(PlanFlags.DynamicShadows));
+    TestFalse(TEXT("Plan disables ambient occlusion"), bool(PlanFlags.AmbientOcclusion));
+    TestTrue(TEXT("A different view target keeps its shadows"), bool(DrawFlags(nullptr, false).DynamicShadows));
+    TestTrue(TEXT("Scene captures keep their shadows"), bool(DrawFlags(F.Camera, true).DynamicShadows));
+    F.Camera->EndPlanView();
+    const auto PerspectiveFlags = DrawFlags(F.Camera, false);
+    TestTrue(TEXT("Perspective keeps its shadows and occlusion"), PerspectiveFlags.DynamicShadows && PerspectiveFlags.AmbientOcclusion);
     return true;
 }
 #endif

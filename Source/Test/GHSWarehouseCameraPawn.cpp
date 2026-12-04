@@ -2,6 +2,11 @@
 #include "GHSWarehousePlayerController.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "EngineUtils.h"
+#include "SceneView.h"
+#include "SceneViewExtension.h"
 
 namespace
 {
@@ -9,6 +14,35 @@ namespace
     bool Finite(FVector V) { return FMath::IsFinite(V.X) && FMath::IsFinite(V.Y) && FMath::IsFinite(V.Z); }
     bool Finite(FRotator R) { return FMath::IsFinite(R.Pitch) && FMath::IsFinite(R.Yaw) && FMath::IsFinite(R.Roll); }
     float FlightEase(float T) { T=FMath::Clamp(T,0.f,1.f); return T*T*T*(10.f+T*(-15.f+6.f*T)); }
+
+    class FWarehousePlanLighting final : public FWorldSceneViewExtension
+    {
+    public:
+        FWarehousePlanLighting(const FAutoRegister& Register, const AGHSWarehouseCameraPawn& Camera)
+            : FWorldSceneViewExtension(Register, Camera.GetWorld()), CameraId(Camera.GetUniqueID()) {}
+
+        void SetupView(FSceneViewFamily& Family, FSceneView& View) override
+        {
+            if (View.ViewActor.ActorUniqueId != CameraId || View.IsPerspectiveProjection() || View.bIsSceneCapture)
+                return;
+
+            // These flags belong to this draw, leaving the viewport's configured 3D lighting intact.
+            FEngineShowFlags& Flags = Family.EngineShowFlags;
+            Flags.SetDynamicShadows(false);
+            Flags.SetContactShadows(false);
+            Flags.SetCapsuleShadows(false);
+            Flags.SetRayTracedDistanceFieldShadows(false);
+            Flags.SetAmbientOcclusion(false);
+            Flags.SetScreenSpaceAO(false);
+            Flags.SetDistanceFieldAO(false);
+            Flags.SetLumenShortRangeAmbientOcclusion(false);
+            // UE finalizes this value from the viewport flags before invoking SetupView.
+            View.FinalPostProcessSettings.AmbientOcclusionIntensity = 0.f;
+        }
+
+    private:
+        const uint32 CameraId;
+    };
 }
 
 AGHSWarehouseCameraPawn::AGHSWarehouseCameraPawn()
@@ -118,8 +152,62 @@ double AGHSWarehouseCameraPawn::PlanWidthPerArmUnit() const
 
 void AGHSWarehouseCameraPawn::UpdatePlanWidth()
 {
-    if (IsPlanView())
-        WarehouseCamera->SetOrthoWidth(SpringArmComponent->TargetArmLength * PlanWidthPerArmUnit());
+    if (!IsPlanView()) return;
+    WarehouseCamera->SetOrthoWidth(SpringArmComponent->TargetArmLength * PlanWidthPerArmUnit());
+    int32 Width = 0, Height = 0;
+    if (const APlayerController* PC = Cast<APlayerController>(GetController()))
+        PC->GetViewportSize(Width, Height);
+    const double PixelWidth = Width > 0 ? Width : PlanViewport.X;
+    if (PixelWidth <= 0) return;
+
+    // Pallet deck pitch is about 13 cm. Resolve its thin gaps only in close-ups.
+    // Hysteresis keeps smooth wheel zoom from repeatedly rebuilding the same draw.
+    const double CmPerPixel = WarehouseCamera->OrthoWidth / PixelWidth;
+    SetPlanStorageDetail(CmPerPixel >= (bSimplifiedPlanStorage ? 1.5 : 2.5));
+}
+
+void AGHSWarehouseCameraPawn::CachePlanStorageMeshes()
+{
+    // Both warehouses have authored rack details and share the double-pallet assets.
+    for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+    {
+        TInlineComponentArray<UStaticMeshComponent*> Components(*It);
+        for (UStaticMeshComponent* Component : Components)
+        {
+            const UStaticMesh* Mesh = Component->GetStaticMesh();
+            if (!Mesh || Mesh->GetNumLODs() < 2) continue;
+            const FString Package = Mesh->GetOutermost()->GetName();
+            if (Package.StartsWith(TEXT("/Game/GHSZcoolSmartFactory/StorageCapacity/Meshes/SM_GHS_V2Rack_CAD24_")) ||
+                Package.StartsWith(TEXT("/Game/MPRWarehouse/InteriorCAD20261112/Meshes/SM_MPR_CADRack_")) ||
+                Package.StartsWith(TEXT("/Game/GHSZcoolSmartFactory/DoublePallet/Meshes/SM_GHS_Presentation_Cargo")))
+                PlanStorageLODs.Emplace(Component, Component->GetForcedLodModel());
+        }
+    }
+}
+
+void AGHSWarehouseCameraPawn::SetPlanStorageDetail(bool bUseSimplifiedMeshes)
+{
+    if (bSimplifiedPlanStorage == bUseSimplifiedMeshes) return;
+    bSimplifiedPlanStorage = bUseSimplifiedMeshes;
+    for (const auto& Entry : PlanStorageLODs)
+    {
+        if (UStaticMeshComponent* Component = Entry.Key.Get())
+            if (const UStaticMesh* Mesh = Component->GetStaticMesh())
+                Component->SetForcedLodModel(bUseSimplifiedMeshes ? Mesh->GetNumLODs() : Entry.Value);
+    }
+}
+
+void AGHSWarehouseCameraPawn::ReleasePlanStorageMeshes()
+{
+    SetPlanStorageDetail(false);
+    PlanStorageLODs.Reset();
+}
+
+void AGHSWarehouseCameraPawn::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+    ReleasePlanStorageMeshes();
+    PlanLighting.Reset();
+    Super::EndPlay(EndPlayReason);
 }
 
 void AGHSWarehouseCameraPawn::SetPlanView(bool bEnable, const FBox& WarehouseBounds,
@@ -134,12 +222,16 @@ void AGHSWarehouseCameraPawn::SetPlanView(bool bEnable, const FBox& WarehouseBou
         PerspectivePose = CaptureReplayPose();
         PerspectiveMaximumZoom = MaximumZoom;
         PlanBounds = WarehouseBounds;
+        CachePlanStorageMeshes();
         WarehouseCamera->SetProjectionMode(ECameraProjectionMode::Orthographic);
+        PlanLighting = FSceneViewExtensions::NewExtension<FWarehousePlanLighting>(*this);
         FrameOverview(ViewportSize, ScenePosition, SceneSize, 0.f);
     }
     else
     {
         WarehouseCamera->SetProjectionMode(ECameraProjectionMode::Perspective);
+        ReleasePlanStorageMeshes();
+        PlanLighting.Reset();
         MaximumZoom = PerspectiveMaximumZoom;
         RestoreReplayPose(PerspectivePose);
     }

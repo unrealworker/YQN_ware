@@ -112,6 +112,7 @@ public:
 
 protected:
     virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
     virtual FRotator Lag_GetTickDesiredRotation_Implementation(float DeltaTime) override;
 private:
     void ConfigureGroundRestrictions();
@@ -120,6 +121,12 @@ private:
     void UpdateFraming();
     double PlanWidthPerArmUnit() const;
     void UpdatePlanWidth();
+    void CachePlanStorageMeshes();
+    void SetPlanStorageDetail(bool bUseSimplifiedMeshes);
+    void ReleasePlanStorageMeshes();
+    TArray<TPair<TWeakObjectPtr<UStaticMeshComponent>, int32>> PlanStorageLODs;
+    bool bSimplifiedPlanStorage = false;
+    TSharedPtr<class ISceneViewExtension, ESPMode::ThreadSafe> PlanLighting;
     FBox PlanBounds = FBox(ForceInit);
     // Both warehouse CAD plans have their long side along X and their loading frontage on +Y.
     static constexpr float PlanYaw = -90.f;

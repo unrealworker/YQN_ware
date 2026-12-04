@@ -565,4 +565,44 @@ bool FGHSWarehouseInitialViewport::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGHSWarehousePlanStorageLOD,
+    "GHS.WarehouseCamera.Composition.PlanStorageLOD", GHSWarehouseCameraTests::Flags | EAutomationTestFlags::NonNullRHI)
+
+bool FGHSWarehousePlanStorageLOD::RunTest(const FString&)
+{
+    GHSWarehouseCameraTests::FFixture F;
+    if (!F.Check(*this)) return false;
+    const TCHAR* MeshPaths[] = {
+        TEXT("/Game/GHSZcoolSmartFactory/DoublePallet/Meshes/SM_GHS_Presentation_CargoMid"),
+        TEXT("/Game/GHSZcoolSmartFactory/DoublePallet/Meshes/SM_GHS_Presentation_CargoLow"),
+        TEXT("/Game/GHSZcoolSmartFactory/StorageCapacity/Meshes/SM_GHS_V2Rack_CAD24_A_Capacity"),
+        TEXT("/Game/MPRWarehouse/InteriorCAD20261112/Meshes/SM_MPR_CADRack_F16_W144_Standard")
+    };
+    TArray<UStaticMeshComponent*> Storage;
+    for (const TCHAR* Path : MeshPaths)
+    {
+        UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, Path);
+        if (!TestNotNull(Path, Mesh)) return false;
+        UStaticMeshComponent* Component = F.World->SpawnActor<AStaticMeshActor>()->GetStaticMeshComponent();
+        Component->SetMobility(EComponentMobility::Movable);
+        Component->SetStaticMesh(Mesh);
+        Component->SetForcedLodModel(1);
+        Storage.Add(Component);
+    }
+
+    const FVector2D View(1600, 900);
+    const FBox Bounds(FVector(-20000, -8000, 0), FVector(20000, 8000, 1500));
+    F.Pawn->SetPlanView(true, Bounds, View, FVector2D::ZeroVector, View);
+    for (auto* Component : Storage)
+        TestEqual(TEXT("Warehouse overview selects simplified geometry"), Component->GetForcedLodModel(), Component->GetStaticMesh()->GetNumLODs());
+    F.Pawn->FocusOnTarget(FVector::ZeroVector, 900.f, FRotator::ZeroRotator, View, View * .5, 0.f);
+    for (auto* Component : Storage)
+        TestEqual(TEXT("A close inspection restores resolved details"), Component->GetForcedLodModel(), 1);
+    F.Pawn->ResetOverview(true);
+    F.Pawn->EndPlanView();
+    for (auto* Component : Storage)
+        TestEqual(TEXT("3D restores the prior component override"), Component->GetForcedLodModel(), 1);
+    return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS
