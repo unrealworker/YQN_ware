@@ -524,7 +524,7 @@ void AGHSWarehouseCameraPawn::Tick(float DeltaSeconds)
 void AGHSWarehouseCameraPawn::UpdatePlanProxy(float DeltaSeconds)
 {
     APlayerController* PC = Cast<APlayerController>(GetController());
-    if (!bEnablePlanProxy || PlanProxyMethod < 1 || PlanProxyMethod > 2 || !IsPlanView() || !PC || !PC->IsLocalPlayerController())
+    if (!bEnablePlanProxy || !IsPlanView() || !PC || !PC->IsLocalPlayerController())
     {
         PlanProxy.Reset();
         return;
@@ -532,21 +532,13 @@ void AGHSWarehouseCameraPawn::UpdatePlanProxy(float DeltaSeconds)
     int32 Width = 0, Height = 0;
     PC->GetViewportSize(Width, Height);
     if (Width <= 0 || Height <= 0) return;
-    if (PlanProxy && PlanProxy->GetMethod() != PlanProxyMethod) PlanProxy.Reset();
-    if (!PlanProxy) PlanProxy = MakeShared<FGHSPlanProxy>(*GetWorld(), PlanProxyMethod);
+    if (!PlanProxy) PlanProxy = MakeShared<FGHSPlanProxy>(*GetWorld());
     PlanProxy->Update(WarehouseCamera->OrthoWidth / Width, PlanProxyNearCmPerPixel, PlanProxyFarCmPerPixel, DeltaSeconds);
-}
-
-void AGHSWarehouseCameraPawn::SetPlanProxyMethod(int32 Method)
-{
-    if (Method < 0 || Method > 2 || PlanProxyMethod == Method) return;
-    PlanProxy.Reset();
-    PlanProxyMethod = Method;
 }
 
 FString AGHSWarehouseCameraPawn::GetPlanProxyReport() const
 {
-    return PlanProxy ? PlanProxy->Report() : FString::Printf(TEXT("{\"active\":false,\"method\":%d,\"tileCount\":0,\"weight\":0,\"near\":0,\"blend\":0,\"simple\":0}"), PlanProxyMethod);
+    return PlanProxy ? PlanProxy->Report() : TEXT("{\"active\":false,\"weight\":0,\"near\":0,\"blend\":0,\"simple\":0}");
 }
 
 FRotator AGHSWarehouseCameraPawn::Lag_GetTickDesiredRotation_Implementation(float DeltaTime)

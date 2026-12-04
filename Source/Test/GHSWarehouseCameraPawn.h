@@ -29,11 +29,6 @@ public:
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Warehouse Camera|Plan")
     bool bEnablePlanProxy = true;
-    /** 0 original geometry, 1 simplified geometry, 2 baked plan with live inventory. */
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Warehouse Camera|Plan", meta=(ClampMin="0", ClampMax="2"))
-    int32 PlanProxyMethod = 2;
-    UFUNCTION(Exec, BlueprintCallable, Category="Warehouse Camera|Plan")
-    void SetPlanProxyMethod(int32 Method);
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Warehouse Camera|Plan", meta=(ClampMin="0", DisplayName="2D 原模型上限（厘米/像素）"))
     float PlanProxyNearCmPerPixel = 9.5f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Warehouse Camera|Plan", meta=(ClampMin="0", DisplayName="2D 简模下限（厘米/像素）"))
