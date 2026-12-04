@@ -4,6 +4,7 @@ Run with UnrealEditor-Cmd Test.uproject -ExecutePythonScript=<this file>.
 """
 import json
 from pathlib import Path
+import sys
 
 import unreal
 
@@ -56,11 +57,14 @@ def install(spec, editor):
 
 if __name__ == '__main__':
     root = Path(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()))
+    sys.path.insert(0, str(root / 'Scripts/ghs'))
+    from clean_floor_storage_faces import clean_floor
     specs = json.loads((root / 'SourceAssets/GHS/DoublePallet/double_pallet_storage.json').read_bytes())
     editor = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
     meshes = [install(spec, editor) for spec in specs['meshes']
               if spec['name'] in ('SM_GHS_Presentation_CargoLow', 'SM_GHS_Presentation_CargoMid')]
     assert len(meshes) == 2
     for asset in meshes:
+        assert all(row['after'] == 0 for row in clean_floor(asset))
         assert unreal.EditorAssetLibrary.save_loaded_asset(asset)
         unreal.log('Saved orthographic floor LOD on ' + asset.get_path_name())
