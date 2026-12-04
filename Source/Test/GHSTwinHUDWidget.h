@@ -22,6 +22,7 @@ class UGHSWarehouseRoofComponent;
 class UGHSOrderReplaySession;
 class FJsonObject;
 class FGHSInventoryApi;
+class FMPRFloorInventory;
 
 /** Native IME context remains owned by Slate; composition is never queried prematurely. */
 UCLASS()
@@ -153,6 +154,7 @@ protected:
     virtual int32 NativePaint(const FPaintArgs&, const FGeometry&, const FSlateRect&, FSlateWindowElementList&, int32, const FWidgetStyle&, bool) const override;
 private:
     TSharedPtr<FGHSInventoryApi> InventoryApi;
+    TSharedPtr<FMPRFloorInventory> MPRFloorInventory;
     void ReceiveInventoryResponse(const FString& Operation, const TSharedRef<FJsonObject>& Envelope);
     void PushSceneControls(const FString& Notice=TEXT(""),bool bForce=false);
     UGHSOrderReplaySession* ReplaySession() const;

@@ -52,8 +52,10 @@ def resolved_spec(specs,placement):
     return s
 
 
-def make(g,name,s,lod):
-    for role in (['Porcelain','Charcoal'] if s['id']=='Unresolved' else ROLES):g.data[name][role]
+def make(g,name,s,lod,*,include_design_loads=False):
+    roles = ['Porcelain', 'Charcoal'] if s['id']=='Unresolved' else (
+        ROLES if include_design_loads else ['Porcelain','Cobalt','Charcoal'])
+    for role in roles:g.data[name][role]
     w,d,h=s['outer_width_m'],s['depth_m'],s['frame_height_m']
     p=s['upright_section_m'];clear=s['clear_width_m'];skin=.005
     # Four open channel uprights: outside dimensions are source-CAD dimensions.
@@ -73,7 +75,8 @@ def make(g,name,s,lod):
             ys=(-d/2+p,d/2-p) if i%2==0 else (d/2-p,-d/2+p)
             bar(g,name,'Porcelain',(x,ys[0],za),(x,ys[1],zb),.022,.012)
         for z in (.1,h-.08):g.box(name,'Porcelain',(x,0,z),(.025,d-p*2,.025))
-    cargo=s.get('cargo');loads=[];fit_adjustments=[]
+    cargo=s.get('cargo') if include_design_loads else None
+    loads=[];fit_adjustments=[]
     for top,bottom,thickness in zip(s['beam_top_m'],s['beam_bottom_m'],s['beam_thickness_m']):
         assert abs(top-bottom-thickness)<.00001
         for sy in (-1,1):g.box(name,'Cobalt',(0,sy*(d/2-.0325),(top+bottom)/2),(clear,.065,thickness))
@@ -92,7 +95,7 @@ def make(g,name,s,lod):
                     presentation_height_m=fitted,reason='Source load envelope intersects next measured beam; preserve structural elevations and leave 5 mm clearance.'))
                 height=fitted
             loads.append((top,height,cargo))
-    if s.get('ground_cargo'):
+    if include_design_loads and s.get('ground_cargo'):
         ground=s['ground_cargo'];loads.append((ground['bottom_m'],ground['height_m'],ground))
     boxes=0;visual_cartons=0
     for bottom,height,c in loads:
@@ -143,7 +146,18 @@ def main():
         spec=resolved_spec(specs,r);resolved[name]=spec
         for lod in range(3):
             checks[name+('_LOD'+str(lod) if lod else '')]=make(g,name+('_LOD'+str(lod) if lod else ''),spec,lod)
-    raw=g.export(OUT,'MPR_CAD_Racks',dict(source_sha256=specs['source_sha256']))
+    # Preserve the CAD reference products. Active runtime FBXs live in their own source directory.
+    frame_dir=ROOT/'SourceAssets/MPR/inventory_frames'
+    stage=ROOT/'Saved/MPR/inventory_frames'
+    raw=g.export(stage,'MPR_CAD_Racks',dict(source_sha256=specs['source_sha256']))
+    frame_dir.mkdir(parents=True,exist_ok=True)
+    for row in raw['meshes']:
+        if 'FUnresolved' in row['name']:
+            row['fbx']=(OUT/(row['name']+'.fbx')).relative_to(ROOT).as_posix()
+            continue
+        frame_file=frame_dir/(row['name']+'.fbx')
+        frame_file.write_bytes((ROOT/row['fbx']).read_bytes())
+        row['fbx']=frame_file.relative_to(ROOT).as_posix()
     all_meshes={r['name']:r for r in raw['meshes']};records=[]
     for name in sorted(unique):
         row=all_meshes[name];lods=[all_meshes[name+'_LOD'+str(i)] for i in (1,2)]
@@ -167,12 +181,10 @@ def main():
         readbacks.append(dict(name=name,maximum_bounds_error_m=error,slots=len(row['material_roles'])))
         bpy.data.objects.remove(obj,do_unlink=True)
     manifest=dict(schema_version=1,source_sha256=specs['source_sha256'],meshes=records,
-        material_style='Existing GHS small-carton geometry rules and industrial blue/white material assets; no global material edits.',
-        cargo_provenance=PROVENANCE,
-        manufacturing_detail_assumptions=['5 mm channel wall, 22x12 mm side braces, 12 mm bearing deck; source only defines frame envelope.',
-            'Pallet construction inside CAD load envelope is illustrative; 192-inch load column count repeats original cargo pitch.'],
+        material_style='Existing rack frame, beam and base materials. Inventory starts empty.',
+        manufacturing_detail_assumptions=['5 mm channel wall, 22x12 mm side braces, 12 mm bearing deck; source only defines frame envelope.'],
         validation=dict(success=True,mesh_variants=len(records),fbx_readback=readbacks,checks=checks))
-    (OUT/'mesh_manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding='utf8')
+    (frame_dir/'mesh_manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding='utf8')
     print('MPR_CAD_RACKS_COMPLETE '+str(len(records)))
 
 

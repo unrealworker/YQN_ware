@@ -1,0 +1,2817 @@
+{
+  "schema_version": 1,
+  "source_sha256": "c316aafe183162c5bef636885b59cc1000c3eecf50d8be645490b4716c6af863",
+  "meshes": [
+    {
+      "name": "SM_MPR_CADRack_F16_W144_Passage",
+      "fbx": "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F16_W144_Passage.fbx",
+      "material_roles": [
+        "Porcelain",
+        "Cobalt",
+        "Charcoal"
+      ],
+      "bounds_m": [
+        [
+          -1.905,
+          1.905
+        ],
+        [
+          -0.5334,
+          0.5334
+        ],
+        [
+          0.0,
+          9.154
+        ]
+      ],
+      "vertices": 480,
+      "triangles": 720,
+      "cargo_envelopes": 0,
+      "visual_cartons": 0,
+      "beam_levels": 4,
+      "frame_dimensions_m": [
+        3.81,
+        1.0668,
+        9.154
+      ],
+      "measured_beam_top_m": [
+        6.8616,
+        7.3696,
+        7.8776,
+        8.3856
+      ],
+      "measured_beam_bottom_m": [
+        6.7854,
+        7.2934,
+        7.8014,
+        8.3094
+      ],
+      "passage_clear_height_m": 6.7854,
+      "inferred_passage": true,
+      "crossing_beams_present": true,
+      "presentation_fit_adjustments": [],
+      "sha256": "c7718ebf4847285dc869ae6cb2bf769fdeaec29c407cdb8b29d3c3d5d680176f",
+      "lod_files": [
+        "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F16_W144_Passage_LOD1.fbx",
+        "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F16_W144_Passage_LOD2.fbx"
+      ],
+      "lod_triangles": [
+        720,
+        384,
+        384
+      ],
+      "lod_screen_sizes": [
+        1.0,
+        0.18,
+        0.055
+      ],
+      "source_family": "16",
+      "width_inches": 144,
+      "passage_variant": true
+    },
+    {
+      "name": "SM_MPR_CADRack_F16_W144_Standard",
+      "fbx": "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F16_W144_Standard.fbx",
+      "material_roles": [
+        "Porcelain",
+        "Cobalt",
+        "Charcoal"
+      ],
+      "bounds_m": [
+        [
+          -1.905,
+          1.905
+        ],
+        [
+          -0.5334,
+          0.5334
+        ],
+        [
+          0.0,
+          9.154
+        ]
+      ],
+      "vertices": 1056,
+      "triangles": 1584,
+      "cargo_envelopes": 0,
+      "visual_cartons": 0,
+      "beam_levels": 16,
+      "frame_dimensions_m": [
+        3.81,
+        1.0668,
+        9.154
+      ],
+      "measured_beam_top_m": [
+        0.7656,
+        1.2736,
+        1.7816,
+        2.2896,
+        2.7976,
+        3.3056,
+        3.8136,
+        4.3216,
+        4.8296,
+        5.3376,
+        5.8456,
+        6.3536,
+        6.8616,
+        7.3696,
+        7.8776,
+        8.3856
+      ],
+      "measured_beam_bottom_m": [
+        0.6894,
+        1.1974,
+        1.7054,
+        2.2134,
+        2.7214,
+        3.2294,
+        3.7374,
+        4.2454,
+        4.7534,
+        5.2614,
+        5.7694,
+        6.2774,
+        6.7854,
+        7.2934,
+        7.8014,
+        8.3094
+      ],
+      "passage_clear_height_m": null,
+      "inferred_passage": false,
+      "crossing_beams_present": true,
+      "presentation_fit_adjustments": [],
+      "sha256": "c44490d0b81282fc9f619cf15b1f1dd566057c6972a9fa725f8b31a57f039603",
+      "lod_files": [
+        "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F16_W144_Standard_LOD1.fbx",
+        "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F16_W144_Standard_LOD2.fbx"
+      ],
+      "lod_triangles": [
+        1584,
+        816,
+        816
+      ],
+      "lod_screen_sizes": [
+        1.0,
+        0.18,
+        0.055
+      ],
+      "source_family": "16",
+      "width_inches": 144,
+      "passage_variant": false
+    },
+    {
+      "name": "SM_MPR_CADRack_F16_W192_Passage",
+      "fbx": "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F16_W192_Passage.fbx",
+      "material_roles": [
+        "Porcelain",
+        "Cobalt",
+        "Charcoal"
+      ],
+      "bounds_m": [
+        [
+          -2.5146,
+          2.5146
+        ],
+        [
+          -0.5334,
+          0.5334
+        ],
+        [
+          0.0,
+          9.154
+        ]
+      ],
+      "vertices": 480,
+      "triangles": 720,
+      "cargo_envelopes": 0,
+      "visual_cartons": 0,
+      "beam_levels": 4,
+      "frame_dimensions_m": [
+        5.0292,
+        1.0668,
+        9.154
+      ],
+      "measured_beam_top_m": [
+        6.8616,
+        7.3696,
+        7.8776,
+        8.3856
+      ],
+      "measured_beam_bottom_m": [
+        6.7854,
+        7.2934,
+        7.8014,
+        8.3094
+      ],
+      "passage_clear_height_m": 6.7854,
+      "inferred_passage": true,
+      "crossing_beams_present": true,
+      "presentation_fit_adjustments": [],
+      "sha256": "0c0195e89b0fcf4fe75c6aafb45beaae3c5ff0a7f29067df3b8903a6af4b178d",
+      "lod_files": [
+        "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F16_W192_Passage_LOD1.fbx",
+        "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F16_W192_Passage_LOD2.fbx"
+      ],
+      "lod_triangles": [
+        720,
+        384,
+        384
+      ],
+      "lod_screen_sizes": [
+        1.0,
+        0.18,
+        0.055
+      ],
+      "source_family": "16",
+      "width_inches": 192,
+      "passage_variant": true
+    },
+    {
+      "name": "SM_MPR_CADRack_F17P1_W144_Standard",
+      "fbx": "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F17P1_W144_Standard.fbx",
+      "material_roles": [
+        "Porcelain",
+        "Cobalt",
+        "Charcoal"
+      ],
+      "bounds_m": [
+        [
+          -1.905,
+          1.905
+        ],
+        [
+          -0.5334,
+          0.5334
+        ],
+        [
+          0.0,
+          9.154
+        ]
+      ],
+      "vertices": 1104,
+      "triangles": 1656,
+      "cargo_envelopes": 0,
+      "visual_cartons": 0,
+      "beam_levels": 17,
+      "frame_dimensions_m": [
+        3.81,
+        1.0668,
+        9.154
+      ],
+      "measured_beam_top_m": [
+        1.629198,
+        2.086398,
+        2.543598,
+        3.000798,
+        3.457998,
+        3.915198,
+        4.372398,
+        4.829598,
+        5.286798,
+        5.743998,
+        6.201198,
+        6.658398,
+        7.115598,
+        7.572798,
+        8.029998,
+        8.487198,
+        8.944398
+      ],
+      "measured_beam_bottom_m": [
+        1.552998,
+        2.010198,
+        2.467398,
+        2.924598,
+        3.381798,
+        3.838998,
+        4.296198,
+        4.753398,
+        5.210598,
+        5.667798,
+        6.124998,
+        6.582198,
+        7.039398,
+        7.496598,
+        7.953798,
+        8.410998,
+        8.868198
+      ],
+      "passage_clear_height_m": null,
+      "inferred_passage": false,
+      "crossing_beams_present": true,
+      "presentation_fit_adjustments": [],
+      "sha256": "86f28eb134666239b5354f30de074144af4cf90a79560fadfb273b8312723908",
+      "lod_files": [
+        "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F17P1_W144_Standard_LOD1.fbx",
+        "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F17P1_W144_Standard_LOD2.fbx"
+      ],
+      "lod_triangles": [
+        1656,
+        852,
+        852
+      ],
+      "lod_screen_sizes": [
+        1.0,
+        0.18,
+        0.055
+      ],
+      "source_family": "17+1",
+      "width_inches": 144,
+      "passage_variant": false
+    },
+    {
+      "name": "SM_MPR_CADRack_F17P1_W192_Passage",
+      "fbx": "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F17P1_W192_Passage.fbx",
+      "material_roles": [
+        "Porcelain",
+        "Cobalt",
+        "Charcoal"
+      ],
+      "bounds_m": [
+        [
+          -2.5146,
+          2.5146
+        ],
+        [
+          -0.5334,
+          0.5334
+        ],
+        [
+          0.0,
+          9.154
+        ]
+      ],
+      "vertices": 816,
+      "triangles": 1224,
+      "cargo_envelopes": 0,
+      "visual_cartons": 0,
+      "beam_levels": 11,
+      "frame_dimensions_m": [
+        5.0292,
+        1.0668,
+        9.154
+      ],
+      "measured_beam_top_m": [
+        4.372264,
+        4.829464,
+        5.286664,
+        5.743864,
+        6.201064,
+        6.658264,
+        7.115464,
+        7.572664,
+        8.029864,
+        8.487064,
+        8.944264
+      ],
+      "measured_beam_bottom_m": [
+        4.296064,
+        4.753264,
+        5.210464,
+        5.667664,
+        6.124864,
+        6.582064,
+        7.039264,
+        7.496464,
+        7.953664,
+        8.410864,
+        8.868064
+      ],
+      "passage_clear_height_m": 4.296064,
+      "inferred_passage": false,
+      "crossing_beams_present": true,
+      "presentation_fit_adjustments": [],
+      "sha256": "a3236436e0b2092c9f7be0fbbcd493868596482e2f5228c437cc59343bdbfd31",
+      "lod_files": [
+        "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F17P1_W192_Passage_LOD1.fbx",
+        "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F17P1_W192_Passage_LOD2.fbx"
+      ],
+      "lod_triangles": [
+        1224,
+        636,
+        636
+      ],
+      "lod_screen_sizes": [
+        1.0,
+        0.18,
+        0.055
+      ],
+      "source_family": "17+1",
+      "width_inches": 192,
+      "passage_variant": true
+    },
+    {
+      "name": "SM_MPR_CADRack_F20_W144_Passage",
+      "fbx": "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F20_W144_Passage.fbx",
+      "material_roles": [
+        "Porcelain",
+        "Cobalt",
+        "Charcoal"
+      ],
+      "bounds_m": [
+        [
+          -1.905,
+          1.905
+        ],
+        [
+          -0.5334,
+          0.5334
+        ],
+        [
+          0.0,
+          9.154
+        ]
+      ],
+      "vertices": 720,
+      "triangles": 1080,
+      "cargo_envelopes": 0,
+      "visual_cartons": 0,
+      "beam_levels": 9,
+      "frame_dimensions_m": [
+        3.81,
+        1.0668,
+        9.154
+      ],
+      "measured_beam_top_m": [
+        5.286663,
+        5.743863,
+        6.201063,
+        6.658263,
+        7.115463,
+        7.572663,
+        8.029863,
+        8.487063,
+        8.944263
+      ],
+      "measured_beam_bottom_m": [
+        5.210463,
+        5.667663,
+        6.124863,
+        6.582063,
+        7.039263,
+        7.496463,
+        7.953663,
+        8.410863,
+        8.868063
+      ],
+      "passage_clear_height_m": 5.210463,
+      "inferred_passage": false,
+      "crossing_beams_present": true,
+      "presentation_fit_adjustments": [],
+      "sha256": "15981a8f21a382a548af56e346f1d0c7f613ce793fff74a1e89f7decb01f5bd8",
+      "lod_files": [
+        "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F20_W144_Passage_LOD1.fbx",
+        "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F20_W144_Passage_LOD2.fbx"
+      ],
+      "lod_triangles": [
+        1080,
+        564,
+        564
+      ],
+      "lod_screen_sizes": [
+        1.0,
+        0.18,
+        0.055
+      ],
+      "source_family": "20",
+      "width_inches": 144,
+      "passage_variant": true
+    },
+    {
+      "name": "SM_MPR_CADRack_F20_W144_Standard",
+      "fbx": "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F20_W144_Standard.fbx",
+      "material_roles": [
+        "Porcelain",
+        "Cobalt",
+        "Charcoal"
+      ],
+      "bounds_m": [
+        [
+          -1.905,
+          1.905
+        ],
+        [
+          -0.5334,
+          0.5334
+        ],
+        [
+          0.0,
+          9.154
+        ]
+      ],
+      "vertices": 1248,
+      "triangles": 1872,
+      "cargo_envelopes": 0,
+      "visual_cartons": 0,
+      "beam_levels": 20,
+      "frame_dimensions_m": [
+        3.81,
+        1.0668,
+        9.154
+      ],
+      "measured_beam_top_m": [
+        0.2576,
+        0.7148,
+        1.172,
+        1.6292,
+        2.0864,
+        2.5436,
+        3.0008,
+        3.458,
+        3.9152,
+        4.3724,
+        4.8296,
+        5.2868,
+        5.744,
+        6.2012,
+        6.6584,
+        7.1156,
+        7.5728,
+        8.03,
+        8.4872,
+        8.9444
+      ],
+      "measured_beam_bottom_m": [
+        0.1814,
+        0.6386,
+        1.0958,
+        1.553,
+        2.0102,
+        2.4674,
+        2.9246,
+        3.3818,
+        3.839,
+        4.2962,
+        4.7534,
+        5.2106,
+        5.6678,
+        6.125,
+        6.5822,
+        7.0394,
+        7.4966,
+        7.9538,
+        8.411,
+        8.8682
+      ],
+      "passage_clear_height_m": null,
+      "inferred_passage": false,
+      "crossing_beams_present": true,
+      "presentation_fit_adjustments": [],
+      "sha256": "50a03c627417e140ac2ccba18abfb0c5da953b7917d9ed029c1e96846f60f271",
+      "lod_files": [
+        "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F20_W144_Standard_LOD1.fbx",
+        "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F20_W144_Standard_LOD2.fbx"
+      ],
+      "lod_triangles": [
+        1872,
+        960,
+        960
+      ],
+      "lod_screen_sizes": [
+        1.0,
+        0.18,
+        0.055
+      ],
+      "source_family": "20",
+      "width_inches": 144,
+      "passage_variant": false
+    },
+    {
+      "name": "SM_MPR_CADRack_F5_W144_Standard",
+      "fbx": "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F5_W144_Standard.fbx",
+      "material_roles": [
+        "Porcelain",
+        "Cobalt",
+        "Charcoal"
+      ],
+      "bounds_m": [
+        [
+          -1.905,
+          1.905
+        ],
+        [
+          -0.5334,
+          0.5334
+        ],
+        [
+          0.0,
+          9.154
+        ]
+      ],
+      "vertices": 480,
+      "triangles": 720,
+      "cargo_envelopes": 0,
+      "visual_cartons": 0,
+      "beam_levels": 4,
+      "frame_dimensions_m": [
+        3.81,
+        1.0668,
+        9.154
+      ],
+      "measured_beam_top_m": [
+        2.198001,
+        4.382401,
+        6.566801,
+        8.751201
+      ],
+      "measured_beam_bottom_m": [
+        2.045601,
+        4.230001,
+        6.414401,
+        8.598801
+      ],
+      "passage_clear_height_m": null,
+      "inferred_passage": false,
+      "crossing_beams_present": true,
+      "presentation_fit_adjustments": [],
+      "sha256": "3533cd22f014234f7c007a69cc005324e1819638731da9a69d6433449f015b70",
+      "lod_files": [
+        "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F5_W144_Standard_LOD1.fbx",
+        "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F5_W144_Standard_LOD2.fbx"
+      ],
+      "lod_triangles": [
+        720,
+        384,
+        384
+      ],
+      "lod_screen_sizes": [
+        1.0,
+        0.18,
+        0.055
+      ],
+      "source_family": "5",
+      "width_inches": 144,
+      "passage_variant": false
+    },
+    {
+      "name": "SM_MPR_CADRack_F5_W192_Passage",
+      "fbx": "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F5_W192_Passage.fbx",
+      "material_roles": [
+        "Porcelain",
+        "Cobalt",
+        "Charcoal"
+      ],
+      "bounds_m": [
+        [
+          -2.5146,
+          2.5146
+        ],
+        [
+          -0.5334,
+          0.5334
+        ],
+        [
+          0.0,
+          9.154
+        ]
+      ],
+      "vertices": 384,
+      "triangles": 576,
+      "cargo_envelopes": 0,
+      "visual_cartons": 0,
+      "beam_levels": 2,
+      "frame_dimensions_m": [
+        5.0292,
+        1.0668,
+        9.154
+      ],
+      "measured_beam_top_m": [
+        6.566801,
+        8.751201
+      ],
+      "measured_beam_bottom_m": [
+        6.414401,
+        8.598801
+      ],
+      "passage_clear_height_m": 6.414401,
+      "inferred_passage": false,
+      "crossing_beams_present": true,
+      "presentation_fit_adjustments": [],
+      "sha256": "d770474635c2c80cb6afc1bff9cfabd21886bccd5f2d36edeb3b807343a52077",
+      "lod_files": [
+        "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F5_W192_Passage_LOD1.fbx",
+        "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F5_W192_Passage_LOD2.fbx"
+      ],
+      "lod_triangles": [
+        576,
+        312,
+        312
+      ],
+      "lod_screen_sizes": [
+        1.0,
+        0.18,
+        0.055
+      ],
+      "source_family": "5",
+      "width_inches": 192,
+      "passage_variant": true
+    },
+    {
+      "name": "SM_MPR_CADRack_F7_W144_Passage",
+      "fbx": "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F7_W144_Passage.fbx",
+      "material_roles": [
+        "Porcelain",
+        "Cobalt",
+        "Charcoal"
+      ],
+      "bounds_m": [
+        [
+          -1.905,
+          1.905
+        ],
+        [
+          -0.5334,
+          0.5334
+        ],
+        [
+          0.0,
+          9.154
+        ]
+      ],
+      "vertices": 384,
+      "triangles": 576,
+      "cargo_envelopes": 0,
+      "visual_cartons": 0,
+      "beam_levels": 2,
+      "frame_dimensions_m": [
+        3.81,
+        1.0668,
+        9.154
+      ],
+      "measured_beam_top_m": [
+        6.566801,
+        8.751201
+      ],
+      "measured_beam_bottom_m": [
+        6.414401,
+        8.598801
+      ],
+      "passage_clear_height_m": 6.414401,
+      "inferred_passage": false,
+      "crossing_beams_present": true,
+      "presentation_fit_adjustments": [],
+      "sha256": "36ea47d2eaa71b53387450fede00936f7298ddaa84e9120f301b4d341709c264",
+      "lod_files": [
+        "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F7_W144_Passage_LOD1.fbx",
+        "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F7_W144_Passage_LOD2.fbx"
+      ],
+      "lod_triangles": [
+        576,
+        312,
+        312
+      ],
+      "lod_screen_sizes": [
+        1.0,
+        0.18,
+        0.055
+      ],
+      "source_family": "7",
+      "width_inches": 144,
+      "passage_variant": true
+    },
+    {
+      "name": "SM_MPR_CADRack_F7_W144_Standard",
+      "fbx": "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F7_W144_Standard.fbx",
+      "material_roles": [
+        "Porcelain",
+        "Cobalt",
+        "Charcoal"
+      ],
+      "bounds_m": [
+        [
+          -1.905,
+          1.905
+        ],
+        [
+          -0.5334,
+          0.5334
+        ],
+        [
+          0.0,
+          9.154
+        ]
+      ],
+      "vertices": 576,
+      "triangles": 864,
+      "cargo_envelopes": 0,
+      "visual_cartons": 0,
+      "beam_levels": 6,
+      "frame_dimensions_m": [
+        3.81,
+        1.0668,
+        9.154
+      ],
+      "measured_beam_top_m": [
+        0.838199,
+        1.498599,
+        2.198001,
+        4.382401,
+        6.566801,
+        8.751201
+      ],
+      "measured_beam_bottom_m": [
+        0.736599,
+        1.396999,
+        2.045601,
+        4.230001,
+        6.414401,
+        8.598801
+      ],
+      "passage_clear_height_m": null,
+      "inferred_passage": false,
+      "crossing_beams_present": true,
+      "presentation_fit_adjustments": [],
+      "sha256": "f5212fc67ee65ffab41e8905dfff8c702748c022ccfb23a023f4c71680cd2da2",
+      "lod_files": [
+        "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F7_W144_Standard_LOD1.fbx",
+        "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F7_W144_Standard_LOD2.fbx"
+      ],
+      "lod_triangles": [
+        864,
+        456,
+        456
+      ],
+      "lod_screen_sizes": [
+        1.0,
+        0.18,
+        0.055
+      ],
+      "source_family": "7",
+      "width_inches": 144,
+      "passage_variant": false
+    },
+    {
+      "name": "SM_MPR_CADRack_F7_W192_Passage",
+      "fbx": "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F7_W192_Passage.fbx",
+      "material_roles": [
+        "Porcelain",
+        "Cobalt",
+        "Charcoal"
+      ],
+      "bounds_m": [
+        [
+          -2.5146,
+          2.5146
+        ],
+        [
+          -0.5334,
+          0.5334
+        ],
+        [
+          0.0,
+          9.154
+        ]
+      ],
+      "vertices": 384,
+      "triangles": 576,
+      "cargo_envelopes": 0,
+      "visual_cartons": 0,
+      "beam_levels": 2,
+      "frame_dimensions_m": [
+        5.0292,
+        1.0668,
+        9.154
+      ],
+      "measured_beam_top_m": [
+        6.566801,
+        8.751201
+      ],
+      "measured_beam_bottom_m": [
+        6.414401,
+        8.598801
+      ],
+      "passage_clear_height_m": 6.414401,
+      "inferred_passage": false,
+      "crossing_beams_present": true,
+      "presentation_fit_adjustments": [],
+      "sha256": "b6f5a4715967122d1280c2e9134f80743f32ee246358d8a2328986123dfead71",
+      "lod_files": [
+        "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F7_W192_Passage_LOD1.fbx",
+        "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F7_W192_Passage_LOD2.fbx"
+      ],
+      "lod_triangles": [
+        576,
+        312,
+        312
+      ],
+      "lod_screen_sizes": [
+        1.0,
+        0.18,
+        0.055
+      ],
+      "source_family": "7",
+      "width_inches": 192,
+      "passage_variant": true
+    },
+    {
+      "name": "SM_MPR_CADRack_F9_W144_Passage",
+      "fbx": "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F9_W144_Passage.fbx",
+      "material_roles": [
+        "Porcelain",
+        "Cobalt",
+        "Charcoal"
+      ],
+      "bounds_m": [
+        [
+          -1.905,
+          1.905
+        ],
+        [
+          -0.5334,
+          0.5334
+        ],
+        [
+          0.0,
+          9.154
+        ]
+      ],
+      "vertices": 528,
+      "triangles": 792,
+      "cargo_envelopes": 0,
+      "visual_cartons": 0,
+      "beam_levels": 5,
+      "frame_dimensions_m": [
+        3.81,
+        1.0668,
+        9.154
+      ],
+      "measured_beam_top_m": [
+        4.610989,
+        5.703189,
+        6.795389,
+        7.887589,
+        8.979789
+      ],
+      "measured_beam_bottom_m": [
+        4.509389,
+        5.601589,
+        6.693789,
+        7.785989,
+        8.878189
+      ],
+      "passage_clear_height_m": 4.509389,
+      "inferred_passage": false,
+      "crossing_beams_present": true,
+      "presentation_fit_adjustments": [],
+      "sha256": "ee4304363d593e7a1a0224ca0d9e908ef905803303e6607547828a6b0d3365c0",
+      "lod_files": [
+        "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F9_W144_Passage_LOD1.fbx",
+        "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F9_W144_Passage_LOD2.fbx"
+      ],
+      "lod_triangles": [
+        792,
+        420,
+        420
+      ],
+      "lod_screen_sizes": [
+        1.0,
+        0.18,
+        0.055
+      ],
+      "source_family": "9",
+      "width_inches": 144,
+      "passage_variant": true
+    },
+    {
+      "name": "SM_MPR_CADRack_F9_W144_Standard",
+      "fbx": "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F9_W144_Standard.fbx",
+      "material_roles": [
+        "Porcelain",
+        "Cobalt",
+        "Charcoal"
+      ],
+      "bounds_m": [
+        [
+          -1.905,
+          1.905
+        ],
+        [
+          -0.5334,
+          0.5334
+        ],
+        [
+          0.0,
+          9.154
+        ]
+      ],
+      "vertices": 720,
+      "triangles": 1080,
+      "cargo_envelopes": 0,
+      "visual_cartons": 0,
+      "beam_levels": 9,
+      "frame_dimensions_m": [
+        3.81,
+        1.0668,
+        9.154
+      ],
+      "measured_beam_top_m": [
+        0.242189,
+        1.334389,
+        2.426589,
+        3.518789,
+        4.610989,
+        5.703189,
+        6.795389,
+        7.887589,
+        8.979789
+      ],
+      "measured_beam_bottom_m": [
+        0.140589,
+        1.232789,
+        2.324989,
+        3.417189,
+        4.509389,
+        5.601589,
+        6.693789,
+        7.785989,
+        8.878189
+      ],
+      "passage_clear_height_m": null,
+      "inferred_passage": false,
+      "crossing_beams_present": true,
+      "presentation_fit_adjustments": [],
+      "sha256": "1fe3c16cb1678b986822313ac7863a564f8905ee6fcaa6fcdc1c3628f25e087a",
+      "lod_files": [
+        "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F9_W144_Standard_LOD1.fbx",
+        "SourceAssets/MPR/inventory_frames/SM_MPR_CADRack_F9_W144_Standard_LOD2.fbx"
+      ],
+      "lod_triangles": [
+        1080,
+        564,
+        564
+      ],
+      "lod_screen_sizes": [
+        1.0,
+        0.18,
+        0.055
+      ],
+      "source_family": "9",
+      "width_inches": 144,
+      "passage_variant": false
+    },
+    {
+      "name": "SM_MPR_CADRack_FUnresolved_W144_Passage",
+      "fbx": "SourceAssets/MPR/interior_cad_20261112/racks/SM_MPR_CADRack_FUnresolved_W144_Passage.fbx",
+      "material_roles": [
+        "Porcelain",
+        "Charcoal"
+      ],
+      "bounds_m": [
+        [
+          -1.905,
+          1.905
+        ],
+        [
+          -0.5334,
+          0.5334
+        ],
+        [
+          0.0,
+          9.154
+        ]
+      ],
+      "vertices": 288,
+      "triangles": 432,
+      "cargo_envelopes": 0,
+      "visual_cartons": 0,
+      "beam_levels": 0,
+      "frame_dimensions_m": [
+        3.81,
+        1.0668,
+        9.154
+      ],
+      "measured_beam_top_m": [],
+      "measured_beam_bottom_m": [],
+      "passage_clear_height_m": 5.210463,
+      "inferred_passage": true,
+      "crossing_beams_present": false,
+      "presentation_fit_adjustments": [],
+      "sha256": "3625a84b5580acce97951407ed85bd256677dd9f95824431d70c6aa9efbc79e5",
+      "lod_files": [
+        "SourceAssets/MPR/interior_cad_20261112/racks/SM_MPR_CADRack_FUnresolved_W144_Passage_LOD1.fbx",
+        "SourceAssets/MPR/interior_cad_20261112/racks/SM_MPR_CADRack_FUnresolved_W144_Passage_LOD2.fbx"
+      ],
+      "lod_triangles": [
+        432,
+        240,
+        240
+      ],
+      "lod_screen_sizes": [
+        1.0,
+        0.18,
+        0.055
+      ],
+      "source_family": "Unresolved",
+      "width_inches": 144,
+      "passage_variant": true
+    }
+  ],
+  "material_style": "Existing rack frame, beam and base materials. Inventory starts empty.",
+  "manufacturing_detail_assumptions": [
+    "5 mm channel wall, 22x12 mm side braces, 12 mm bearing deck; source only defines frame envelope."
+  ],
+  "validation": {
+    "success": true,
+    "mesh_variants": 15,
+    "fbx_readback": [
+      {
+        "name": "SM_MPR_CADRack_F16_W144_Passage",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F16_W144_Passage_LOD1",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F16_W144_Passage_LOD2",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F16_W144_Standard",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F16_W144_Standard_LOD1",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F16_W144_Standard_LOD2",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F16_W192_Passage",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F16_W192_Passage_LOD1",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F16_W192_Passage_LOD2",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F17P1_W144_Standard",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F17P1_W144_Standard_LOD1",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F17P1_W144_Standard_LOD2",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F17P1_W192_Passage",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F17P1_W192_Passage_LOD1",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F17P1_W192_Passage_LOD2",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F20_W144_Passage",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F20_W144_Passage_LOD1",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F20_W144_Passage_LOD2",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F20_W144_Standard",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F20_W144_Standard_LOD1",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F20_W144_Standard_LOD2",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F5_W144_Standard",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F5_W144_Standard_LOD1",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F5_W144_Standard_LOD2",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F5_W192_Passage",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F5_W192_Passage_LOD1",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F5_W192_Passage_LOD2",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F7_W144_Passage",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F7_W144_Passage_LOD1",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F7_W144_Passage_LOD2",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F7_W144_Standard",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F7_W144_Standard_LOD1",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F7_W144_Standard_LOD2",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F7_W192_Passage",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F7_W192_Passage_LOD1",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F7_W192_Passage_LOD2",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F9_W144_Passage",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F9_W144_Passage_LOD1",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F9_W144_Passage_LOD2",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F9_W144_Standard",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F9_W144_Standard_LOD1",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_F9_W144_Standard_LOD2",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 3
+      },
+      {
+        "name": "SM_MPR_CADRack_FUnresolved_W144_Passage",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 2
+      },
+      {
+        "name": "SM_MPR_CADRack_FUnresolved_W144_Passage_LOD1",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 2
+      },
+      {
+        "name": "SM_MPR_CADRack_FUnresolved_W144_Passage_LOD2",
+        "maximum_bounds_error_m": 2.8228759774151513e-07,
+        "slots": 2
+      }
+    ],
+    "checks": {
+      "SM_MPR_CADRack_F16_W144_Passage": {
+        "cargo_envelopes": 0,
+        "visual_cartons": 0,
+        "beam_levels": 4,
+        "frame_dimensions_m": [
+          3.81,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          6.8616,
+          7.3696,
+          7.8776,
+          8.3856
+        ],
+        "measured_beam_bottom_m": [
+          6.7854,
+          7.2934,
+          7.8014,
+          8.3094
+        ],
+        "passage_clear_height_m": 6.7854,
+        "inferred_passage": true,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F16_W144_Passage_LOD1": {
+        "cargo_envelopes": 0,
+        "visual_cartons": 0,
+        "beam_levels": 4,
+        "frame_dimensions_m": [
+          3.81,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          6.8616,
+          7.3696,
+          7.8776,
+          8.3856
+        ],
+        "measured_beam_bottom_m": [
+          6.7854,
+          7.2934,
+          7.8014,
+          8.3094
+        ],
+        "passage_clear_height_m": 6.7854,
+        "inferred_passage": true,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F16_W144_Passage_LOD2": {
+        "cargo_envelopes": 0,
+        "visual_cartons": null,
+        "beam_levels": 4,
+        "frame_dimensions_m": [
+          3.81,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          6.8616,
+          7.3696,
+          7.8776,
+          8.3856
+        ],
+        "measured_beam_bottom_m": [
+          6.7854,
+          7.2934,
+          7.8014,
+          8.3094
+        ],
+        "passage_clear_height_m": 6.7854,
+        "inferred_passage": true,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F16_W144_Standard": {
+        "cargo_envelopes": 0,
+        "visual_cartons": 0,
+        "beam_levels": 16,
+        "frame_dimensions_m": [
+          3.81,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          0.7656,
+          1.2736,
+          1.7816,
+          2.2896,
+          2.7976,
+          3.3056,
+          3.8136,
+          4.3216,
+          4.8296,
+          5.3376,
+          5.8456,
+          6.3536,
+          6.8616,
+          7.3696,
+          7.8776,
+          8.3856
+        ],
+        "measured_beam_bottom_m": [
+          0.6894,
+          1.1974,
+          1.7054,
+          2.2134,
+          2.7214,
+          3.2294,
+          3.7374,
+          4.2454,
+          4.7534,
+          5.2614,
+          5.7694,
+          6.2774,
+          6.7854,
+          7.2934,
+          7.8014,
+          8.3094
+        ],
+        "passage_clear_height_m": null,
+        "inferred_passage": false,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F16_W144_Standard_LOD1": {
+        "cargo_envelopes": 0,
+        "visual_cartons": 0,
+        "beam_levels": 16,
+        "frame_dimensions_m": [
+          3.81,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          0.7656,
+          1.2736,
+          1.7816,
+          2.2896,
+          2.7976,
+          3.3056,
+          3.8136,
+          4.3216,
+          4.8296,
+          5.3376,
+          5.8456,
+          6.3536,
+          6.8616,
+          7.3696,
+          7.8776,
+          8.3856
+        ],
+        "measured_beam_bottom_m": [
+          0.6894,
+          1.1974,
+          1.7054,
+          2.2134,
+          2.7214,
+          3.2294,
+          3.7374,
+          4.2454,
+          4.7534,
+          5.2614,
+          5.7694,
+          6.2774,
+          6.7854,
+          7.2934,
+          7.8014,
+          8.3094
+        ],
+        "passage_clear_height_m": null,
+        "inferred_passage": false,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F16_W144_Standard_LOD2": {
+        "cargo_envelopes": 0,
+        "visual_cartons": null,
+        "beam_levels": 16,
+        "frame_dimensions_m": [
+          3.81,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          0.7656,
+          1.2736,
+          1.7816,
+          2.2896,
+          2.7976,
+          3.3056,
+          3.8136,
+          4.3216,
+          4.8296,
+          5.3376,
+          5.8456,
+          6.3536,
+          6.8616,
+          7.3696,
+          7.8776,
+          8.3856
+        ],
+        "measured_beam_bottom_m": [
+          0.6894,
+          1.1974,
+          1.7054,
+          2.2134,
+          2.7214,
+          3.2294,
+          3.7374,
+          4.2454,
+          4.7534,
+          5.2614,
+          5.7694,
+          6.2774,
+          6.7854,
+          7.2934,
+          7.8014,
+          8.3094
+        ],
+        "passage_clear_height_m": null,
+        "inferred_passage": false,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F16_W192_Passage": {
+        "cargo_envelopes": 0,
+        "visual_cartons": 0,
+        "beam_levels": 4,
+        "frame_dimensions_m": [
+          5.0292,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          6.8616,
+          7.3696,
+          7.8776,
+          8.3856
+        ],
+        "measured_beam_bottom_m": [
+          6.7854,
+          7.2934,
+          7.8014,
+          8.3094
+        ],
+        "passage_clear_height_m": 6.7854,
+        "inferred_passage": true,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F16_W192_Passage_LOD1": {
+        "cargo_envelopes": 0,
+        "visual_cartons": 0,
+        "beam_levels": 4,
+        "frame_dimensions_m": [
+          5.0292,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          6.8616,
+          7.3696,
+          7.8776,
+          8.3856
+        ],
+        "measured_beam_bottom_m": [
+          6.7854,
+          7.2934,
+          7.8014,
+          8.3094
+        ],
+        "passage_clear_height_m": 6.7854,
+        "inferred_passage": true,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F16_W192_Passage_LOD2": {
+        "cargo_envelopes": 0,
+        "visual_cartons": null,
+        "beam_levels": 4,
+        "frame_dimensions_m": [
+          5.0292,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          6.8616,
+          7.3696,
+          7.8776,
+          8.3856
+        ],
+        "measured_beam_bottom_m": [
+          6.7854,
+          7.2934,
+          7.8014,
+          8.3094
+        ],
+        "passage_clear_height_m": 6.7854,
+        "inferred_passage": true,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F17P1_W144_Standard": {
+        "cargo_envelopes": 0,
+        "visual_cartons": 0,
+        "beam_levels": 17,
+        "frame_dimensions_m": [
+          3.81,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          1.629198,
+          2.086398,
+          2.543598,
+          3.000798,
+          3.457998,
+          3.915198,
+          4.372398,
+          4.829598,
+          5.286798,
+          5.743998,
+          6.201198,
+          6.658398,
+          7.115598,
+          7.572798,
+          8.029998,
+          8.487198,
+          8.944398
+        ],
+        "measured_beam_bottom_m": [
+          1.552998,
+          2.010198,
+          2.467398,
+          2.924598,
+          3.381798,
+          3.838998,
+          4.296198,
+          4.753398,
+          5.210598,
+          5.667798,
+          6.124998,
+          6.582198,
+          7.039398,
+          7.496598,
+          7.953798,
+          8.410998,
+          8.868198
+        ],
+        "passage_clear_height_m": null,
+        "inferred_passage": false,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F17P1_W144_Standard_LOD1": {
+        "cargo_envelopes": 0,
+        "visual_cartons": 0,
+        "beam_levels": 17,
+        "frame_dimensions_m": [
+          3.81,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          1.629198,
+          2.086398,
+          2.543598,
+          3.000798,
+          3.457998,
+          3.915198,
+          4.372398,
+          4.829598,
+          5.286798,
+          5.743998,
+          6.201198,
+          6.658398,
+          7.115598,
+          7.572798,
+          8.029998,
+          8.487198,
+          8.944398
+        ],
+        "measured_beam_bottom_m": [
+          1.552998,
+          2.010198,
+          2.467398,
+          2.924598,
+          3.381798,
+          3.838998,
+          4.296198,
+          4.753398,
+          5.210598,
+          5.667798,
+          6.124998,
+          6.582198,
+          7.039398,
+          7.496598,
+          7.953798,
+          8.410998,
+          8.868198
+        ],
+        "passage_clear_height_m": null,
+        "inferred_passage": false,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F17P1_W144_Standard_LOD2": {
+        "cargo_envelopes": 0,
+        "visual_cartons": null,
+        "beam_levels": 17,
+        "frame_dimensions_m": [
+          3.81,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          1.629198,
+          2.086398,
+          2.543598,
+          3.000798,
+          3.457998,
+          3.915198,
+          4.372398,
+          4.829598,
+          5.286798,
+          5.743998,
+          6.201198,
+          6.658398,
+          7.115598,
+          7.572798,
+          8.029998,
+          8.487198,
+          8.944398
+        ],
+        "measured_beam_bottom_m": [
+          1.552998,
+          2.010198,
+          2.467398,
+          2.924598,
+          3.381798,
+          3.838998,
+          4.296198,
+          4.753398,
+          5.210598,
+          5.667798,
+          6.124998,
+          6.582198,
+          7.039398,
+          7.496598,
+          7.953798,
+          8.410998,
+          8.868198
+        ],
+        "passage_clear_height_m": null,
+        "inferred_passage": false,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F17P1_W192_Passage": {
+        "cargo_envelopes": 0,
+        "visual_cartons": 0,
+        "beam_levels": 11,
+        "frame_dimensions_m": [
+          5.0292,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          4.372264,
+          4.829464,
+          5.286664,
+          5.743864,
+          6.201064,
+          6.658264,
+          7.115464,
+          7.572664,
+          8.029864,
+          8.487064,
+          8.944264
+        ],
+        "measured_beam_bottom_m": [
+          4.296064,
+          4.753264,
+          5.210464,
+          5.667664,
+          6.124864,
+          6.582064,
+          7.039264,
+          7.496464,
+          7.953664,
+          8.410864,
+          8.868064
+        ],
+        "passage_clear_height_m": 4.296064,
+        "inferred_passage": false,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F17P1_W192_Passage_LOD1": {
+        "cargo_envelopes": 0,
+        "visual_cartons": 0,
+        "beam_levels": 11,
+        "frame_dimensions_m": [
+          5.0292,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          4.372264,
+          4.829464,
+          5.286664,
+          5.743864,
+          6.201064,
+          6.658264,
+          7.115464,
+          7.572664,
+          8.029864,
+          8.487064,
+          8.944264
+        ],
+        "measured_beam_bottom_m": [
+          4.296064,
+          4.753264,
+          5.210464,
+          5.667664,
+          6.124864,
+          6.582064,
+          7.039264,
+          7.496464,
+          7.953664,
+          8.410864,
+          8.868064
+        ],
+        "passage_clear_height_m": 4.296064,
+        "inferred_passage": false,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F17P1_W192_Passage_LOD2": {
+        "cargo_envelopes": 0,
+        "visual_cartons": null,
+        "beam_levels": 11,
+        "frame_dimensions_m": [
+          5.0292,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          4.372264,
+          4.829464,
+          5.286664,
+          5.743864,
+          6.201064,
+          6.658264,
+          7.115464,
+          7.572664,
+          8.029864,
+          8.487064,
+          8.944264
+        ],
+        "measured_beam_bottom_m": [
+          4.296064,
+          4.753264,
+          5.210464,
+          5.667664,
+          6.124864,
+          6.582064,
+          7.039264,
+          7.496464,
+          7.953664,
+          8.410864,
+          8.868064
+        ],
+        "passage_clear_height_m": 4.296064,
+        "inferred_passage": false,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F20_W144_Passage": {
+        "cargo_envelopes": 0,
+        "visual_cartons": 0,
+        "beam_levels": 9,
+        "frame_dimensions_m": [
+          3.81,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          5.286663,
+          5.743863,
+          6.201063,
+          6.658263,
+          7.115463,
+          7.572663,
+          8.029863,
+          8.487063,
+          8.944263
+        ],
+        "measured_beam_bottom_m": [
+          5.210463,
+          5.667663,
+          6.124863,
+          6.582063,
+          7.039263,
+          7.496463,
+          7.953663,
+          8.410863,
+          8.868063
+        ],
+        "passage_clear_height_m": 5.210463,
+        "inferred_passage": false,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F20_W144_Passage_LOD1": {
+        "cargo_envelopes": 0,
+        "visual_cartons": 0,
+        "beam_levels": 9,
+        "frame_dimensions_m": [
+          3.81,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          5.286663,
+          5.743863,
+          6.201063,
+          6.658263,
+          7.115463,
+          7.572663,
+          8.029863,
+          8.487063,
+          8.944263
+        ],
+        "measured_beam_bottom_m": [
+          5.210463,
+          5.667663,
+          6.124863,
+          6.582063,
+          7.039263,
+          7.496463,
+          7.953663,
+          8.410863,
+          8.868063
+        ],
+        "passage_clear_height_m": 5.210463,
+        "inferred_passage": false,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F20_W144_Passage_LOD2": {
+        "cargo_envelopes": 0,
+        "visual_cartons": null,
+        "beam_levels": 9,
+        "frame_dimensions_m": [
+          3.81,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          5.286663,
+          5.743863,
+          6.201063,
+          6.658263,
+          7.115463,
+          7.572663,
+          8.029863,
+          8.487063,
+          8.944263
+        ],
+        "measured_beam_bottom_m": [
+          5.210463,
+          5.667663,
+          6.124863,
+          6.582063,
+          7.039263,
+          7.496463,
+          7.953663,
+          8.410863,
+          8.868063
+        ],
+        "passage_clear_height_m": 5.210463,
+        "inferred_passage": false,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F20_W144_Standard": {
+        "cargo_envelopes": 0,
+        "visual_cartons": 0,
+        "beam_levels": 20,
+        "frame_dimensions_m": [
+          3.81,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          0.2576,
+          0.7148,
+          1.172,
+          1.6292,
+          2.0864,
+          2.5436,
+          3.0008,
+          3.458,
+          3.9152,
+          4.3724,
+          4.8296,
+          5.2868,
+          5.744,
+          6.2012,
+          6.6584,
+          7.1156,
+          7.5728,
+          8.03,
+          8.4872,
+          8.9444
+        ],
+        "measured_beam_bottom_m": [
+          0.1814,
+          0.6386,
+          1.0958,
+          1.553,
+          2.0102,
+          2.4674,
+          2.9246,
+          3.3818,
+          3.839,
+          4.2962,
+          4.7534,
+          5.2106,
+          5.6678,
+          6.125,
+          6.5822,
+          7.0394,
+          7.4966,
+          7.9538,
+          8.411,
+          8.8682
+        ],
+        "passage_clear_height_m": null,
+        "inferred_passage": false,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F20_W144_Standard_LOD1": {
+        "cargo_envelopes": 0,
+        "visual_cartons": 0,
+        "beam_levels": 20,
+        "frame_dimensions_m": [
+          3.81,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          0.2576,
+          0.7148,
+          1.172,
+          1.6292,
+          2.0864,
+          2.5436,
+          3.0008,
+          3.458,
+          3.9152,
+          4.3724,
+          4.8296,
+          5.2868,
+          5.744,
+          6.2012,
+          6.6584,
+          7.1156,
+          7.5728,
+          8.03,
+          8.4872,
+          8.9444
+        ],
+        "measured_beam_bottom_m": [
+          0.1814,
+          0.6386,
+          1.0958,
+          1.553,
+          2.0102,
+          2.4674,
+          2.9246,
+          3.3818,
+          3.839,
+          4.2962,
+          4.7534,
+          5.2106,
+          5.6678,
+          6.125,
+          6.5822,
+          7.0394,
+          7.4966,
+          7.9538,
+          8.411,
+          8.8682
+        ],
+        "passage_clear_height_m": null,
+        "inferred_passage": false,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F20_W144_Standard_LOD2": {
+        "cargo_envelopes": 0,
+        "visual_cartons": null,
+        "beam_levels": 20,
+        "frame_dimensions_m": [
+          3.81,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          0.2576,
+          0.7148,
+          1.172,
+          1.6292,
+          2.0864,
+          2.5436,
+          3.0008,
+          3.458,
+          3.9152,
+          4.3724,
+          4.8296,
+          5.2868,
+          5.744,
+          6.2012,
+          6.6584,
+          7.1156,
+          7.5728,
+          8.03,
+          8.4872,
+          8.9444
+        ],
+        "measured_beam_bottom_m": [
+          0.1814,
+          0.6386,
+          1.0958,
+          1.553,
+          2.0102,
+          2.4674,
+          2.9246,
+          3.3818,
+          3.839,
+          4.2962,
+          4.7534,
+          5.2106,
+          5.6678,
+          6.125,
+          6.5822,
+          7.0394,
+          7.4966,
+          7.9538,
+          8.411,
+          8.8682
+        ],
+        "passage_clear_height_m": null,
+        "inferred_passage": false,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F5_W144_Standard": {
+        "cargo_envelopes": 0,
+        "visual_cartons": 0,
+        "beam_levels": 4,
+        "frame_dimensions_m": [
+          3.81,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          2.198001,
+          4.382401,
+          6.566801,
+          8.751201
+        ],
+        "measured_beam_bottom_m": [
+          2.045601,
+          4.230001,
+          6.414401,
+          8.598801
+        ],
+        "passage_clear_height_m": null,
+        "inferred_passage": false,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F5_W144_Standard_LOD1": {
+        "cargo_envelopes": 0,
+        "visual_cartons": 0,
+        "beam_levels": 4,
+        "frame_dimensions_m": [
+          3.81,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          2.198001,
+          4.382401,
+          6.566801,
+          8.751201
+        ],
+        "measured_beam_bottom_m": [
+          2.045601,
+          4.230001,
+          6.414401,
+          8.598801
+        ],
+        "passage_clear_height_m": null,
+        "inferred_passage": false,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F5_W144_Standard_LOD2": {
+        "cargo_envelopes": 0,
+        "visual_cartons": null,
+        "beam_levels": 4,
+        "frame_dimensions_m": [
+          3.81,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          2.198001,
+          4.382401,
+          6.566801,
+          8.751201
+        ],
+        "measured_beam_bottom_m": [
+          2.045601,
+          4.230001,
+          6.414401,
+          8.598801
+        ],
+        "passage_clear_height_m": null,
+        "inferred_passage": false,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F5_W192_Passage": {
+        "cargo_envelopes": 0,
+        "visual_cartons": 0,
+        "beam_levels": 2,
+        "frame_dimensions_m": [
+          5.0292,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          6.566801,
+          8.751201
+        ],
+        "measured_beam_bottom_m": [
+          6.414401,
+          8.598801
+        ],
+        "passage_clear_height_m": 6.414401,
+        "inferred_passage": false,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F5_W192_Passage_LOD1": {
+        "cargo_envelopes": 0,
+        "visual_cartons": 0,
+        "beam_levels": 2,
+        "frame_dimensions_m": [
+          5.0292,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          6.566801,
+          8.751201
+        ],
+        "measured_beam_bottom_m": [
+          6.414401,
+          8.598801
+        ],
+        "passage_clear_height_m": 6.414401,
+        "inferred_passage": false,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F5_W192_Passage_LOD2": {
+        "cargo_envelopes": 0,
+        "visual_cartons": null,
+        "beam_levels": 2,
+        "frame_dimensions_m": [
+          5.0292,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          6.566801,
+          8.751201
+        ],
+        "measured_beam_bottom_m": [
+          6.414401,
+          8.598801
+        ],
+        "passage_clear_height_m": 6.414401,
+        "inferred_passage": false,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F7_W144_Passage": {
+        "cargo_envelopes": 0,
+        "visual_cartons": 0,
+        "beam_levels": 2,
+        "frame_dimensions_m": [
+          3.81,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          6.566801,
+          8.751201
+        ],
+        "measured_beam_bottom_m": [
+          6.414401,
+          8.598801
+        ],
+        "passage_clear_height_m": 6.414401,
+        "inferred_passage": false,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F7_W144_Passage_LOD1": {
+        "cargo_envelopes": 0,
+        "visual_cartons": 0,
+        "beam_levels": 2,
+        "frame_dimensions_m": [
+          3.81,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          6.566801,
+          8.751201
+        ],
+        "measured_beam_bottom_m": [
+          6.414401,
+          8.598801
+        ],
+        "passage_clear_height_m": 6.414401,
+        "inferred_passage": false,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F7_W144_Passage_LOD2": {
+        "cargo_envelopes": 0,
+        "visual_cartons": null,
+        "beam_levels": 2,
+        "frame_dimensions_m": [
+          3.81,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          6.566801,
+          8.751201
+        ],
+        "measured_beam_bottom_m": [
+          6.414401,
+          8.598801
+        ],
+        "passage_clear_height_m": 6.414401,
+        "inferred_passage": false,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F7_W144_Standard": {
+        "cargo_envelopes": 0,
+        "visual_cartons": 0,
+        "beam_levels": 6,
+        "frame_dimensions_m": [
+          3.81,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          0.838199,
+          1.498599,
+          2.198001,
+          4.382401,
+          6.566801,
+          8.751201
+        ],
+        "measured_beam_bottom_m": [
+          0.736599,
+          1.396999,
+          2.045601,
+          4.230001,
+          6.414401,
+          8.598801
+        ],
+        "passage_clear_height_m": null,
+        "inferred_passage": false,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F7_W144_Standard_LOD1": {
+        "cargo_envelopes": 0,
+        "visual_cartons": 0,
+        "beam_levels": 6,
+        "frame_dimensions_m": [
+          3.81,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          0.838199,
+          1.498599,
+          2.198001,
+          4.382401,
+          6.566801,
+          8.751201
+        ],
+        "measured_beam_bottom_m": [
+          0.736599,
+          1.396999,
+          2.045601,
+          4.230001,
+          6.414401,
+          8.598801
+        ],
+        "passage_clear_height_m": null,
+        "inferred_passage": false,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F7_W144_Standard_LOD2": {
+        "cargo_envelopes": 0,
+        "visual_cartons": null,
+        "beam_levels": 6,
+        "frame_dimensions_m": [
+          3.81,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          0.838199,
+          1.498599,
+          2.198001,
+          4.382401,
+          6.566801,
+          8.751201
+        ],
+        "measured_beam_bottom_m": [
+          0.736599,
+          1.396999,
+          2.045601,
+          4.230001,
+          6.414401,
+          8.598801
+        ],
+        "passage_clear_height_m": null,
+        "inferred_passage": false,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F7_W192_Passage": {
+        "cargo_envelopes": 0,
+        "visual_cartons": 0,
+        "beam_levels": 2,
+        "frame_dimensions_m": [
+          5.0292,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          6.566801,
+          8.751201
+        ],
+        "measured_beam_bottom_m": [
+          6.414401,
+          8.598801
+        ],
+        "passage_clear_height_m": 6.414401,
+        "inferred_passage": false,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F7_W192_Passage_LOD1": {
+        "cargo_envelopes": 0,
+        "visual_cartons": 0,
+        "beam_levels": 2,
+        "frame_dimensions_m": [
+          5.0292,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          6.566801,
+          8.751201
+        ],
+        "measured_beam_bottom_m": [
+          6.414401,
+          8.598801
+        ],
+        "passage_clear_height_m": 6.414401,
+        "inferred_passage": false,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F7_W192_Passage_LOD2": {
+        "cargo_envelopes": 0,
+        "visual_cartons": null,
+        "beam_levels": 2,
+        "frame_dimensions_m": [
+          5.0292,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          6.566801,
+          8.751201
+        ],
+        "measured_beam_bottom_m": [
+          6.414401,
+          8.598801
+        ],
+        "passage_clear_height_m": 6.414401,
+        "inferred_passage": false,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F9_W144_Passage": {
+        "cargo_envelopes": 0,
+        "visual_cartons": 0,
+        "beam_levels": 5,
+        "frame_dimensions_m": [
+          3.81,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          4.610989,
+          5.703189,
+          6.795389,
+          7.887589,
+          8.979789
+        ],
+        "measured_beam_bottom_m": [
+          4.509389,
+          5.601589,
+          6.693789,
+          7.785989,
+          8.878189
+        ],
+        "passage_clear_height_m": 4.509389,
+        "inferred_passage": false,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F9_W144_Passage_LOD1": {
+        "cargo_envelopes": 0,
+        "visual_cartons": 0,
+        "beam_levels": 5,
+        "frame_dimensions_m": [
+          3.81,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          4.610989,
+          5.703189,
+          6.795389,
+          7.887589,
+          8.979789
+        ],
+        "measured_beam_bottom_m": [
+          4.509389,
+          5.601589,
+          6.693789,
+          7.785989,
+          8.878189
+        ],
+        "passage_clear_height_m": 4.509389,
+        "inferred_passage": false,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F9_W144_Passage_LOD2": {
+        "cargo_envelopes": 0,
+        "visual_cartons": null,
+        "beam_levels": 5,
+        "frame_dimensions_m": [
+          3.81,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          4.610989,
+          5.703189,
+          6.795389,
+          7.887589,
+          8.979789
+        ],
+        "measured_beam_bottom_m": [
+          4.509389,
+          5.601589,
+          6.693789,
+          7.785989,
+          8.878189
+        ],
+        "passage_clear_height_m": 4.509389,
+        "inferred_passage": false,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F9_W144_Standard": {
+        "cargo_envelopes": 0,
+        "visual_cartons": 0,
+        "beam_levels": 9,
+        "frame_dimensions_m": [
+          3.81,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          0.242189,
+          1.334389,
+          2.426589,
+          3.518789,
+          4.610989,
+          5.703189,
+          6.795389,
+          7.887589,
+          8.979789
+        ],
+        "measured_beam_bottom_m": [
+          0.140589,
+          1.232789,
+          2.324989,
+          3.417189,
+          4.509389,
+          5.601589,
+          6.693789,
+          7.785989,
+          8.878189
+        ],
+        "passage_clear_height_m": null,
+        "inferred_passage": false,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F9_W144_Standard_LOD1": {
+        "cargo_envelopes": 0,
+        "visual_cartons": 0,
+        "beam_levels": 9,
+        "frame_dimensions_m": [
+          3.81,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          0.242189,
+          1.334389,
+          2.426589,
+          3.518789,
+          4.610989,
+          5.703189,
+          6.795389,
+          7.887589,
+          8.979789
+        ],
+        "measured_beam_bottom_m": [
+          0.140589,
+          1.232789,
+          2.324989,
+          3.417189,
+          4.509389,
+          5.601589,
+          6.693789,
+          7.785989,
+          8.878189
+        ],
+        "passage_clear_height_m": null,
+        "inferred_passage": false,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_F9_W144_Standard_LOD2": {
+        "cargo_envelopes": 0,
+        "visual_cartons": null,
+        "beam_levels": 9,
+        "frame_dimensions_m": [
+          3.81,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [
+          0.242189,
+          1.334389,
+          2.426589,
+          3.518789,
+          4.610989,
+          5.703189,
+          6.795389,
+          7.887589,
+          8.979789
+        ],
+        "measured_beam_bottom_m": [
+          0.140589,
+          1.232789,
+          2.324989,
+          3.417189,
+          4.509389,
+          5.601589,
+          6.693789,
+          7.785989,
+          8.878189
+        ],
+        "passage_clear_height_m": null,
+        "inferred_passage": false,
+        "crossing_beams_present": true,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_FUnresolved_W144_Passage": {
+        "cargo_envelopes": 0,
+        "visual_cartons": 0,
+        "beam_levels": 0,
+        "frame_dimensions_m": [
+          3.81,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [],
+        "measured_beam_bottom_m": [],
+        "passage_clear_height_m": 5.210463,
+        "inferred_passage": true,
+        "crossing_beams_present": false,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_FUnresolved_W144_Passage_LOD1": {
+        "cargo_envelopes": 0,
+        "visual_cartons": 0,
+        "beam_levels": 0,
+        "frame_dimensions_m": [
+          3.81,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [],
+        "measured_beam_bottom_m": [],
+        "passage_clear_height_m": 5.210463,
+        "inferred_passage": true,
+        "crossing_beams_present": false,
+        "presentation_fit_adjustments": []
+      },
+      "SM_MPR_CADRack_FUnresolved_W144_Passage_LOD2": {
+        "cargo_envelopes": 0,
+        "visual_cartons": null,
+        "beam_levels": 0,
+        "frame_dimensions_m": [
+          3.81,
+          1.0668,
+          9.154
+        ],
+        "measured_beam_top_m": [],
+        "measured_beam_bottom_m": [],
+        "passage_clear_height_m": 5.210463,
+        "inferred_passage": true,
+        "crossing_beams_present": false,
+        "presentation_fit_adjustments": []
+      }
+    }
+  }
+}

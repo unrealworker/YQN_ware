@@ -1,5 +1,6 @@
 #include "GHSTwinHUDWidget.h"
 #include "GHSInventoryApi.h"
+#include "MPRFloorInventory.h"
 #include "GHSWarehouseRegistry.h"
 #include "GHSGlobeNavigation.h"
 #include "Kismet/GameplayStatics.h"
@@ -250,6 +251,7 @@ void UGHSTwinHUDWidget::NativeConstruct()
     if (ReplayOverlay) ReplayOverlay->Bind(this);
     bDiagnostics=FParse::Param(FCommandLine::Get(),TEXT("TwinDiagnostics"));
     if(bRoofInspectionOnly) return;
+    if (ActiveWarehouseId == TEXT("66")) MPRFloorInventory = MakeShared<FMPRFloorInventory>();
     InventoryApi=MakeShared<FGHSInventoryApi>([Weak=TWeakObjectPtr<UGHSTwinHUDWidget>(this)]
         (const FString& Operation, const TSharedRef<FJsonObject>& Envelope)
     {
@@ -258,12 +260,9 @@ void UGHSTwinHUDWidget::NativeConstruct()
     {
         auto* Hud = Weak.Get();
         if (!Hud) return false;
-        if (!Hud->UsesGHSScene())
-        {
-            // The MPR WMS directory is searchable; its CAD instances have no verified slot bindings.
-            OnApplied(0);
-            return true;
-        }
+        if (Hud->MPRFloorInventory)
+            return Hud->MPRFloorInventory->Queue(*Snapshot, MoveTemp(OnApplied));
+        if (!Hud->UsesGHSScene()) return false;
         auto* PC = Cast<AGHSWarehousePlayerController>(Hud->GetOwningPlayer());
         return PC && PC->StorageCapacity && PC->StorageCapacity->QueueInventorySnapshot(MoveTemp(Snapshot), MoveTemp(OnApplied));
     });
@@ -271,7 +270,7 @@ void UGHSTwinHUDWidget::NativeConstruct()
     NextRefresh=GetWorld()->GetTimeSeconds()+2;
     UE_LOG(LogTemp,Display,TEXT("GHS_TWIN_UI_STARTED %s"),*GetWorld()->GetMapName());
 }
-void UGHSTwinHUDWidget::NativeDestruct() { CloseDevicePreview(); RemoveReplayExitLayer(); InventoryApi.Reset(); SceneData.Refresh(nullptr); PreviousPositions.Empty(); LabelAges.Empty(); Labels.Empty(); VisibleLabels.Empty(); PreviousVisibleLabels.Empty(); Super::NativeDestruct(); }
+void UGHSTwinHUDWidget::NativeDestruct() { CloseDevicePreview(); RemoveReplayExitLayer(); InventoryApi.Reset(); MPRFloorInventory.Reset(); SceneData.Refresh(nullptr); PreviousPositions.Empty(); LabelAges.Empty(); Labels.Empty(); VisibleLabels.Empty(); PreviousVisibleLabels.Empty(); Super::NativeDestruct(); }
 
 void UGHSTwinHUDWidget::ReceiveInventoryResponse(const FString& Operation, const TSharedRef<FJsonObject>& Envelope)
 {
@@ -993,6 +992,7 @@ void UGHSTwinHUDWidget::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
 {
     TRACE_CPUPROFILER_EVENT_SCOPE(GHSTwinHUD_Tick);
     Super::NativeTick(Geometry,DeltaSeconds);
+    if (MPRFloorInventory) MPRFloorInventory->Tick(GetWorld());
     // Wall time must continue while scene simulation is paused, and must never
     // inherit the viewer's or deployment server's local time zone.
     WarehouseClock.Refresh(FDateTime::UtcNow(),WarehouseTimeZone);
