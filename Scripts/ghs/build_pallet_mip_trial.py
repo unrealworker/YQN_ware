@@ -18,6 +18,7 @@ DEST = '/Game/GHSZcoolSmartFactory/PalletMipTrial'
 MESH = DEST + '/Meshes/SM_GHS_Presentation_CargoMid'
 OWNER = 'ghs-pallet-mip-trial-v1'
 BASES = (0., 98.80156)
+MASK_MIP_BIAS = 1.0
 Q = u.GeometryScript_MeshQueries
 ED = u.GeometryScript_MeshEdits
 UV = u.GeometryScript_UVs
@@ -73,8 +74,38 @@ def make_texture():
     return texture
 
 
+def configure_mask_filter(material):
+    """Average subpixel slots earlier without changing the palette or AA settings."""
+    samples=[e for e in ML.get_material_expressions(material)
+             if isinstance(e,u.MaterialExpressionTextureSample)]
+    assert len(samples)==1
+    bias=[e for e in ML.get_material_expressions(material)
+          if isinstance(e,u.MaterialExpressionScalarParameter)
+          and str(e.get_editor_property('parameter_name'))=='PalletMaskMipBias']
+    assert len(bias)<=1
+    parameter=bias[0] if bias else ML.create_material_expression(material,u.MaterialExpressionScalarParameter,-550,1100)
+    parameter.set_editor_property('parameter_name','PalletMaskMipBias')
+    parameter.set_editor_property('default_value',MASK_MIP_BIAS)
+    samples[0].set_editor_property('mip_value_mode',u.TextureMipValueMode.TMVM_MIP_BIAS)
+    inputs=list(ML.get_material_expression_input_names(samples[0]))
+    pin=next(name for name in ('Bias','MipBias') if name in inputs)
+    assert ML.connect_material_expressions(parameter,'',samples[0],pin)
+
+
 def make_material(source, name, texture):
-    material = duplicate(source, DEST + '/Materials/' + name)
+    target=DEST + '/Materials/' + name
+    # Applying the experiment decorates the production capacity parents.
+    # Reuse the owned material on rebuild instead of multiplying its mask twice.
+    if LIB.does_asset_exist(target) and LIB.get_metadata_tag(LIB.load_asset(source),'GHS.PalletMip.Mask')=='1':
+        material=LIB.load_asset(target)
+        assert LIB.get_metadata_tag(material,'GHS.PalletMip.Owner')==OWNER
+        assert LIB.get_metadata_tag(material,'GHS.PalletMip.Mask')=='1'
+    else:
+        material = duplicate(source, target)
+    return apply_deck_mask(material,texture)
+
+
+def apply_deck_mask(material,texture):
     # The complete authored mask is multiplied at the output, including inventory
     # early returns and the rule that keeps the empty lower pallet visible.
     if LIB.get_metadata_tag(material, 'GHS.PalletMip.Mask') != '1':
@@ -99,8 +130,9 @@ def make_material(source, name, texture):
     material.set_editor_property('two_sided', True)
     material.set_editor_property('used_with_instanced_static_meshes', True)
     ML.delete_unused_expressions(material)
+    configure_mask_filter(material)
     errors = ML.recompile_material(material)
-    assert not errors, (name, list(errors))
+    assert not errors, (material.get_path_name(), list(errors))
     assert LIB.save_loaded_asset(material, only_if_is_dirty=False)
     return material
 
@@ -207,11 +239,15 @@ def main():
         actual=read_lod(mesh,row['lod'])
         assert actual.get_triangle_count()==row['after'],row
         assert Q.get_num_uv_sets(actual)==2
+    from fix_pallet_mip_seams import main as fix_seams
+    seams=fix_seams()
+    for row in rows:
+        row['after_seam_fix']=read_lod(mesh,row['lod']).get_triangle_count()
     assert file_hash(SOURCE)==source_hash
     out=ROOT/'Saved/VisualAudit/20261204/pallet-mip/build.json'
     out.parent.mkdir(parents=True,exist_ok=True)
     out.write_text(json.dumps(dict(source=SOURCE,source_hash=source_hash,mesh=MESH,lods=rows,
-                                  screens=thresholds),indent=2),encoding='utf8')
+                                  screens=thresholds,seams=seams),indent=2),encoding='utf8')
     u.log('PALLET_MIP_TRIAL_BUILD_OK '+str(rows))
 
 
