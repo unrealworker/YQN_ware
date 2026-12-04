@@ -122,11 +122,19 @@ private:
     double PlanWidthPerArmUnit() const;
     void UpdatePlanWidth();
     void CachePlanStorageMeshes();
-    void SetPlanStorageDetail(bool bUseSimplifiedMeshes);
+    enum class EPlanDetail : uint8 { Close, Aisle, Overview };
+    struct FPlanStorageMesh
+    {
+        TWeakObjectPtr<UStaticMeshComponent> Component;
+        int32 OriginalLOD;
+        int32 AisleLOD;
+        int32 OverviewLOD;
+    };
+    void SetPlanStorageDetail(EPlanDetail Detail);
     void ReleasePlanStorageMeshes();
-    TArray<TPair<TWeakObjectPtr<UStaticMeshComponent>, int32>> PlanStorageLODs;
-    bool bSimplifiedPlanStorage = false;
-    TSharedPtr<class ISceneViewExtension, ESPMode::ThreadSafe> PlanLighting;
+    TArray<FPlanStorageMesh> PlanStorageLODs;
+    EPlanDetail PlanDetail = EPlanDetail::Close;
+    TSharedPtr<class ISceneViewExtension, ESPMode::ThreadSafe> PlanRendering;
     FBox PlanBounds = FBox(ForceInit);
     // Both warehouse CAD plans have their long side along X and their loading frontage on +Y.
     static constexpr float PlanYaw = -90.f;

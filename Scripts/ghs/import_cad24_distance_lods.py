@@ -58,7 +58,7 @@ def apply(variants=None, preview=False):
     result = []
     for name, lods in data.items():
         original = LIB.load_asset(DEST+name)
-        assert isinstance(original,unreal.StaticMesh) and original.get_num_lods()==4
+        assert isinstance(original,unreal.StaticMesh) and original.get_num_lods() in (4,5)
         assert original.get_outermost().get_path_name() not in dirty or preview, name
         mesh = original
         if preview:
@@ -66,10 +66,11 @@ def apply(variants=None, preview=False):
                 name+'_'+uuid.uuid4().hex[:8],'/GHSDistancePreview',original)
             assert mesh and mesh!=original
         original_materials = signature(original)
-        before = [original.get_num_triangles(i) for i in range(4)]
+        before = [original.get_num_triangles(i) for i in range(original.get_num_lods())]
         # Keep both near meshes and their close-up transition. By the time a
         # full bay is only 9% of the view, individual tiers are subpixel.
-        screen = list(editor.get_lod_screen_sizes(original))[:2] + [.16, .09]
+        screen = list(editor.get_lod_screen_sizes(original))
+        screen[2:4] = [.16, .09]
         for level in (2,3):
             expected = lods[str(level)]
             fbx = OUT/expected['fbx']
@@ -90,11 +91,12 @@ def apply(variants=None, preview=False):
             verify_slot_uvs(mesh,level,expected['slots'])
         assert editor.set_lod_screen_sizes(mesh,screen)
         installed_screen = list(editor.get_lod_screen_sizes(mesh))
-        assert len(installed_screen)==4 and all(abs(a-b)<1e-6 for a,b in zip(installed_screen,screen))
+        assert len(installed_screen)==len(screen) and all(abs(a-b)<1e-6 for a,b in zip(installed_screen,screen))
         assert signature(mesh)==original_materials
         assert [mesh.get_num_triangles(i) for i in range(2)]==before[:2]
-        result.append(dict(asset=mesh.get_path_name(),before=before,
-                           after=[mesh.get_num_triangles(i) for i in range(4)],screen=screen))
+        after = [mesh.get_num_triangles(i) for i in range(mesh.get_num_lods())]
+        assert after[4:]==before[4:]
+        result.append(dict(asset=mesh.get_path_name(),before=before,after=after,screen=screen))
     if not preview:
         for row in result:
             assert LIB.save_loaded_asset(LIB.load_asset(row['asset']),only_if_is_dirty=False)

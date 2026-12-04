@@ -412,7 +412,7 @@ bool FGHSCameraPlanShadows::RunTest(const FString&)
     if (!TestNotNull(TEXT("Camera"), F.Camera)) return false;
     const FSceneViewExtensionContext Context(F.World->Scene);
     const auto OtherExtensions = GEngine->ViewExtensions->GatherActiveExtensions(Context);
-    auto DrawFlags = [&](const AActor* Target, bool bSceneCapture)
+    auto DrawFlags = [&](const AActor* Target, bool bSceneCapture, double Offset = 0.)
     {
         FEngineShowFlags Flags(ESFIM_Game);
         Flags.SetDynamicShadows(true);
@@ -425,11 +425,20 @@ bool FGHSCameraPlanShadows::RunTest(const FString&)
         Options.ViewActor = Target;
         Options.bIsSceneCapture = bSceneCapture;
         Options.SetViewRectangle(FIntRect(0, 0, 1600, 900));
+        Options.ViewOrigin = FVector(Offset, 0., 0.);
         Options.ViewRotationMatrix = FMatrix::Identity;
         Options.ProjectionMatrix = CameraView.CalculateProjectionMatrix();
         FSceneView View(Options);
+        View.AntiAliasingMethod = AAM_TSR;
+        View.PrimaryScreenPercentageMethod = EPrimaryScreenPercentageMethod::TemporalUpscale;
         for (const auto& Extension : GEngine->ViewExtensions->GatherActiveExtensions(Context))
             if (!OtherExtensions.Contains(Extension)) Extension->SetupView(Family, View);
+        const bool bStillPlan = Target == F.Camera && !bSceneCapture && F.Camera->IsPlanView() && Offset == 0.;
+        TestEqual(TEXT("Temporal filtering is replaced only in the stationary plan"), View.AntiAliasingMethod,
+            bStillPlan ? AAM_FXAA : AAM_TSR);
+        TestEqual(TEXT("Upscaling follows the active sampling method"), View.PrimaryScreenPercentageMethod,
+            bStillPlan ? EPrimaryScreenPercentageMethod::SpatialUpscale : EPrimaryScreenPercentageMethod::TemporalUpscale);
+        TestEqual(TEXT("A stationary plan has a fixed pixel grid"), View.bAllowTemporalJitter, !bStillPlan);
         return Family.EngineShowFlags;
     };
     F.Camera->SetPlanView(true, FBox(FVector(-5000), FVector(5000)), {1600,900}, {0,0}, {1100,900});
@@ -438,6 +447,7 @@ bool FGHSCameraPlanShadows::RunTest(const FString&)
     TestFalse(TEXT("Plan disables ambient occlusion"), bool(PlanFlags.AmbientOcclusion));
     TestTrue(TEXT("A different view target keeps its shadows"), bool(DrawFlags(nullptr, false).DynamicShadows));
     TestTrue(TEXT("Scene captures keep their shadows"), bool(DrawFlags(F.Camera, true).DynamicShadows));
+    DrawFlags(F.Camera, false, 80.);
     F.Camera->EndPlanView();
     const auto PerspectiveFlags = DrawFlags(F.Camera, false);
     TestTrue(TEXT("Perspective keeps its shadows and occlusion"), PerspectiveFlags.DynamicShadows && PerspectiveFlags.AmbientOcclusion);
