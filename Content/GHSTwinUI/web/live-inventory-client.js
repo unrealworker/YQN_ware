@@ -136,23 +136,6 @@ function parse(command, data,warehouseId='108') {
     emptyCount:buckets[2], unknownCount:buckets[3]}};
 }
 
-// Only consecutive bound zone IDs share a preload. Missing IDs stay on the regular scan.
-function floorZoneRanges(directory){
-  if(directory?.schemaVersion!==1||!object(directory.zones))return [];
-  const ids=new Set();
-  for(const zone of Object.values(directory.zones)){
-    if(validId(zone?.locationId)&&count(zone.palletCount)&&zone.palletCount>0)ids.add(zone.locationId);
-  }
-  const ranges=[];
-  for(const id of [...ids].sort((a,b)=>larger(a,b)?1:-1)){
-    const previous=String(BigInt(id)-1n);
-    const last=ranges[ranges.length-1];
-    if(last&&last.endCursor===previous&&last.limit<20){last.endCursor=id;last.limit++;}
-    else ranges.push({cursor:previous,endCursor:id,limit:1});
-  }
-  return ranges;
-}
-
 const validPartition=partition=>typeof partition==='string' && /^[0-9]{8}$/.test(partition);
 function pagingSource(mode,partition) {
   if (mode==='adb') return {sourceMode:mode};
@@ -164,15 +147,14 @@ function checkPageSource(command,source) {
     throw failure('inventory_source_changed');
 }
 
-function createClient({send, warehouseId='108', floorZones, now=Date.now, setTimer=setTimeout, clearTimer=clearTimeout}) {
+function createClient({send, warehouseId='108', now=Date.now, setTimer=setTimeout, clearTimer=clearTimeout}) {
   const supported=Object.hasOwn(warehouseCodes,warehouseId);
   const sceneBindings=warehouseId==='108';
   const cache = new Map(), pending = new Map(), waiting = new Map();
   const continuations=new Map();
-  let latestSource=null,latestSourceAt=0;
   const spacing = 5000, ttl = 60000;
   // Allow the native 35s inventory and 65s order reads time to deliver their result.
-  const timeouts={summary:40000,page:40000,detail:40000,scenePage:40000,sceneSyncPlan:3000,order:75000,orderLocations:75000};
+  const timeouts={summary:40000,page:40000,detail:40000,sceneSync:300000,order:75000,orderLocations:75000};
   const timeoutFor=op=>timeouts[op]||20000;
   const prefix = 'inv-'+now().toString(36)+'-'+Math.random().toString(36).slice(2,8)+'-';
   const queue=[];
@@ -252,18 +234,10 @@ function createClient({send, warehouseId='108', floorZones, now=Date.now, setTim
     }
     if (command.operation==='page' && options?.refresh) cache.delete(key);
     if (pending.size >= 12) return Promise.reject(failure('inventory_queue_full',429));
-    const startedAt=now();
     const promise = run(command).then(data => {
-      const hasPagingSource=data?.source?.sourceMode==='adb'||validPartition(data?.source?.sourcePartition);
-      if(command.operation==='summary'&&!hasPagingSource&&startedAt>=latestSourceAt){
-        latestSource=null;latestSourceAt=startedAt;
-      }
-      if(command.operation==='page'||command.operation==='summary'&&hasPagingSource){
+      if(command.operation==='page'){
         const source=pagingSource(data.source.sourceMode,data.source.sourcePartition);
         checkPageSource(command,source);
-        if ((command.operation==='summary'||command.cursor==='0') && !command.sourceMode && startedAt>=latestSourceAt){
-          latestSource=source;latestSourceAt=startedAt;
-        }
         if(data.nextCursor){
           const prior=continuations.get(data.nextCursor);
           const ambiguous=prior!==undefined && (!prior||prior.sourceMode!==source.sourceMode||prior.sourcePartition!==source.sourcePartition);
@@ -310,130 +284,64 @@ function createClient({send, warehouseId='108', floorZones, now=Date.now, setTim
     return request({...params,operation},options);
   }
   async function lookupLocations(query){
-    if(!sceneBindings)return [];
+    if(!supported)return [];
     if(typeof query!=='string'||!query.trim()||query.length>128)throw failure('invalid_location_search');
     const data=await dispatch({operation:'lookupLocations',query:query.trim()});
-    if(data?.warehouse_id!=='108'||!Array.isArray(data.locations)||data.locations.length>10)throw failure('invalid_location_search_response');
+    if(data?.warehouse_id!==warehouseId||!Array.isArray(data.locations)||data.locations.length>10)throw failure('invalid_location_search_response');
     return data.locations.map(row=>{
       if(!validId(row?.location_id)||typeof row.location_code!=='string')throw failure('invalid_location_search_response');
       return {id:row.location_id,code:row.location_code};
     });
   }
-  // The native scene applies each page before acknowledging its count and cursor.
-  const firstBatch=20;
-  const floorRanges=sceneBindings?floorZoneRanges(floorZones):[];
-  const sync={running:false,inFlight:false,phase:'planning',cursor:'0',limit:firstBatch,rows:0,pages:0,rounds:0,lastCompleteAt:null,lastError:null,
-    floorPreload:floorRanges.length?'pending':'none'};
-  let floorDue=false,floorAttempts=0;
+  const sync={running:false,inFlight:false,rows:0,mapped:0,rounds:0,lastCompleteAt:null,lastError:null};
   const sceneListeners=new Set();
   const sceneSyncStatus=()=>({...sync,lastError:sync.lastError&&{...sync.lastError}});
   function notifyScene(){for(const callback of sceneListeners)callback(sceneSyncStatus());}
   function subscribeSceneSync(callback){sceneListeners.add(callback);return ()=>sceneListeners.delete(callback);}
-  let sceneTimer=null,sceneDue=0,failures=0,startCursor=null,roundSource=null;
-  function beginRound(){
-    roundSource=null;
-    Object.assign(sync,{phase:startCursor==='0'?'full':'priority',cursor:startCursor,limit:firstBatch,rows:0,pages:0});
-  }
-  async function readScenePlan(){
-    sync.inFlight=true;
-    try{
-      const plan=await dispatch({operation:'sceneSyncPlan'});
-      startCursor=plan?.warehouse_id==='108'&&validId(plan.start_after_location_id,true)?plan.start_after_location_id:'0';
-    }catch{startCursor='0';}
-    sync.inFlight=false;beginRound();scheduleScene();notifyScene();
-  }
-  function scheduleScene(){
-    if(!sync.running||sync.inFlight||startCursor===null||sceneTimer!==null)return;
-    const delay=Math.max(0,sceneDue-now(),nextStart-now());
-    sceneTimer=setTimer(readScenePage,Math.min(delay,2147483647));
-  }
-  async function scenePage(params){
-    const command={operation:'scenePage',...roundSource,...params};
-    const page=await dispatch(command);
-    const next=page?.next_after_location_id;
-    if(page?.warehouse_id!=='108'||!count(page.row_count)||page.row_count>params.limit||
-        !(next===null||(page.row_count>0&&validId(next)&&larger(next,params.cursor)&&
-          (!params.endCursor||larger(params.endCursor,next)))))throw failure('invalid_scene_page');
-    const source=pagingSource(page.source_mode,page.source_partition);
-    checkPageSource(command,source);
-    roundSource=source;
-    return page;
-  }
-  async function preloadFloorRange(){
-    const range=floorRanges[0];
-    floorDue=false;floorAttempts++;sync.floorPreload='reading';notifyScene();
-    try{
-      const page=await scenePage(range);
-      const next=page.next_after_location_id;
-      if(next===null)floorRanges.shift();
-      else{range.cursor=next;range.limit=Number(BigInt(range.endCursor)-BigInt(next));}
-      sync.floorPreload=floorRanges.length?'partial':'complete';
-    }catch{sync.floorPreload='failed';}
-    // Further attempts require another successful main page and a free foreground slot.
-  }
-  async function readScenePage(){
+  let sceneTimer=null;
+  function cancelSceneTimer(){
+    if(sceneTimer!==null)clearTimer(sceneTimer);
     sceneTimer=null;
-    if(!sync.running)return;
-    if(queue.length||pending.size){
-      sceneDue=Math.max(sceneDue,now()+250);
-      scheduleScene();return;
-    }
-    if(now()<Math.max(sceneDue,nextStart)){scheduleScene();return;}
-    if(sync.phase==='complete'){beginRound();notifyScene();}
+  }
+  async function refreshSceneSync(){
+    if(!sync.running||sync.inFlight)return;
+    cancelSceneTimer();
     sync.inFlight=true;
-    nextStart=now()+spacing;
+    sync.lastError=null;
+    notifyScene();
     try{
-      if(!roundSource && sync.cursor!=='0'){
-        if(latestSource && latestSourceAt+ttl>now())roundSource=latestSource;
-        else{
-          // A bound CAD start is a middle page. Discover the service's current partition first.
-          // The normal prefix scan will count this row once, after the priority scan.
-          await scenePage({cursor:'0',limit:1});
-          return;
-        }
-      }
-      if(floorDue){await preloadFloorRange();return;}
-      const command={cursor:sync.cursor,limit:sync.limit};
-      if(sync.phase==='prefix')command.endCursor=startCursor;
-      const page=await scenePage(command);
-      const next=page.next_after_location_id;
-      sync.rows+=page.row_count;sync.pages++;
-      sync.lastError=null;failures=0;sync.limit=Math.min(500,sync.limit*2);
-      if(next!==null)sync.cursor=next;
-      else if(sync.phase==='priority'){sync.phase='prefix';sync.cursor='0';}
-      else{sync.phase='complete';sync.rounds++;sync.lastCompleteAt=now();sceneDue=now()+60000;}
-      floorDue=sync.rounds===0&&floorRanges.length>0&&floorAttempts<4;
+      const result=await dispatch({operation:'sceneSync'});
+      if(result?.warehouse_id!==warehouseId||!count(result.row_count)||!count(result.mapped_count))
+        throw failure('invalid_scene_sync_response');
+      sync.rows=result.row_count;
+      sync.mapped=result.mapped_count;
+      sync.rounds++;
+      sync.lastCompleteAt=now();
     }catch(error){
-      sync.lastError={code:error.code||'scene_read_failed',status:error.status||0};
-      if(sync.lastError.code==='inventory_source_changed'){
-        latestSource=null;floorDue=false;beginRound();
-      }
-      if(error.status===504||/timeout|timed_out|deadline/.test(sync.lastError.code)){
-        sync.limit=Math.max(firstBatch,Math.floor(sync.limit/2));
-      }
-      failures=Math.min(failures+1,7);
-      sceneDue=now()+Math.max((error.retryAfter||0)*1000,Math.min(300000,spacing*2**(failures-1)));
-    }finally{sync.inFlight=false;scheduleScene();notifyScene();}
+      sync.lastError={code:error.code||'scene_sync_failed',status:error.status||0};
+    }finally{
+      sync.inFlight=false;
+      if(sync.running)sceneTimer=setTimer(refreshSceneSync,10*60*1000);
+      notifyScene();
+    }
   }
   function startSceneSync(){
-    if(sync.running||!sceneBindings)return;
-    sync.running=true;sceneDue=Math.max(sceneDue,now()+250);
-    if(startCursor===null&&!sync.inFlight)readScenePlan();else scheduleScene();
-    notifyScene();
+    if(sync.running||!supported)return;
+    sync.running=true;
+    refreshSceneSync();
   }
   function stopSceneSync(){
-    if(!sync.running)return;
     sync.running=false;
-    if(sceneTimer!==null)clearTimer(sceneTimer);
-    sceneTimer=null;notifyScene();
+    cancelSceneTimer();
+    notifyScene();
   }
-  return {warehouseId,warehouseCode:warehouseCodes[warehouseId],sceneBindings,summary:options=>request({operation:'summary'},options),page,cachedPage,detail,receive,business,lookupLocations,startSceneSync,stopSceneSync,sceneSyncStatus,subscribeSceneSync};
+  return {warehouseId,warehouseCode:warehouseCodes[warehouseId],sceneBindings,summary:options=>request({operation:'summary'},options),page,cachedPage,detail,receive,business,lookupLocations,refreshSceneSync,startSceneSync,stopSceneSync,sceneSyncStatus,subscribeSceneSync};
 }
 if (typeof module !== 'undefined' && module.exports) module.exports = {createClient,parse};
 else {
   const idParam=/(?:^|[?&])warehouseId=([^&]*)/.exec(root.location?.search||'');
   const warehouseId=idParam?idParam[1]:'108';
-  const client = createClient({warehouseId,floorZones:warehouseId==='108'?root.GHSFloorZones:null,send:command => root.ue.twin.command(JSON.stringify(command))});
+  const client = createClient({warehouseId,send:command => root.ue.twin.command(JSON.stringify(command))});
   root.GHSLiveInventory = client;
   root.twinInventoryResponse = client.receive;
 }

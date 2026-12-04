@@ -13,7 +13,7 @@ public class Test : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "UniversalCameraPlugin", "UMG" });
 
 		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore", "WebBrowser", "Json", "HTTP", "PixelStreaming2", "PixelStreaming2Core", "PixelStreaming2Input", "AVCodecsCore", "NVENC", "ApplicationCore", "GHSDisplayBootstrap", "RenderCore", "RHI", "AnimationCore" });
-		AddEngineThirdPartyPrivateStaticDependencies(Target, "OpenSSL");
+		AddEngineThirdPartyPrivateStaticDependencies(Target, "OpenSSL", "RapidJSON");
 		if (Target.bBuildEditor)
 		{
 			PrivateDependencyModuleNames.AddRange(new[] { "MeshDescription", "StaticMeshDescription" });

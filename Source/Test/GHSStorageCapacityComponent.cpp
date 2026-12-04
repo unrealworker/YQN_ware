@@ -1,5 +1,6 @@
 #include "GHSStorageCapacityComponent.h"
-#include "Algo/AllOf.h"
+#include "WarehouseLocationSnapshot.h"
+#include "Async/Async.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Dom/JsonObject.h"
 #include "Engine/StaticMesh.h"
@@ -12,6 +13,30 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include <numeric>
+
+// Immutable CAD identity and instance indices. Worker threads never access a world or a component.
+struct FGHSSceneStockBindings
+{
+    struct FEntry
+    {
+        const FString *Code=nullptr,*Id=nullptr;
+        FIntPoint Instance;
+        bool IsZone() const { return Instance.X==INDEX_NONE; }
+    };
+    TArray<FEntry> Entries;
+    // Keep the immutable strings backing Entries alive through world changes.
+    TSharedRef<FGHSLocationInventory> Catalog=FGHSLocationInventory::Shared();
+    TSet<FString> ReservedFloorIds;
+};
+
+struct FGHSSceneStockDelta
+{
+    TSharedRef<TArray<EGHSInventoryState>> States=MakeShared<TArray<EGHSInventoryState>>();
+    TArray<int32> Changes;
+    int32 MappedCount=0;
+    int32 ApplyFrames=0,ChangedInstances=0;
+    double MaxSliceMs=0.;
+};
 
 namespace GHSStorageCapacity
 {
@@ -40,7 +65,9 @@ float ClampCapacity(float Value,float Previous)
 
 UGHSStorageCapacityComponent::UGHSStorageCapacityComponent()
 {
-    PrimaryComponentTick.bCanEverTick=false;
+    PrimaryComponentTick.bCanEverTick=true;
+    PrimaryComponentTick.bStartWithTickEnabled=false;
+    PrimaryComponentTick.bTickEvenWhenPaused=true;
 }
 
 void UGHSStorageCapacityComponent::BeginPlay()
@@ -73,7 +100,6 @@ bool UGHSStorageCapacityComponent::InitializeForWorld()
     for(const auto& Pair:Inventory->GetFloorZones())
     {
         for(const FString& CadId:Pair.Value.CadIds) ZoneByCad.Add(CadId,Pair.Key);
-        if(!Pair.Value.LocationId.IsEmpty()) ReservedFloorCodeById.Add(Pair.Value.LocationId,Pair.Key);
     }
     TMap<FString,TSharedPtr<FJsonObject>> CadGroups;
     TMap<FString,FString> InventoryMaterials;
@@ -255,9 +281,136 @@ bool UGHSStorageCapacityComponent::InitializeForWorld()
         FloorInstancesByCode.FindOrAdd(Code).Add(Point);
     }
     bInitialized=!Groups.IsEmpty();
-    if(bInitialized) InstallRackJoints(CadGroups);
+    if(bInitialized)
+    {
+        InstallRackJoints(CadGroups);
+        BuildSnapshotBindings();
+    }
     if(!bInitialized && InitializationError.IsEmpty()) InitializationError=TEXT("No prepared storage components found in this world");
     return bInitialized;
+}
+
+void UGHSStorageCapacityComponent::BuildSnapshotBindings()
+{
+    auto Bindings=MakeShared<FGHSSceneStockBindings>();
+    Bindings->Entries.Reserve(InstancesByLocation.Num()+FloorInstancesByCode.Num());
+    for(const auto& Pair:InstancesByLocation)
+    {
+        const FBoundInstance& Target=Pair.Value;
+        if(Target.Location) Bindings->Entries.Add({&Target.Location->Code,&Target.Location->Id,Target.GroupAndInstance});
+    }
+    const auto& Zones=Bindings->Catalog->GetFloorZones();
+    for(const auto& Zone:Zones)
+        if(!Zone.Value.LocationId.IsEmpty()) Bindings->ReservedFloorIds.Add(Zone.Value.LocationId);
+    for(const auto& Pair:FloorInstancesByCode)
+    {
+        const auto& Zone=Zones.FindChecked(Pair.Key);
+        Bindings->Entries.Add({&Zone.Code,&Zone.LocationId,{INDEX_NONE,INDEX_NONE}});
+    }
+    SnapshotBindings=Bindings;
+}
+
+bool UGHSStorageCapacityComponent::QueueInventorySnapshot(TSharedPtr<const FWarehouseLocationSnapshot> Snapshot,TFunction<void(int32)> OnApplied)
+{
+    check(IsInGameThread());
+    FDateTime ReadAt;
+    if(!Snapshot || !SnapshotBindings || SnapshotDiff.IsValid() || PendingSnapshotDelta || Snapshot->WarehouseId!=TEXT("108")
+        || !FDateTime::ParseIso8601(*Snapshot->SourceReadAtUtc,ReadAt) || ReadAt<LatestSnapshotRead) return false;
+    LatestSnapshotRead=ReadAt;
+    SnapshotCompletion=MoveTemp(OnApplied);
+    SnapshotDiff=Async(EAsyncExecution::ThreadPool,[Bindings=SnapshotBindings,
+        Previous=AppliedSnapshotStates,Snapshot=MoveTemp(Snapshot)]()
+    {
+        auto Delta=MakeShared<FGHSSceneStockDelta>();
+        Delta->States->Reserve(Bindings->Entries.Num());
+        for(int32 Index=0;Index<Bindings->Entries.Num();++Index)
+        {
+            const auto& Entry=Bindings->Entries[Index];
+            const bool bCodeOnly=Entry.Id->IsEmpty();
+            const auto* Stock=bCodeOnly ? Snapshot->FindByCode(*Entry.Code) : Snapshot->FindById(*Entry.Id);
+            const bool bMapped=Stock && Stock->Code.Equals(*Entry.Code,ESearchCase::CaseSensitive)
+                && (!Entry.IsZone() || Stock->AreaId==TEXT("513"))
+                && (!bCodeOnly || !Bindings->ReservedFloorIds.Contains(Stock->Id));
+            const auto State=bMapped ? Stock->State : EGHSInventoryState::Unknown;
+            Delta->MappedCount+=bMapped;
+            Delta->States->Add(State);
+            const auto OldState=Previous ? (*Previous)[Index] : EGHSInventoryState::Unknown;
+            if(OldState!=State) Delta->Changes.Add(Index);
+        }
+        return Delta;
+    });
+    SetComponentTickEnabled(true);
+    return true;
+}
+
+void UGHSStorageCapacityComponent::TickComponent(float DeltaTime,ELevelTick TickType,FActorComponentTickFunction* ThisTickFunction)
+{
+    Super::TickComponent(DeltaTime,TickType,ThisTickFunction);
+    if(SnapshotDiff.IsReady()) PendingSnapshotDelta=SnapshotDiff.Consume();
+    if(!PendingSnapshotDelta) return;
+    const double Started=FPlatformTime::Seconds();
+    const double Deadline=Started+.0015;
+    constexpr int32 MaxOperations=192;
+    FIntPoint DirtyInstance(INDEX_NONE,INDEX_NONE);
+    auto Flush=[&]()
+    {
+        if(DirtyInstance.X==INDEX_NONE) return;
+        FGroup& Group=Groups[DirtyInstance.X];
+        auto* Component=Group.Component.Get();
+        FTransform Transform;
+        if(Component && Component->GetInstanceTransform(DirtyInstance.Y,Transform,true)
+            && RefreshInventoryMask(Group,DirtyInstance.Y,Transform,false)) ++PendingSnapshotDelta->ChangedInstances;
+        DirtyInstance={INDEX_NONE,INDEX_NONE};
+    };
+    auto Schedule=[&](FIntPoint Instance)
+    {
+        if(DirtyInstance!=Instance) Flush();
+        DirtyInstance=Instance;
+    };
+    auto& Delta=*PendingSnapshotDelta;
+    for(int32 Work=0;NextSnapshotChange<Delta.Changes.Num() && Work<MaxOperations && FPlatformTime::Seconds()<Deadline;++Work)
+    {
+        const int32 Index=Delta.Changes[NextSnapshotChange];
+        const auto& Binding=SnapshotBindings->Entries[Index];
+        const auto State=(*Delta.States)[Index];
+        if(Binding.IsZone())
+        {
+            const auto& Pallets=FloorInstancesByCode.FindChecked(*Binding.Code);
+            if(NextZonePallet==0)
+            {
+                const bool bWasOccupied=SnapshotZoneStates.FindRef(*Binding.Code)==EGHSInventoryState::Occupied;
+                SnapshotZoneStates.Add(*Binding.Code,State);
+                if(bWasOccupied==(State==EGHSInventoryState::Occupied)) { ++NextSnapshotChange; continue; }
+            }
+            Schedule(Pallets[NextZonePallet++]);
+            if(NextZonePallet<Pallets.Num()) continue;
+            NextZonePallet=0;
+        }
+        else
+        {
+            FBoundInstance& Target=InstancesByLocation.FindChecked(*Binding.Id);
+            if(Target.State!=State)
+            {
+                Target.State=State;
+                Schedule(Binding.Instance);
+            }
+        }
+        ++NextSnapshotChange;
+    }
+    // The UE 5.8 instance-data manager batches SetCustomDataValue changes per component.
+    Flush();
+    ++Delta.ApplyFrames;
+    Delta.MaxSliceMs=FMath::Max(Delta.MaxSliceMs,(FPlatformTime::Seconds()-Started)*1000.);
+    if(NextSnapshotChange<Delta.Changes.Num()) return;
+    const int32 MappedCount=Delta.MappedCount;
+    UE_LOG(LogTemp,Display,TEXT("GHS_SCENE_SNAPSHOT_APPLIED mapped=%d changed_bindings=%d changed_instances=%d apply_frames=%d max_slice_ms=%.3f"),
+        MappedCount,Delta.Changes.Num(),Delta.ChangedInstances,Delta.ApplyFrames,Delta.MaxSliceMs);
+    AppliedSnapshotStates=Delta.States;
+    PendingSnapshotDelta.Reset();
+    NextSnapshotChange=0;
+    SetComponentTickEnabled(false);
+    auto Completion=MoveTemp(SnapshotCompletion);
+    if(Completion) Completion(MappedCount);
 }
 
 void UGHSStorageCapacityComponent::VerifyInventoryInstance(UInstancedStaticMeshComponent* Component,int32 Instance,const FTransform& Transform)
@@ -279,100 +432,6 @@ bool UGHSStorageCapacityComponent::IsReplayLocationHidden(const FGHSLocationInve
         (Groups[Target->GroupAndInstance.X].ReplayHiddenSlots.FindRef(Target->GroupAndInstance.Y) & (uint64(1)<<Target->Slot))!=0;
 }
 
-bool UGHSStorageCapacityComponent::ApplyLiveInventory(const FString& Operation,const FJsonObject& Data)
-{
-    FString Warehouse,Source,ReadTime;
-    FDateTime ReadAt;
-    if(!bInitialized || !Data.HasTypedField<EJson::String>(TEXT("warehouse_id")) || !Data.TryGetStringField(TEXT("warehouse_id"),Warehouse) || Warehouse!=TEXT("108")
-        || !Data.TryGetStringField(TEXT("source_mode"),Source) || (Source!=TEXT("adb") && Source!=TEXT("odps"))
-        || !Data.TryGetStringField(TEXT("source_read_at_utc"),ReadTime) || !FDateTime::ParseIso8601(*ReadTime,ReadAt)) return false;
-
-    // Stage each observation before changing any state, including its ordering timestamp.
-    TArray<TPair<FBoundInstance*,EGHSInventoryState>> Updates;
-    TMap<FString,FZoneObservation> ZoneUpdates;
-    auto Stage=[&](const FJsonObject& Row,const FJsonObject& Stock)
-    {
-        FString Id,Code;
-        EGHSInventoryState State;
-        if(!Row.HasTypedField<EJson::String>(TEXT("location_id")) || !Row.TryGetStringField(TEXT("location_id"),Id) || Id.IsEmpty()
-            || !GHSLocationInventory::ReadLiveState(Stock,State)) return false;
-        if(!Row.HasTypedField<EJson::Null>(TEXT("location_code")) &&
-            (!Row.HasTypedField<EJson::String>(TEXT("location_code")) || !Row.TryGetStringField(TEXT("location_code"),Code))) return false;
-        FString Area;
-        const auto* Definition=FGHSLocationInventory::Shared()->GetFloorZones().Find(Code);
-        const auto* Reserved=ReservedFloorCodeById.Find(Id);
-        const bool bFloor=Definition && Id.Len()<=19 && Id[0]!=TEXT('0') &&
-            Algo::AllOf(Id,[](TCHAR C){return C>=TEXT('0') && C<=TEXT('9');})
-            && Row.HasTypedField<EJson::String>(TEXT("warehouse_area_id")) && Row.TryGetStringField(TEXT("warehouse_area_id"),Area) && Area==TEXT("513")
-            && (Definition->LocationId.IsEmpty() || Definition->LocationId==Id) && (!Reserved || Reserved->Equals(Code,ESearchCase::CaseSensitive))
-            && FloorInstancesByCode.Contains(Code) && Definition->Code.Equals(Code,ESearchCase::CaseSensitive);
-        // A newer non-zone record must also supersede a delayed first observation of this ID as a zone.
-        if(ZoneUpdates.Contains(Id)) return false;
-        ZoneUpdates.Add(Id,{bFloor?Code:FString(),ReadAt,State});
-        FBoundInstance* Target=InstancesByLocation.Find(Id);
-        if(Target && Target->Location && Target->Location->Code.Equals(Code,ESearchCase::CaseSensitive) && Target->LastRead<ReadAt)
-            Updates.Emplace(Target,State);
-        return true;
-    };
-    if(Operation==TEXT("page"))
-    {
-        const TArray<TSharedPtr<FJsonValue>>* Rows=nullptr;
-        if(!Data.TryGetArrayField(TEXT("locations"),Rows) || Rows->Num()>500) return false;
-        for(const auto& Value:*Rows)
-        {
-            const TSharedPtr<FJsonObject>* Row=nullptr;
-            const TSharedPtr<FJsonObject>* Stock=nullptr;
-            if(!Value || !Value->TryGetObject(Row) || !Row || !Row->IsValid() ||
-               !(*Row)->TryGetObjectField(TEXT("inventory"),Stock) || !Stock || !Stock->IsValid() || !Stage(**Row,**Stock)) return false;
-        }
-    }
-    else if(Operation==TEXT("detail"))
-    {
-        const TSharedPtr<FJsonObject>* Row=nullptr;
-        if(!Data.TryGetObjectField(TEXT("inventory"),Row) || !Row || !Row->IsValid() || !Stage(**Row,**Row)) return false;
-    }
-    else return false;
-    TSet<FIntPoint> ChangedInstances;
-    for(const auto& Update:ZoneUpdates)
-    {
-        const auto* Previous=FloorObservationById.Find(Update.Key);
-        if(Previous && Previous->ReadAt>=ReadAt) continue;
-        if(Previous && !Previous->Code.IsEmpty())
-        {
-            FloorIdsByCode.FindChecked(Previous->Code).Remove(Update.Key);
-            ChangedInstances.Append(FloorInstancesByCode.FindChecked(Previous->Code));
-        }
-        if(!Update.Value.Code.IsEmpty())
-        {
-            FloorIdsByCode.FindOrAdd(Update.Value.Code).Add(Update.Key);
-            ChangedInstances.Append(FloorInstancesByCode.FindChecked(Update.Value.Code));
-        }
-        FloorObservationById.Add(Update.Key,Update.Value);
-    }
-    for(const auto& Update:Updates)
-    {
-        FBoundInstance& Target=*Update.Key;
-        Target.LastRead=ReadAt;
-        if(Target.State!=Update.Value)
-        {
-            Target.State=Update.Value;
-            ChangedInstances.Add(Target.GroupAndInstance);
-        }
-    }
-    TSet<int32> DirtyGroups;
-    for(const FIntPoint& Target:ChangedInstances)
-    {
-        if(!Groups.IsValidIndex(Target.X)) continue;
-        FGroup& Group=Groups[Target.X];
-        auto* Component=Group.Component.Get();
-        FTransform Actual;
-        if(Component && Component->GetInstanceTransform(Target.Y,Actual,true)
-            && RefreshInventoryMask(Group,Target.Y,Actual,false)) DirtyGroups.Add(Target.X);
-    }
-    for(int32 GroupIndex:DirtyGroups) Groups[GroupIndex].Component->MarkRenderStateDirty();
-    return true;
-}
-
 bool UGHSStorageCapacityComponent::RefreshInventoryMask(FGroup& Group,int32 Instance,const FTransform& Transform,bool bMarkDirty)
 {
     auto* Component=Group.Component.Get();
@@ -388,9 +447,8 @@ bool UGHSStorageCapacityComponent::RefreshInventoryMask(FGroup& Group,int32 Inst
     bool bChanged=false;
     if(const auto* Code=Group.ZoneByInstance.Find(Instance))
     {
-        const auto* Ids=FloorIdsByCode.Find(*Code);
-        const bool bVisible=Ids && Ids->Num()==1 && FloorObservationById.FindChecked(*Ids->CreateConstIterator()).State==EGHSInventoryState::Occupied
-            && Component->GetStaticMesh() && Inventory->MatchesTransform(Group.InventoryCadIds[Instance],Component->GetStaticMesh()->GetName(),Transform);
+        const bool bVisible=SnapshotZoneStates.FindRef(*Code)==EGHSInventoryState::Occupied && Component->GetStaticMesh()
+            && Inventory->MatchesTransform(Group.InventoryCadIds[Instance],Component->GetStaticMesh()->GetName(),Transform);
         bChanged=Group.VisibleZoneInstances.Contains(Instance)!=bVisible;
         if(bVisible) Group.VisibleZoneInstances.Add(Instance);
         else Group.VisibleZoneInstances.Remove(Instance);
@@ -545,7 +603,7 @@ FString UGHSStorageCapacityComponent::GetReportJson() const
     Report->SetNumberField(TEXT("floor_visible_groups"),VisibleFloorGroups);
     int32 VisibleZonePallets=0,ObservedZones=0;
     TSet<FString> VisibleZoneCodes;
-    for(const auto& Pair:FloorIdsByCode) if(Pair.Value.Num()==1) ++ObservedZones;
+    for(const auto& Pair:SnapshotZoneStates) if(Pair.Value!=EGHSInventoryState::Unknown) ++ObservedZones;
     if(bStorageVisible) for(const FGroup& Group:Groups)
         for(int32 Instance:Group.VisibleZoneInstances)
             if(ShowsFloorZoneCargo(Group.Component.Get(),Instance))
@@ -587,6 +645,11 @@ void UGHSStorageCapacityComponent::EndPlay(const EEndPlayReason::Type EndPlayRea
 
 void UGHSStorageCapacityComponent::ResetForWorld()
 {
+    SnapshotDiff.Reset();
+    SetComponentTickEnabled(false);
+    SnapshotBindings.Reset();AppliedSnapshotStates.Reset();PendingSnapshotDelta.Reset();
+    SnapshotCompletion=nullptr;LatestSnapshotRead=FDateTime();
+    SnapshotZoneStates.Empty();NextSnapshotChange=0;NextZonePallet=0;
     RemoveRackJoints();
     for(FGroup& Group:Groups) if(auto* Component=Group.Component.Get())
     {
@@ -610,7 +673,7 @@ void UGHSStorageCapacityComponent::ResetForWorld()
     for(int32 Index=0;Index<SourceMaterialSlots.Num();++Index)
         if(auto* Component=SourceMaterialSlots[Index].Key.Get()) Component->SetMaterial(SourceMaterialSlots[Index].Value,SourceMaterials[Index]);
     Groups.Empty();GroupByComponent.Empty();InstancesByLocation.Empty();RackMaterials.Empty();FloorMaterials.Empty();
-    FloorObservationById.Empty();FloorIdsByCode.Empty();FloorInstancesByCode.Empty();ReservedFloorCodeById.Empty();
+    FloorInstancesByCode.Empty();
     BoundInventorySlots=EmptyInventorySlots=OccupiedInventorySlots=0;
     SourceMaterials.Empty();SourceMaterialSlots.Empty();bInitialized=false;bStorageVisible=true;InitializationError.Empty();
 }

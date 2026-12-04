@@ -557,11 +557,10 @@ function* liveIdentities(){
  }
 }
 function scheduleLookup(query){
- if(!ghsScene())return;
  const prior=liveState.lookup;
- // Recheck a stationary query after another page of identities reaches the native directory.
+ // A committed snapshot replaces the native directory used for code lookups.
  const progress=liveClient.sceneSyncStatus?.();
- const generation=progress?progress.rounds+':'+progress.pages:'';
+ const generation=progress?.rounds??0;
  if(prior?.query===query && prior.generation===generation)return;
  if(prior?.timer!=null)root.clearTimeout(prior.timer);
  liveState.lookup=null;

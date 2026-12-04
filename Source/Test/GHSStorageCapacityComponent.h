@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Async/Future.h"
 #include "Components/ActorComponent.h"
 #include "TimerManager.h"
 #include "GHSLocationInventory.h"
@@ -11,6 +12,9 @@ class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UStaticMesh;
+struct FWarehouseLocationSnapshot;
+struct FGHSSceneStockBindings;
+struct FGHSSceneStockDelta;
 
 /** Matches the integer material permutation. The midpoint makes 0 and 1 exact. */
 namespace GHSStorageCapacity
@@ -46,8 +50,8 @@ public:
     float GetFloorCapacity() const { return FloorCapacity; }
     bool IsStorageVisible() const { return bStorageVisible; }
     bool HasRealInventory() const { return !InstancesByLocation.IsEmpty(); }
-    /** Update exact, world-validated WMS slots observed in this API read. */
-    bool ApplyLiveInventory(const FString& Operation,const FJsonObject& Data);
+    /** Apply changes from an immutable, complete warehouse response under a per-frame budget. */
+    bool QueueInventorySnapshot(TSharedPtr<const FWarehouseLocationSnapshot> Snapshot,TFunction<void(int32)> OnApplied);
     EGHSInventoryState EffectiveInventoryState(const FGHSLocationInventory::FLocation& Location) const;
     bool IsReplayLocationHidden(const FGHSLocationInventory::FLocation& Location) const;
     bool ShowsFloorZoneCargo(UPrimitiveComponent* Component,int32 Instance) const;
@@ -61,6 +65,7 @@ public:
 protected:
     virtual void BeginPlay() override;
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+    virtual void TickComponent(float DeltaTime,ELevelTick TickType,FActorComponentTickFunction* ThisTickFunction) override;
 
 private:
     struct FSlot { FBox Bounds; int32 Index=0,Level=0,Column=0; };
@@ -86,20 +91,19 @@ private:
         const FGHSLocationInventory::FLocation* Location=nullptr;
         FIntPoint GroupAndInstance=FIntPoint(INDEX_NONE,INDEX_NONE);
         int32 Slot=INDEX_NONE;
-        FDateTime LastRead;
         EGHSInventoryState State=EGHSInventoryState::Unknown;
     };
     TMap<FString,FBoundInstance> InstancesByLocation;
-    struct FZoneObservation
-    {
-        FString Code;
-        FDateTime ReadAt;
-        EGHSInventoryState State=EGHSInventoryState::Unknown;
-    };
-    TMap<FString,FZoneObservation> FloorObservationById;
-    TMap<FString,TSet<FString>> FloorIdsByCode;
     TMap<FString,TArray<FIntPoint>> FloorInstancesByCode;
-    TMap<FString,FString> ReservedFloorCodeById;
+    void BuildSnapshotBindings();
+    TSharedPtr<const FGHSSceneStockBindings> SnapshotBindings;
+    TSharedPtr<const TArray<EGHSInventoryState>> AppliedSnapshotStates;
+    TSharedPtr<FGHSSceneStockDelta> PendingSnapshotDelta;
+    TFuture<TSharedRef<FGHSSceneStockDelta>> SnapshotDiff;
+    TMap<FString,EGHSInventoryState> SnapshotZoneStates;
+    TFunction<void(int32)> SnapshotCompletion;
+    int32 NextSnapshotChange=0,NextZonePallet=0;
+    FDateTime LatestSnapshotRead;
     TArray<FGroup> Groups;
     void InstallRackJoints(const TMap<FString,TSharedPtr<FJsonObject>>& CadGroups);
     void RemoveRackJoints();

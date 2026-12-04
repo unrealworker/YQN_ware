@@ -1,5 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "../GHSStorageCapacityComponent.h"
+#include "../WarehouseLocationSnapshot.h"
+#include "HAL/PlatformProcess.h"
 #include "GHSAutomationTestFlags.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -177,6 +179,32 @@ bool FGHSStorageCapacityLODs::RunTest(const FString&)
     return true;
 }
 
+namespace
+{
+FString StockRow(const FString& Id,const FString& Code,const FString& Area,const TCHAR* Quantity)
+{
+    return FString::Printf(TEXT("{\"location_id\":\"%s\",\"location_code\":\"%s\",\"warehouse_area_id\":\"%s\",\"inventory\":{\"inventory_record_count\":1,\"quantity\":%s}}"),
+        *Id,*Code,*Area,Quantity);
+}
+
+int32 ApplyTestSnapshot(UGHSStorageCapacityComponent* Capacity,const FString& Rows,int32 Second,const TCHAR* Warehouse=TEXT("108"))
+{
+    const FString Body=FString::Printf(TEXT("{\"warehouse_id\":\"%s\",\"source_read_at_utc\":\"2026-12-04T00:00:%02dZ\",\"locations\":[%s],\"next_after_location_id\":null}"),
+        Warehouse,Second,*Rows);
+    const FTCHARToUTF8 Bytes(*Body);
+    auto Result=WarehouseLocationSnapshot::Parse(MakeArrayView(reinterpret_cast<const uint8*>(Bytes.Get()),Bytes.Length()),Warehouse);
+    const auto Mapped=MakeShared<int32>(INDEX_NONE);
+    if(!Capacity->QueueInventorySnapshot(MoveTemp(Result.Snapshot),[Mapped](int32 Count){*Mapped=Count;})) return INDEX_NONE;
+    const double Deadline=FPlatformTime::Seconds()+3.;
+    while(*Mapped==INDEX_NONE && FPlatformTime::Seconds()<Deadline)
+    {
+        static_cast<UActorComponent*>(Capacity)->TickComponent(1.f/60.f,LEVELTICK_All,&Capacity->PrimaryComponentTick);
+        if(*Mapped==INDEX_NONE) FPlatformProcess::SleepNoStats(.001f);
+    }
+    return *Mapped;
+}
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGHSStorageCapacityRuntime,
     "GHS.StorageCapacity.RuntimePickingAndSliderDoNotMutateInstances",
     GHSAutomationTests::ApplicationContextMask | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::ProductFilter)
@@ -208,25 +236,7 @@ bool FGHSStorageCapacityLive::RunTest(const FString&)
     Owner->AddInstanceComponent(Capacity);Capacity->RegisterComponent();
     TestTrue(TEXT("Initialize exact CAD instance"),Capacity->InitializeForWorld());
 
-    auto Send=[&](const FString& Operation,const FString& Code,int32 Quantity,int32 Second,bool bMalformedTail=false,const TCHAR* Source=TEXT("adb"))
-    {
-        const auto Stock=MakeShared<FJsonObject>();
-        Stock->SetNumberField(TEXT("inventory_record_count"),1);Stock->SetNumberField(TEXT("quantity"),Quantity);
-        const auto Row=Operation==TEXT("detail")?Stock:MakeShared<FJsonObject>();
-        Row->SetStringField(TEXT("location_id"),Location->Id);Row->SetStringField(TEXT("location_code"),Code);
-        FJsonObject Data;
-        Data.SetStringField(TEXT("warehouse_id"),TEXT("108"));Data.SetStringField(TEXT("source_mode"),Source);
-        Data.SetStringField(TEXT("source_read_at_utc"),FString::Printf(TEXT("2026-11-30T10:00:%02dZ"),Second));
-        if(Operation==TEXT("detail")) Data.SetObjectField(TEXT("inventory"),Row);
-        else
-        {
-            Row->SetObjectField(TEXT("inventory"),Stock);
-            TArray<TSharedPtr<FJsonValue>> Rows={MakeShared<FJsonValueObject>(Row)};
-            if(bMalformedTail) Rows.Add(MakeShared<FJsonValueObject>(MakeShared<FJsonObject>()));
-            Data.SetArrayField(TEXT("locations"),Rows);
-        }
-        return Capacity->ApplyLiveInventory(Operation,Data);
-    };
+    auto Row=[&](const TCHAR* Quantity){return StockRow(Location->Id,Location->Code,TEXT("1"),Quantity);};
     int32 Slot=INDEX_NONE; FBox Bounds(ForceInit);
     auto CanReplay=[&](){return Capacity->ResolveReplaySlot(Rack,0,Cad,1,1,Location->Id,Location->Code,Slot,Bounds);};
     const FVector Pick=Transform.TransformPosition(FVector(-122.,0.,80.));
@@ -234,31 +244,29 @@ bool FGHSStorageCapacityLive::RunTest(const FString&)
     TestTrue(TEXT("A recorded source can be reconstructed before a WMS read"),CanReplay());
     TestFalse(TEXT("Playback eligibility cannot seed cargo in the live scene"),CanHit());
     TestEqual(TEXT("Initial occupancy is unknown"),int32(Capacity->EffectiveInventoryState(*Location)),int32(EGHSInventoryState::Unknown));
-    TestFalse(TEXT("A malformed trailing row rejects the entire page"),Send(TEXT("page"),Location->Code,12,2,true));
-    TestFalse(TEXT("An unrecognized source cannot seed inventory"),Send(TEXT("detail"),Location->Code,12,2,false,TEXT("sample")));
-    TestFalse(TEXT("No earlier row is applied on rejection"),CanHit());
-    TestTrue(TEXT("A valid retry can apply despite the rejected page timestamp"),Send(TEXT("detail"),Location->Code,12,1));
+    TestEqual(TEXT("Matched full snapshot applied"),ApplyTestSnapshot(Capacity,Row(TEXT("12")),1),1);
     TestTrue(TEXT("Occupied source can be replayed or selected"),CanReplay() && CanHit());
     const auto Initial=Rack->PerInstanceSMCustomData;
-    Send(TEXT("page"),Location->Code.ToLower(),0,2);
-    TestTrue(TEXT("Mismatched spelling never changes the pallet"),Rack->PerInstanceSMCustomData==Initial);
-    TestTrue(TEXT("An ODPS page updates the bound slot"),Send(TEXT("page"),Location->Code,0,3,false,TEXT("odps")));
-    TestTrue(TEXT("Historical pallet can be reconstructed at a presently empty slot"),CanReplay());
-    TestFalse(TEXT("Cargo disappears from picking"),CanHit());
-    Send(TEXT("detail"),Location->Code,12,2);
-    TestFalse(TEXT("Older detail cannot overwrite a newer page"),CanHit());
-    Capacity->VerifyInventoryInstance(Rack,0,Transform);
-    TestFalse(TEXT("Transform audit retains the live state"),CanHit());
-    TestTrue(TEXT("An ODPS detail updates the bound slot"),Send(TEXT("detail"),Location->Code,12,4,false,TEXT("odps")));
-    TestTrue(TEXT("Refilled source becomes visible and stays replayable"),CanHit() && CanReplay());
-    TestTrue(TEXT("Replay can hide this exact cargo"),Capacity->SetReplaySlotHidden(Rack,0,Slot,true));
-    Send(TEXT("detail"),Location->Code,0,5);
-    Send(TEXT("page"),Location->Code,2,6);
-    TestFalse(TEXT("An intervening update cannot duplicate the replay pallet"),CanHit());
+    TestEqual(TEXT("Malformed snapshot rejected"),ApplyTestSnapshot(Capacity,Row(TEXT("0"))+TEXT(",{}"),2),INDEX_NONE);
+    TestEqual(TEXT("Foreign warehouse rejected"),ApplyTestSnapshot(Capacity,TEXT(""),3,TEXT("66")),INDEX_NONE);
+    TestTrue(TEXT("Rejected deliveries preserve prior cargo"),CanHit() && Rack->PerInstanceSMCustomData==Initial);
+    TestEqual(TEXT("Absent location is removed"),ApplyTestSnapshot(Capacity,TEXT(""),2),0);
+    TestFalse(TEXT("Absent location has no pickable cargo"),CanHit());
+    TestEqual(TEXT("Missing location remains unknown"),Capacity->EffectiveInventoryState(*Location),EGHSInventoryState::Unknown);
+    TestEqual(TEXT("Old full snapshot rejected"),ApplyTestSnapshot(Capacity,Row(TEXT("12")),1),INDEX_NONE);
+    TestEqual(TEXT("Conflicting ID cannot apply to known code"),ApplyTestSnapshot(Capacity,StockRow(TEXT("123"),Location->Code,TEXT("1"),TEXT("12")),3),0);
+    TestFalse(TEXT("Rejected identity stays unknown"),CanHit());
+    TestEqual(TEXT("Refilled location mapped"),ApplyTestSnapshot(Capacity,Row(TEXT("12")),4),1);
+    TestTrue(TEXT("Replay hides the exact cargo"),Capacity->SetReplaySlotHidden(Rack,0,Slot,true));
+    ApplyTestSnapshot(Capacity,Row(TEXT("0")),5);
+    ApplyTestSnapshot(Capacity,Row(TEXT("3")),6);
+    TestFalse(TEXT("Updates do not duplicate replay cargo"),CanHit());
     Capacity->SetReplaySlotHidden(Rack,0,Slot,false);
-    TestTrue(TEXT("Replay cleanup restores the current live material mask"),CanHit() && Rack->PerInstanceSMCustomData==Initial);
-    Send(TEXT("detail"),Location->Code,0,7);
-    TestEqual(TEXT("This world remembers the query before reset"),int32(Capacity->EffectiveInventoryState(*Location)),int32(EGHSInventoryState::Empty));
+    TestTrue(TEXT("Replay cleanup restores current cargo"),CanHit() && Rack->PerInstanceSMCustomData==Initial);
+    TestEqual(TEXT("Unchanged occupancy still completes"),ApplyTestSnapshot(Capacity,Row(TEXT("27")),7),1);
+    TestTrue(TEXT("Quantity change with same occupancy preserves masks"),Rack->PerInstanceSMCustomData==Initial);
+    ApplyTestSnapshot(Capacity,Row(TEXT("0")),8);
+    TestEqual(TEXT("Zero inventory is known empty"),Capacity->EffectiveInventoryState(*Location),EGHSInventoryState::Empty);
     Capacity->ResetForWorld();
     TestEqual(TEXT("Per-world overrides cleared"),int32(Capacity->EffectiveInventoryState(*Location)),int32(Location->State));
     GEngine->DestroyWorldContext(World);World->DestroyWorld(false);
@@ -319,30 +327,12 @@ bool FGHSFloorZoneCargo::RunTest(const FString&)
     auto* Capacity=NewObject<UGHSStorageCapacityComponent>(Owner);
     Owner->AddInstanceComponent(Capacity);Capacity->RegisterComponent();
     TestTrue(TEXT("Floor component ready"),Capacity->InitializeForWorld());
-    auto Send=[&](const FString& Code,const FString& Id,const FString& Area,int Quantity,int Second,bool bPage)
-    {
-        auto Stock=MakeShared<FJsonObject>();
-        Stock->SetNumberField(TEXT("inventory_record_count"),1);
-        if(Quantity<0) Stock->SetField(TEXT("quantity"),MakeShared<FJsonValueNull>());
-        else Stock->SetNumberField(TEXT("quantity"),Quantity);
-        auto Row=bPage?MakeShared<FJsonObject>():Stock;
-        Row->SetStringField(TEXT("location_id"),Id);Row->SetStringField(TEXT("location_code"),Code);Row->SetStringField(TEXT("warehouse_area_id"),Area);
-        FJsonObject Data;
-        Data.SetStringField(TEXT("warehouse_id"),TEXT("108"));Data.SetStringField(TEXT("source_mode"),TEXT("adb"));
-        Data.SetStringField(TEXT("source_read_at_utc"),FString::Printf(TEXT("2026-12-01T00:00:%02dZ"),Second));
-        if(bPage)
-        {
-            Row->SetObjectField(TEXT("inventory"),Stock);
-            Data.SetArrayField(TEXT("locations"),{MakeShared<FJsonValueObject>(Row)});
-        }
-        else Data.SetObjectField(TEXT("inventory"),Row);
-        TestTrue(TEXT("Well-formed observation applied"),Capacity->ApplyLiveInventory(bPage?TEXT("page"):TEXT("detail"),Data));
-    };
     auto Shown=[&](int32 I){return Capacity->ShowsFloorZoneCargo(Floor,I);};
-    Send(KnownCode,TEXT("9000001"),TEXT("513"),1,1,true);
-    Send(KnownCode,KnownId,TEXT("514"),1,1,false);
-    TestFalse(TEXT("Wrong area and wrong preset identity produce no cargo"),Shown(45));
-    Send(KnownCode,KnownId,TEXT("513"),999,2,true);
+    auto Row=[&](const TCHAR* Quantity){return StockRow(KnownId,KnownCode,TEXT("513"),Quantity);};
+    TestEqual(TEXT("Wrong preset identity rejected"),ApplyTestSnapshot(Capacity,StockRow(TEXT("9000001"),KnownCode,TEXT("513"),TEXT("1")),1),0);
+    TestEqual(TEXT("Wrong floor area rejected"),ApplyTestSnapshot(Capacity,StockRow(KnownId,KnownCode,TEXT("514"),TEXT("1")),2),0);
+    TestFalse(TEXT("Unmapped floor has no cargo"),Shown(45));
+    TestEqual(TEXT("One shared WMS code maps once"),ApplyTestSnapshot(Capacity,Row(TEXT("999")),3),1);
     for(int32 I:KnownInstances) TestTrue(TEXT("Every same-zone pallet shows area cargo"),Shown(I));
     TestFalse(TEXT("Separate zone has not received any quantity"),Shown(0));
     TestTrue(TEXT("Occupied marker is pickable above its pallet"),Capacity->IsStorageHitVisible(Floor,45,Known.TransformPosition(FVector(0,0,90))));
@@ -353,7 +343,7 @@ bool FGHSFloorZoneCargo::RunTest(const FString&)
     TestTrue(TEXT("Area stock is excluded from exact occupied slots"),Report && Report->GetIntegerField(TEXT("inventory_occupied_slots"))==0
         && Report->GetIntegerField(TEXT("floor_zone_visible_groups"))==1 && Report->GetIntegerField(TEXT("floor_zone_visible_pallets"))==17
         && Report->GetIntegerField(TEXT("floor_visible_pallets"))==17 && Report->GetIntegerField(TEXT("floor_visible_groups"))==0);
-    Send(KnownCode,KnownId,TEXT("513"),0,1,false);
+    TestEqual(TEXT("Delayed full snapshot rejected"),ApplyTestSnapshot(Capacity,Row(TEXT("0")),1),INDEX_NONE);
     TestTrue(TEXT("Older page or detail cannot remove cargo"),Shown(45));
     FTransform Hidden=Known;Hidden.SetScale3D(FVector::ZeroVector);
     Floor->UpdateInstanceTransform(45,Hidden);
@@ -363,21 +353,15 @@ bool FGHSFloorZoneCargo::RunTest(const FString&)
     Floor->UpdateInstanceTransform(45,Known);
     Capacity->VerifyInventoryInstance(Floor,45,Known);
     TestTrue(TEXT("Restored replay source shows latest state"),Shown(45));
-    Send(KnownCode,KnownId,TEXT("513"),0,3,false);
+    ApplyTestSnapshot(Capacity,Row(TEXT("0")),4);
     for(int32 I:KnownInstances) TestFalse(TEXT("Confirmed zero clears all zone pallets"),Shown(I));
     TestTrue(TEXT("Empty zone retains lower deck"),Capacity->IsStorageHitVisible(Floor,45,Known.TransformPosition(FVector(0,0,12))));
-    Send(TEXT("OTHER"),TEXT("800001"),TEXT("513"),1,4,true);
-    Send(DynamicCode,TEXT("800001"),TEXT("513"),1,3,false);
-    TestFalse(TEXT("Old newly matching identity cannot supersede a more recent other code"),Shown(0));
-    Send(DynamicCode,TEXT("800001"),TEXT("513"),1,5,false);
-    TestTrue(TEXT("Previously unbound code can use exact live area match"),Shown(0));
-    TestFalse(TEXT("A different occupied area cannot repopulate the empty zone"),Shown(91));
-    Send(DynamicCode,TEXT("800002"),TEXT("513"),1,6,true);
-    TestFalse(TEXT("Ambiguous matching IDs clear zone graphics"),Shown(0));
-    Send(TEXT("OTHER"),TEXT("800002"),TEXT("513"),1,7,true);
-    TestTrue(TEXT("Corrected identity resolves the ambiguity"),Shown(0));
-    Send(DynamicCode,TEXT("800001"),TEXT("513"),-1,8,false);
-    TestFalse(TEXT("Latest unknown clears prior cargo"),Shown(0));
+    const FString DynamicRow=StockRow(TEXT("800001"),DynamicCode,TEXT("513"),TEXT("1"));
+    TestEqual(TEXT("Unassigned CAD zone resolves by exact current code and area"),ApplyTestSnapshot(Capacity,DynamicRow,5),1);
+    TestTrue(TEXT("New zone displays cargo"),Shown(0));
+    TestFalse(TEXT("Absent previous zone stays clear"),Shown(91));
+    TestEqual(TEXT("Removing the dynamic zone clears its cargo"),ApplyTestSnapshot(Capacity,TEXT(""),6),0);
+    TestFalse(TEXT("Removed zone stays pickable only at deck height"),Shown(0));
     Capacity->ResetForWorld();
     GEngine->DestroyWorldContext(World);World->DestroyWorld(false);
     return true;

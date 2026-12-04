@@ -10,6 +10,7 @@ namespace WarehouseJson
 {
     /** Parse a UTF-16 JSON document with an object at its root. */
     TEST_API TSharedPtr<FJsonObject> ParseObject(const FString& Text);
+    TEST_API double RetryDelay(const FString& Header);
 }
 
 struct FWarehouseJsonHttpResult

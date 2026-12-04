@@ -254,7 +254,19 @@ void UGHSTwinHUDWidget::NativeConstruct()
         (const FString& Operation, const TSharedRef<FJsonObject>& Envelope)
     {
         if(auto* HUD=Weak.Get()) HUD->ReceiveInventoryResponse(Operation,Envelope);
-    },ActiveWarehouseId);
+    }, ActiveWarehouseId, [Weak = TWeakObjectPtr<UGHSTwinHUDWidget>(this)](auto Snapshot, TFunction<void(int32)> OnApplied)
+    {
+        auto* Hud = Weak.Get();
+        if (!Hud) return false;
+        if (!Hud->UsesGHSScene())
+        {
+            // The MPR WMS directory is searchable; its CAD instances have no verified slot bindings.
+            OnApplied(0);
+            return true;
+        }
+        auto* PC = Cast<AGHSWarehousePlayerController>(Hud->GetOwningPlayer());
+        return PC && PC->StorageCapacity && PC->StorageCapacity->QueueInventorySnapshot(MoveTemp(Snapshot), MoveTemp(OnApplied));
+    });
     if(UsesGHSScene()) SceneData.Refresh(GetWorld(),true);
     NextRefresh=GetWorld()->GetTimeSeconds()+2;
     UE_LOG(LogTemp,Display,TEXT("GHS_TWIN_UI_STARTED %s"),*GetWorld()->GetMapName());
@@ -263,33 +275,8 @@ void UGHSTwinHUDWidget::NativeDestruct() { CloseDevicePreview(); RemoveReplayExi
 
 void UGHSTwinHUDWidget::ReceiveInventoryResponse(const FString& Operation, const TSharedRef<FJsonObject>& Envelope)
 {
-    const bool bScenePage=Operation==TEXT("scenePage");
-    if (Envelope->GetBoolField(TEXT("ok")) && (Operation == TEXT("page") || Operation == TEXT("detail") || bScenePage))
-    {
-        const auto Data=Envelope->GetObjectField(TEXT("data"));
-        auto* PC=Cast<AGHSWarehousePlayerController>(GetOwningPlayer());
-        const bool bApplied=UsesGHSScene() && PC && PC->StorageCapacity && PC->StorageCapacity->ApplyLiveInventory(bScenePage?TEXT("page"):Operation,*Data);
-        if ((bApplied || !UsesGHSScene()) && InventoryApi) InventoryApi->RememberLocations(Operation,*Data);
-        if (bScenePage)
-        {
-            if (bApplied)
-            {
-                const auto Ack=MakeShared<FJsonObject>();
-                Ack->SetStringField(TEXT("warehouse_id"),Data->GetStringField(TEXT("warehouse_id")));
-                for (const TCHAR* Field:{TEXT("source_mode"),TEXT("source_partition")})
-                    if (const auto Value=Data->TryGetField(Field)) Ack->SetField(Field,Value);
-                Ack->SetNumberField(TEXT("row_count"),Data->GetArrayField(TEXT("locations")).Num());
-                Ack->SetField(TEXT("next_after_location_id"),Data->TryGetField(TEXT("next_after_location_id")));
-                Envelope->SetObjectField(TEXT("data"),Ack);
-            }
-            else
-            {
-                Envelope->SetBoolField(TEXT("ok"),false);
-                Envelope->SetStringField(TEXT("error"),TEXT("scene_inventory_not_applied"));
-                Envelope->SetField(TEXT("data"),MakeShared<FJsonValueNull>());
-            }
-        }
-    }
+    if (InventoryApi && Envelope->GetBoolField(TEXT("ok")) && (Operation == TEXT("page") || Operation == TEXT("detail")))
+        InventoryApi->RememberLocations(Operation, *Envelope->GetObjectField(TEXT("data")));
     if (Panel)
     {
         FString Json;

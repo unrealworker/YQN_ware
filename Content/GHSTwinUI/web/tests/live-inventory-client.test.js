@@ -67,10 +67,10 @@ test('page validates cursor progression, row counts and inclusion of inventory',
   assert.equal(parse(command,{...page,locations:[],next_after_location_id:null}).rows.length,0);
 });
 
-function harness(floorZones,warehouseId) {
+function harness(warehouseId) {
   let clock = 0, serial = 0;
   const timers = new Map(), sent = [];
-  const client = createClient({send:msg=>sent.push(msg),now:()=>clock,floorZones,warehouseId,
+  const client = createClient({send:msg=>sent.push(msg),now:()=>clock,warehouseId,
     setTimer:(fn,ms)=>{const id=++serial;timers.set(id,{at:clock+ms,fn});return id;},
     clearTimer:id=>timers.delete(id)});
   async function advance(ms){
@@ -83,19 +83,22 @@ function harness(floorZones,warehouseId) {
     }
     clock=until;
   }
-  const reply=(data,cmd=sent.at(-1))=>client.receive({requestId:cmd.requestId,ok:true,status:200,
-    data:cmd.operation==='scenePage'?{source_mode:'adb',...data}:data});
+  const reply=(data,cmd=sent.at(-1))=>client.receive({requestId:cmd.requestId,ok:true,status:200,data});
   async function primeSource(){
-    const s=client.summary();reply(summary);await s;await advance(5000);sent.length=0;
+    const result=client.summary();reply(summary);await result;await advance(5000);sent.length=0;
   }
   return {client,sent,advance,reply,primeSource};
 }
-test('MPR pins each WMS request to warehouse 66, rejects other warehouses and skips all GHS scene reads',async()=>{
- const {client,sent,advance,reply}=harness(undefined,'66');
+
+test('MPR pins WMS, scene sync and code lookups to warehouse 66 and rejects foreign data',async()=>{
+ const {client,sent,advance,reply}=harness('66');
  client.startSceneSync();
- assert.deepEqual(await client.lookupLocations('GHS-R'),[]);
- assert.equal(client.sceneSyncStatus().running,false);
- assert.equal(sent.length,0);
+ assert.equal(sent[0].operation,'sceneSync');assert.equal(sent[0].warehouseId,'66');
+ reply({warehouse_id:'66',row_count:20,mapped_count:0});await advance(0);
+ assert.equal(client.sceneSyncStatus().rows,20);
+ const search=client.lookupLocations('MPR-R');
+ assert.equal(sent.at(-1).warehouseId,'66');reply({warehouse_id:'66',locations:[{location_id:'80',location_code:'MPR-R'}]});
+ assert.deepEqual(await search,[{id:'80',code:'MPR-R'}]);client.stopSceneSync();
  const wrong=client.summary();
  assert.equal(sent[0].warehouseId,'66');reply(summary);
  await assert.rejects(wrong,/invalid_inventory_response/);
@@ -109,7 +112,7 @@ test('MPR pins each WMS request to warehouse 66, rejects other warehouses and sk
  reply({datasets:[{warehouse_id:'108',dataset_id:'foreign',start_ts_ms:1,end_ts_ms:2}]});
  await assert.rejects(datasets,/invalid_business_response/);
  await assert.rejects(client.business('integrity',{warehouseId:'108'}),/invalid_business_request/);
- const invalid=harness(undefined,'777');await assert.rejects(invalid.client.summary(),/unsupported_warehouse/);assert.equal(invalid.sent.length,0);
+ const invalid=harness('777');await assert.rejects(invalid.client.summary(),/unsupported_warehouse/);assert.equal(invalid.sent.length,0);
 });
 test('coalesces equal requests, honors explicit refresh and expires cached data',async()=>{
   const {client,sent,advance,reply}=harness();
@@ -148,7 +151,7 @@ test('pagination can synchronously reuse only fresh pages of the exact size and 
  assert.equal(client.cachedPage(),loaded);
  assert.equal(client.cachedPage('0',21),undefined);
  assert.equal(client.cachedPage('0',20,{sourceMode:'odps',sourcePartition:'20261202'}),undefined);
- assert.equal(harness(undefined,'66').client.cachedPage(),undefined);
+ assert.equal(harness('66').client.cachedPage(),undefined);
  await advance(60000);assert.equal(client.cachedPage(),undefined);
  const again=client.page();reply(data);await again;
  const refresh=client.page('0',20,{refresh:true});
@@ -273,140 +276,8 @@ test('inventory and business reads share their request order and minimum spacing
  await advance(5000);assert.equal(sent[2].operation,'job');reply({warehouse_id:'108',job_id:'J',state:'running'});await third;
 });
 
-test('bulk scene sync yields to foreground work, reads the rack range first and fills the prefix once per round',async()=>{
- const {client,sent,advance,reply}=harness();
- client.startSceneSync();client.startSceneSync();
- assert.deepEqual(sent.map(c=>c.operation),['sceneSyncPlan']);
- reply({warehouse_id:'108',start_after_location_id:'600'});
- const summaryRead=client.summary(),orderRead=client.business('healthReady');
- reply(summary);await summaryRead;
- await advance(5000);assert.deepEqual(sent.map(c=>c.operation),['sceneSyncPlan','summary','healthReady']);
- reply({status:'ok'});await orderRead;
- await advance(5000);assert.deepEqual([sent.at(-1).operation,sent.at(-1).cursor,sent.at(-1).limit],['scenePage','600',20]);
- reply({warehouse_id:'108',row_count:20,next_after_location_id:'991'});await advance(1);
- const foreground=client.detail(row.location_id);
- await advance(4999);assert.equal(sent.at(-1).operation,'detail');reply(response());await foreground;
- await advance(5000);assert.equal(sent.at(-1).cursor,'991');assert.equal(sent.at(-1).limit,40);
- reply({warehouse_id:'108',row_count:15,next_after_location_id:null});await advance(0);
- assert.equal(client.sceneSyncStatus().rounds,0);await advance(5000);
- assert.deepEqual([sent.at(-1).cursor,sent.at(-1).endCursor],['0','600']);
- reply({warehouse_id:'108',row_count:5,next_after_location_id:'500'});await advance(5000);
- assert.deepEqual([sent.at(-1).cursor,sent.at(-1).endCursor],['500','600']);
- reply({warehouse_id:'108',row_count:1,next_after_location_id:null});await advance(0);
- assert.equal(client.sceneSyncStatus().rows,41);assert.equal(client.sceneSyncStatus().rounds,1);
- const after=sent.length;await advance(59999);assert.equal(sent.length,after);
- await advance(1);assert.equal(sent.at(-1).cursor,'0');assert.equal(sent.at(-1).limit,1);
- reply({warehouse_id:'108',row_count:1,next_after_location_id:'3'});await advance(5000);
- assert.equal(sent.at(-1).cursor,'600');assert.equal(sent.at(-1).limit,20);
- assert.equal(sent.filter(c=>c.operation==='sceneSyncPlan').length,1);client.stopSceneSync();
-});
-test('failed background page retries its last confirmed cursor, respects 503 Retry-After and pause',async()=>{
- const {client,sent,advance,reply}=harness();
- client.startSceneSync();reply({warehouse_id:'109',start_after_location_id:'70'});await advance(250);
- assert.equal(sent.at(-1).cursor,'0');
- reply({warehouse_id:'108',row_count:20,next_after_location_id:'998'});await advance(5000);
- assert.equal(sent.at(-1).cursor,'998');
- client.receive({requestId:sent.at(-1).requestId,status:503,ok:false,retryAfter:48,data:{detail:{code:'source_not_ready'}}});
- await advance(0);assert.equal(client.sceneSyncStatus().lastError.code,'source_not_ready');
- client.stopSceneSync();client.startSceneSync();
- await advance(47999);assert.equal(sent.length,3);
- await advance(1);assert.equal(sent.at(-1).cursor,'998');
- reply({warehouse_id:'108',row_count:500,next_after_location_id:'998'});await advance(0);
- assert.equal(client.sceneSyncStatus().lastError.code,'invalid_scene_page');
- assert.equal(client.sceneSyncStatus().rows,20);
- client.stopSceneSync();await advance(100000);assert.equal(sent.length,4);
-});
-test('91,106 rows complete one round without reading detail and 429 resumes at the same integer-string cursor',async()=>{
- const {client,sent,advance,reply}=harness();
- client.startSceneSync();reply({warehouse_id:'108',start_after_location_id:'0'});await advance(250);
- let consumed=0;
- while(consumed<91106){
-  const command=sent.at(-1);assert.equal(command.operation,'scenePage');assert.equal(command.cursor,String(consumed));
-  if(consumed===20){
-   const before=sent.length;
-   client.receive({requestId:command.requestId,status:429,ok:false,retryAfter:8});
-   await advance(7999);assert.equal(sent.length,before);await advance(1);
-   assert.equal(sent.at(-1).cursor,command.cursor);
-  }
-  const count=Math.min(command.limit,91106-consumed);consumed+=count;
-  reply({warehouse_id:'108',row_count:count,next_after_location_id:consumed===91106?null:String(consumed)});
-  await advance(5000);
- }
- const progress=client.sceneSyncStatus();
- assert.deepEqual([progress.rows,progress.pages,progress.rounds,progress.lastError],[91106,186,1,null]);
- assert.equal(sent.length,188);client.stopSceneSync();
-});
-
-test('scene retries gateway deadlines and native timeouts at smaller page sizes from the same cursor',async()=>{
- const {client,sent,advance,reply,primeSource}=harness();await primeSource();
- client.startSceneSync();reply({warehouse_id:'108',start_after_location_id:'88'});await advance(250);
- reply({warehouse_id:'108',row_count:20,next_after_location_id:'109'});await advance(5000);
- assert.equal(sent.at(-1).limit,40);
- await advance(20570);
- client.receive({requestId:sent.at(-1).requestId,status:504,ok:false,retryAfter:27,data:{detail:{code:'source_query_deadline_exceeded'}}});
- await advance(26999);assert.equal(sent.length,3);await advance(1);
- assert.deepEqual([sent.at(-1).cursor,sent.at(-1).limit],['109',20]);
- await advance(40000);assert.equal(client.sceneSyncStatus().lastError.code,'inventory_timeout');
- await advance(9999);assert.equal(sent.length,4);await advance(1);
- assert.deepEqual([sent.at(-1).cursor,sent.at(-1).limit],['109',20]);
- reply({warehouse_id:'108',row_count:20,next_after_location_id:'451'});await advance(5000);
- assert.deepEqual([sent.at(-1).cursor,sent.at(-1).limit],['451',40]);client.stopSceneSync();
-});
-
-test('a missing plan falls back to cursor zero and ignores a late plan response',async()=>{
- const {client,sent,advance,reply}=harness();
- client.startSceneSync();await advance(3000);
- assert.equal(sent[1].cursor,'0');
- reply({warehouse_id:'108',start_after_location_id:'180'},sent[0]);
- await advance(35000);
- reply({warehouse_id:'108',row_count:0,next_after_location_id:null});
- await advance(0);
- assert.equal(client.sceneSyncStatus().rounds,1);
- assert.equal(client.sceneSyncStatus().lastError,null);client.stopSceneSync();
-});
-
-test('prefix acknowledgement crossing the planned boundary is rejected without increasing progress',async()=>{
- const {client,sent,advance,reply,primeSource}=harness();await primeSource();
- client.startSceneSync();reply({warehouse_id:'108',start_after_location_id:'9007199254740992'});await advance(250);
- reply({warehouse_id:'108',row_count:1,next_after_location_id:null});await advance(5000);
- assert.equal(sent.at(-1).endCursor,'9007199254740992');
- reply({warehouse_id:'108',row_count:7,next_after_location_id:'9007199254740993'});await advance(5000);
- assert.equal(client.sceneSyncStatus().lastError.code,'invalid_scene_page');
- assert.equal(client.sceneSyncStatus().rows,1);assert.equal(sent.at(-1).cursor,'0');
- reply({warehouse_id:'108',row_count:6,next_after_location_id:null});await advance(0);
- assert.equal(client.sceneSyncStatus().rounds,1);assert.equal(client.sceneSyncStatus().rows,7);client.stopSceneSync();
-});
-
-test('bound floor zones get a bounded early read after the first rack page, without advancing warehouse totals',async()=>{
- const floorZones={schemaVersion:1,zones:{A:{locationId:'9007199254740993',palletCount:2},B:{locationId:'9007199254740994',palletCount:5},C:{locationId:null,palletCount:4}}};
- const {client,sent,advance,reply,primeSource}=harness(floorZones);await primeSource();
- client.startSceneSync();reply({warehouse_id:'108',start_after_location_id:'800'});await advance(250);
- assert.equal(sent.at(-1).cursor,'800');
- reply({warehouse_id:'108',row_count:20,next_after_location_id:'823'});await advance(1);
- const foreground=client.detail(row.location_id);await advance(4999);
- assert.equal(sent.at(-1).operation,'detail');reply(response());await foreground;
- await advance(5000);
- const floor=sent.at(-1);
- assert.deepEqual([floor.operation,floor.cursor,floor.endCursor,floor.limit],['scenePage','9007199254740992','9007199254740994',2]);
- reply({warehouse_id:'108',row_count:2,next_after_location_id:null});await advance(5000);
- const progress=client.sceneSyncStatus();assert.deepEqual([progress.rows,progress.pages,progress.cursor],[20,1,'823']);
- assert.equal(sent.at(-1).cursor,'823');assert.equal(sent.at(-1).limit,40);assert.equal(sent.at(-1).endCursor,undefined);
- client.stopSceneSync();
-});
-
-test('a failed floor preload respects server backoff and resumes the main rack scan at its prior cursor',async()=>{
- const {client,sent,advance,reply,primeSource}=harness({schemaVersion:1,zones:{A:{locationId:'4403106',palletCount:5}}});await primeSource();
- client.startSceneSync();reply({warehouse_id:'108',start_after_location_id:'99'});await advance(250);
- reply({warehouse_id:'108',row_count:20,next_after_location_id:'120'});await advance(5000);
- assert.equal(sent.at(-1).endCursor,'4403106');
- client.receive({requestId:sent.at(-1).requestId,ok:false,status:503,retryAfter:18});
- await advance(17999);assert.equal(sent.length,3);await advance(1);
- assert.deepEqual([sent.at(-1).cursor,sent.at(-1).limit],['120',40]);
- assert.equal(client.sceneSyncStatus().lastError,null);client.stopSceneSync();
-});
-
 test('ODPS list cursor and cache stay tied to their source even when two partitions return the same ID',async()=>{
- const {client,sent,advance,reply}=harness(undefined,'66');
+ const {client,sent,advance,reply}=harness('66');
  const first='20261201',second='20261202';
  const pageData=(partition,id,next)=>({...common,warehouse_id:'66',source_mode:'odps',source_partition:partition,
   locations:[{...row,location_id:id,inventory:stats}],next_after_location_id:next});
@@ -429,27 +300,34 @@ test('ODPS list cursor and cache stay tied to their source even when two partiti
  assert.equal((await retry).rows[0].id,'22');
 });
 
-test('scene pins the priority scan, floor preload and wrap to one discovered ODPS partition while the foreground moves on',async()=>{
- const {client,sent,advance,reply}=harness({schemaVersion:1,zones:{A:{locationId:'250',palletCount:2}}});
- const src=partition=>({warehouse_id:'108',source_mode:'odps',source_partition:partition});
- const first='20261201',second='20261202';
- client.startSceneSync();reply({warehouse_id:'108',start_after_location_id:'100'});await advance(250);
- assert.deepEqual([sent.at(-1).cursor,sent.at(-1).limit,sent.at(-1).sourcePartition],['0',1,undefined]);
- reply({...src(first),row_count:1,next_after_location_id:'3'});await advance(5000);
- assert.deepEqual([sent.at(-1).cursor,sent.at(-1).sourcePartition],['100',first]);
- reply({...src(first),row_count:4,next_after_location_id:'200'});await advance(0);
- const head=client.summary();await advance(5000);reply({...summary,...src(second)});await head;await advance(5000);
- assert.deepEqual([sent.at(-1).endCursor,sent.at(-1).sourcePartition],['250',first]);
- reply({...src(first),row_count:1,next_after_location_id:null});await advance(5000);
- assert.deepEqual([sent.at(-1).cursor,sent.at(-1).sourcePartition],['200',first]);
- reply({...src(first),row_count:2,next_after_location_id:null});await advance(5000);
- assert.deepEqual([sent.at(-1).cursor,sent.at(-1).endCursor,sent.at(-1).sourcePartition],['0','100',first]);
- reply({...src(first),row_count:3,next_after_location_id:null});await advance(0);
- assert.equal(client.sceneSyncStatus().rows,9);assert.equal(client.sceneSyncStatus().rounds,1);
- await advance(60000);assert.equal(sent.at(-1).sourcePartition,undefined);assert.equal(sent.at(-1).limit,1);
- reply({...src(second),row_count:1,next_after_location_id:'3'});await advance(5000);
- assert.deepEqual([sent.at(-1).cursor,sent.at(-1).sourcePartition],['100',second]);
- reply({...src(first),row_count:4,next_after_location_id:'200'});await advance(0);
- assert.equal(client.sceneSyncStatus().lastError.code,'inventory_source_changed');
- assert.equal(client.sceneSyncStatus().rows,0);client.stopSceneSync();
+test('one native scene read per warehouse load, manual refresh or ten-minute interval after completion',async()=>{
+ const {client,sent,advance,reply}=harness();
+ const snapshot={warehouse_id:'108',row_count:91106,mapped_count:31000};
+ client.startSceneSync();client.startSceneSync();client.refreshSceneSync();
+ assert.equal(sent.length,1);
+ const overview=client.summary();reply(summary);await overview;
+ assert.deepEqual(sent.map(c=>c.operation),['sceneSync','summary']);
+ await advance(110000);assert.equal(sent.length,2);
+ reply(snapshot,sent[0]);await advance(0);
+ assert.equal(client.sceneSyncStatus().rows,91106);
+ assert.equal(client.sceneSyncStatus().mapped,31000);
+ await advance(599999);assert.equal(sent.length,2);
+ await advance(1);assert.equal(sent.length,3);assert.equal(sent[2].operation,'sceneSync');
+ reply(snapshot);await advance(0);
+ await advance(1000);client.refreshSceneSync();assert.equal(sent.length,4);
+ client.stopSceneSync();reply(snapshot);await advance(1200000);assert.equal(sent.length,4);
+ client.startSceneSync();assert.equal(sent.length,5);client.stopSceneSync();
+});
+
+test('a failed full scene read retains the last snapshot and does not switch to paged or per-location reads',async()=>{
+ const {client,sent,advance,reply}=harness();
+ const status=()=>client.sceneSyncStatus();
+ client.startSceneSync();reply({warehouse_id:'108',row_count:800,mapped_count:200});await advance(0);
+ client.refreshSceneSync();reply({warehouse_id:'66',row_count:100,mapped_count:0});await advance(0);
+ assert.equal(status().lastError.code,'invalid_scene_sync_response');assert.equal(status().rows,800);
+ client.refreshSceneSync();client.receive({requestId:sent.at(-1).requestId,status:503,ok:false,error:'unavailable'});
+ await advance(599999);assert.equal(sent.length,3);assert.equal(status().rounds,1);assert.equal(status().lastError.status,503);
+ await advance(1);assert.equal(sent.length,4);await advance(300000);
+ assert.equal(status().lastError.code,'inventory_timeout');assert.equal(status().rows,800);
+ assert.deepEqual(sent.map(c=>c.operation),Array(4).fill('sceneSync'));client.stopSceneSync();
 });

@@ -15,9 +15,7 @@ TSharedPtr<FJsonObject> WarehouseJson::ParseObject(const FString& Text)
     return FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Object) ? Object : nullptr;
 }
 
-namespace
-{
-double RetryDelay(const FString& Header)
+double WarehouseJson::RetryDelay(const FString& Header)
 {
     const FString Value = Header.TrimStartAndEnd();
     if (Value.IsEmpty()) return 0;
@@ -31,11 +29,13 @@ double RetryDelay(const FString& Header)
         ? FMath::Max(0., FMath::CeilToDouble((RetryAt - FDateTime::UtcNow()).GetTotalSeconds())) : 0.;
 }
 
+namespace
+{
 FWarehouseJsonHttpResult Decode(int32 Status, const FString& Body, const FString& RetryAfter)
 {
     FWarehouseJsonHttpResult Result;
     Result.Status = Status;
-    Result.RetryAfterSeconds = RetryDelay(RetryAfter);
+    Result.RetryAfterSeconds = WarehouseJson::RetryDelay(RetryAfter);
     if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Body), Result.Json) || !Result.Json ||
         (Result.Json->Type != EJson::Object && Result.Json->Type != EJson::Array))
         Result.Error = TEXT("invalid_json_response");
