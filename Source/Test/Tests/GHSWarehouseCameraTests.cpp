@@ -576,6 +576,8 @@ bool FGHSWarehousePlanStorageLOD::RunTest(const FString&)
         TEXT("/Game/GHSZcoolSmartFactory/DoublePallet/Meshes/SM_GHS_Presentation_CargoMid"),
         TEXT("/Game/GHSZcoolSmartFactory/DoublePallet/Meshes/SM_GHS_Presentation_CargoLow"),
         TEXT("/Game/GHSZcoolSmartFactory/StorageCapacity/Meshes/SM_GHS_V2Rack_CAD24_A_Capacity"),
+        TEXT("/Game/GHSZcoolSmartFactory/Inventory/RackJoints/SM_GHS_V2Rack_CAD24_A_Capacity"),
+        TEXT("/Game/GHSZcoolSmartFactory/Inventory/RackJoints/SM_GHS_RackJoint_A_L__A_R_0"),
         TEXT("/Game/MPRWarehouse/InteriorCAD20261112/Meshes/SM_MPR_CADRack_F16_W144_Standard")
     };
     TArray<UStaticMeshComponent*> Storage;

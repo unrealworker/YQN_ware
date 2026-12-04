@@ -201,7 +201,8 @@ void AGHSWarehouseCameraPawn::CachePlanStorageMeshes()
             const UStaticMesh* Mesh = Component->GetStaticMesh();
             if (!Mesh || Mesh->GetNumLODs() < 2) continue;
             const FString Package = Mesh->GetOutermost()->GetName();
-            const bool bGhsRack = Package.StartsWith(TEXT("/Game/GHSZcoolSmartFactory/StorageCapacity/Meshes/SM_GHS_V2Rack_CAD24_"));
+            const bool bGhsRack = Package.StartsWith(TEXT("/Game/GHSZcoolSmartFactory/StorageCapacity/Meshes/SM_GHS_V2Rack_CAD24_"))
+                || Package.StartsWith(TEXT("/Game/GHSZcoolSmartFactory/Inventory/RackJoints/"));
             if (bGhsRack ||
                 Package.StartsWith(TEXT("/Game/MPRWarehouse/InteriorCAD20261112/Meshes/SM_MPR_CADRack_")) ||
                 Package.StartsWith(TEXT("/Game/GHSZcoolSmartFactory/DoublePallet/Meshes/SM_GHS_Presentation_Cargo")))

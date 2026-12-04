@@ -43,11 +43,12 @@ def verify_mask(asset, slot_count):
     assert counts == expected, (asset.get_name(), counts)
 
 
-def install(editor, rack, storage):
+def install(editor, rack, storage, asset=None):
     name = storage['name']
-    asset = u.load_asset('/Game/GHSZcoolSmartFactory/StorageCapacity/Meshes/' + name)
+    if asset is None:
+        asset = u.load_asset('/Game/GHSZcoolSmartFactory/StorageCapacity/Meshes/' + name)
+        assert asset.get_outermost() not in u.EditorLoadingAndSavingUtils.get_dirty_content_packages(), name
     assert asset and asset.get_num_lods() in (4, 5), name
-    assert asset.get_outermost() not in u.EditorLoadingAndSavingUtils.get_dirty_content_packages(), name
     original_sizes = list(editor.get_lod_screen_sizes(asset))[:4]
     original_triangles = [asset.get_num_triangles(i) for i in range(4)]
     original_materials = [s.material_interface.get_path_name() for s in asset.static_materials]

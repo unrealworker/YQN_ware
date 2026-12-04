@@ -255,6 +255,7 @@ bool UGHSStorageCapacityComponent::InitializeForWorld()
         FloorInstancesByCode.FindOrAdd(Code).Add(Point);
     }
     bInitialized=!Groups.IsEmpty();
+    if(bInitialized) InstallRackJoints(CadGroups);
     if(!bInitialized && InitializationError.IsEmpty()) InitializationError=TEXT("No prepared storage components found in this world");
     return bInitialized;
 }
@@ -472,6 +473,7 @@ void UGHSStorageCapacityComponent::SetStorageVisible(bool bVisible)
     bStorageVisible=bVisible;
     for(const FGroup& Group:Groups)
         if(auto* Component=Group.Component.Get()) Component->SetVisibility(bVisible,false);
+    for(UInstancedStaticMeshComponent* Joint : RackJointComponents) Joint->SetVisibility(bVisible,false);
 }
 
 bool UGHSStorageCapacityComponent::IsStorageHitVisible(UPrimitiveComponent* Component,int32 InstanceIndex,const FVector& WorldPoint) const
@@ -556,6 +558,10 @@ FString UGHSStorageCapacityComponent::GetReportJson() const
     Report->SetNumberField(TEXT("floor_zone_visible_pallets"),VisibleZonePallets);
     Report->SetNumberField(TEXT("floor_visible_pallets"),VisibleFloorGroups+VisibleZonePallets);
     Report->SetNumberField(TEXT("registered_components"),Groups.Num());
+    int32 JointInstances = 0;
+    for (UInstancedStaticMeshComponent* Joint : RackJointComponents) JointInstances += Joint->GetInstanceCount();
+    Report->SetNumberField(TEXT("rack_joint_instances"),JointInstances);
+    Report->SetNumberField(TEXT("jointed_rack_groups"),OriginalRackMeshes.Num());
     Report->SetNumberField(TEXT("shared_materials"),RackMaterials.Num()+FloorMaterials.Num());
     Report->SetNumberField(TEXT("initialization_scans"),double(InitializationScans));
     Report->SetNumberField(TEXT("capacity_updates"),double(CapacityUpdates));
@@ -581,6 +587,7 @@ void UGHSStorageCapacityComponent::EndPlay(const EEndPlayReason::Type EndPlayRea
 
 void UGHSStorageCapacityComponent::ResetForWorld()
 {
+    RemoveRackJoints();
     for(FGroup& Group:Groups) if(auto* Component=Group.Component.Get())
     {
         bool bChanged=false;

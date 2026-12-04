@@ -10,6 +10,7 @@ class UPrimitiveComponent;
 class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
+class UStaticMesh;
 
 /** Matches the integer material permutation. The midpoint makes 0 and 1 exact. */
 namespace GHSStorageCapacity
@@ -100,6 +101,10 @@ private:
     TMap<FString,TArray<FIntPoint>> FloorInstancesByCode;
     TMap<FString,FString> ReservedFloorCodeById;
     TArray<FGroup> Groups;
+    void InstallRackJoints(const TMap<FString,TSharedPtr<FJsonObject>>& CadGroups);
+    void RemoveRackJoints();
+    UPROPERTY(Transient) TMap<TObjectPtr<UInstancedStaticMeshComponent>,TObjectPtr<UStaticMesh>> OriginalRackMeshes;
+    UPROPERTY(Transient) TArray<TObjectPtr<UInstancedStaticMeshComponent>> RackJointComponents;
     TMap<TWeakObjectPtr<UPrimitiveComponent>,int32> GroupByComponent;
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> RackMaterials;
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> FloorMaterials;
