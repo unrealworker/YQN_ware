@@ -14,7 +14,6 @@ import unreal
 
 ROOT = Path(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())).resolve()
 sys.path.insert(0, str(ROOT / 'Scripts/ghs'))
-from build_cad24_plan_lods import install as install_plan
 from clean_cad24_rack_faces import clean as clean_faces
 OUT = ROOT/'Saved/GHS_RenderStability/RackLODs'
 DEST = '/Game/GHSZcoolSmartFactory/StorageCapacity/Meshes/'
@@ -49,10 +48,6 @@ def verify_slot_uvs(mesh, level, count):
 
 def apply(variants=None, preview=False):
     data = json.loads((OUT/'manifest.json').read_bytes())
-    rack_specs = json.loads((ROOT/'SourceAssets/GHS/CAD24/racks.json').read_bytes())['racks']
-    specs = {'SM_GHS_V2Rack_CAD24_' + rack['variant'] + '_Capacity': rack for rack in rack_specs}
-    capacity = json.loads((ROOT/'Content/GHSTwinUI/data/storage-capacity.json').read_bytes())['meshes']
-    storage = {row['name']: row for row in capacity}
     if variants is not None:
         data = {'SM_GHS_V2Rack_CAD24_'+v+'_Capacity':data['SM_GHS_V2Rack_CAD24_'+v+'_Capacity'] for v in variants}
     editor = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
@@ -66,7 +61,7 @@ def apply(variants=None, preview=False):
     result = []
     for name, lods in data.items():
         original = LIB.load_asset(DEST+name)
-        assert isinstance(original,unreal.StaticMesh) and original.get_num_lods() in (4,5)
+        assert isinstance(original,unreal.StaticMesh) and original.get_num_lods()==4
         assert original.get_outermost().get_path_name() not in dirty or preview, name
         mesh = original
         if preview:
@@ -102,13 +97,8 @@ def apply(variants=None, preview=False):
         assert len(installed_screen)==len(screen) and all(abs(a-b)<1e-6 for a,b in zip(installed_screen,screen))
         assert signature(mesh)==original_materials
         assert [mesh.get_num_triangles(i) for i in range(2)]==before[:2]
-        if mesh.get_num_lods() == 4:
-            install_plan(editor, specs[name], storage[name], mesh)
-            screen.append(0.0)
         clean_faces(mesh)
         after = [mesh.get_num_triangles(i) for i in range(mesh.get_num_lods())]
-        if len(before) == 5:
-            assert after[4:] == before[4:]
         result.append(dict(asset=mesh.get_path_name(),before=before,after=after,screen=screen))
     if not preview:
         for row in result:

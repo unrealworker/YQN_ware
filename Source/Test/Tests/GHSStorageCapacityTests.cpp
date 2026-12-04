@@ -88,8 +88,7 @@ bool FGHSStorageCapacityLODs::RunTest(const FString&)
         if(!TestNotNull(*Name,Mesh)) continue;
         const FStaticMeshRenderData* RenderData=Mesh->GetRenderData();
         if(!TestNotNull(TEXT("CPU-readable complete mesh"),RenderData)) continue;
-        TestEqual(TEXT("Four distance LODs and the orthographic overview LOD"),RenderData->LODResources.Num(),5);
-        TestEqual(TEXT("The overview LOD is reserved for the orthographic camera"), RenderData->ScreenSize[4].Default, 0.f);
+        TestEqual(TEXT("Rack uses its four authored distance LODs"), RenderData->LODResources.Num(), 4);
         int32 LODIndex=0;
         for(const FStaticMeshLODResources& LOD:RenderData->LODResources)
         {

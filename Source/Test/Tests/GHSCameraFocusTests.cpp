@@ -433,12 +433,10 @@ bool FGHSCameraPlanShadows::RunTest(const FString&)
         View.PrimaryScreenPercentageMethod = EPrimaryScreenPercentageMethod::TemporalUpscale;
         for (const auto& Extension : GEngine->ViewExtensions->GatherActiveExtensions(Context))
             if (!OtherExtensions.Contains(Extension)) Extension->SetupView(Family, View);
-        const bool bStillPlan = Target == F.Camera && !bSceneCapture && F.Camera->IsPlanView() && Offset == 0.;
-        TestEqual(TEXT("Temporal filtering is replaced only in the stationary plan"), View.AntiAliasingMethod,
-            bStillPlan ? AAM_FXAA : AAM_TSR);
-        TestEqual(TEXT("Upscaling follows the active sampling method"), View.PrimaryScreenPercentageMethod,
-            bStillPlan ? EPrimaryScreenPercentageMethod::SpatialUpscale : EPrimaryScreenPercentageMethod::TemporalUpscale);
-        TestEqual(TEXT("A stationary plan has a fixed pixel grid"), View.bAllowTemporalJitter, !bStillPlan);
+        TestEqual(TEXT("The warehouse camera preserves the configured anti-aliasing method"), View.AntiAliasingMethod, AAM_TSR);
+        TestEqual(TEXT("The warehouse camera preserves the configured upscaler"), View.PrimaryScreenPercentageMethod,
+            EPrimaryScreenPercentageMethod::TemporalUpscale);
+        TestTrue(TEXT("The warehouse camera preserves temporal sampling"), View.bAllowTemporalJitter);
         return Family.EngineShowFlags;
     };
     F.Camera->SetPlanView(true, FBox(FVector(-5000), FVector(5000)), {1600,900}, {0,0}, {1100,900});

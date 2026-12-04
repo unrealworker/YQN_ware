@@ -237,8 +237,9 @@ def build():
         name = PREFIX+variant+'_Capacity'
         source = sources[variant] = u.load_asset(SOURCE+name)
         body = destination(name,source)
-        assert source and source.get_num_lods()==5
-        for level in range(5):
+        assert source and source.get_num_lods()==4
+        assert body.get_num_lods()==source.get_num_lods()
+        for level in range(4):
             body_rows, ends = read_source(source,level,width)
             write_lod(body,level,body_rows)
             for side in ends:
@@ -248,7 +249,8 @@ def build():
         u.log('RACK_JOINTS body '+name)
     for name,members in sorted(types.items()):
         joint = destination(name,sources[members[0][0]])
-        for level in range(5):
+        assert joint.get_num_lods()==4
+        for level in range(4):
             rows = merge_end(members,geom,level)
             write_lod(joint,level,rows)
         assert u.EditorAssetLibrary.save_loaded_asset(joint)

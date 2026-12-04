@@ -2,11 +2,6 @@
 #include "GHSWarehousePlayerController.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
-#include "Components/HierarchicalInstancedStaticMeshComponent.h"
-#include "Components/StaticMeshComponent.h"
-#include "Engine/StaticMesh.h"
-#include "EngineUtils.h"
-#include "SceneUtils.h"
 #include "SceneView.h"
 #include "SceneViewExtension.h"
 
@@ -30,21 +25,6 @@ namespace
 
             // These flags belong to this draw, leaving the viewport's configured 3D lighting intact.
             FEngineShowFlags& Flags = Family.EngineShowFlags;
-            // A stationary overview resolves subpixel rack rails against a different
-            // background sample on every jittered frame. Keep its sampling grid fixed.
-            // Keep temporal filtering during pan/zoom, when a fixed sample grid
-            // aliases moving edges. A short settle interval covers gaps in drag input.
-            const FMatrix& Projection = View.ViewMatrices.GetViewProjectionMatrix();
-            const double Now = FPlatformTime::Seconds();
-            if (PreviousProjection.IsSet() && !Projection.Equals(*PreviousProjection, 1.e-7))
-                LastMovementTime = Now;
-            PreviousProjection = Projection;
-            if (Now - LastMovementTime >= 0.1 && IsTemporalAccumulationBasedMethod(View.AntiAliasingMethod))
-            {
-                View.AntiAliasingMethod = AAM_FXAA;
-                View.PrimaryScreenPercentageMethod = EPrimaryScreenPercentageMethod::SpatialUpscale;
-                View.bAllowTemporalJitter = false;
-            }
             Flags.SetDynamicShadows(false);
             Flags.SetContactShadows(false);
             Flags.SetCapsuleShadows(false);
@@ -59,8 +39,6 @@ namespace
 
     private:
         const uint32 CameraId;
-        TOptional<FMatrix> PreviousProjection;
-        double LastMovementTime = -1.0;
     };
 }
 
@@ -171,79 +149,12 @@ double AGHSWarehouseCameraPawn::PlanWidthPerArmUnit() const
 
 void AGHSWarehouseCameraPawn::UpdatePlanWidth()
 {
-    if (!IsPlanView()) return;
-    WarehouseCamera->SetOrthoWidth(SpringArmComponent->TargetArmLength * PlanWidthPerArmUnit());
-    int32 Width = 0, Height = 0;
-    if (const APlayerController* PC = Cast<APlayerController>(GetController()))
-        PC->GetViewportSize(Width, Height);
-    const double PixelWidth = Width > 0 ? Width : PlanViewport.X;
-    if (PixelWidth <= 0) return;
-
-    // Pallet deck pitch is about 13 cm. Resolve its thin gaps only in close-ups.
-    // Hysteresis keeps smooth wheel zoom from repeatedly rebuilding the same draw.
-    const double CmPerPixel = WarehouseCamera->OrthoWidth / PixelWidth;
-    if (CmPerPixel >= (PlanDetail == EPlanDetail::Overview ? 9.0 : 12.0))
-        SetPlanStorageDetail(EPlanDetail::Overview);
-    else if (CmPerPixel >= (PlanDetail == EPlanDetail::Close ? 2.5 : 1.5))
-        SetPlanStorageDetail(EPlanDetail::Aisle);
-    else
-        SetPlanStorageDetail(EPlanDetail::Close);
-}
-
-void AGHSWarehouseCameraPawn::CachePlanStorageMeshes()
-{
-    // Both warehouses have authored rack details and share the double-pallet assets.
-    for (TActorIterator<AActor> It(GetWorld()); It; ++It)
-    {
-        TInlineComponentArray<UStaticMeshComponent*> Components(*It);
-        for (UStaticMeshComponent* Component : Components)
-        {
-            const UStaticMesh* Mesh = Component->GetStaticMesh();
-            if (!Mesh || Mesh->GetNumLODs() < 2) continue;
-            const FString Package = Mesh->GetOutermost()->GetName();
-            const bool bGhsRack = Package.StartsWith(TEXT("/Game/GHSZcoolSmartFactory/StorageCapacity/Meshes/SM_GHS_V2Rack_CAD24_"))
-                || Package.StartsWith(TEXT("/Game/GHSZcoolSmartFactory/Inventory/RackJoints/"));
-            if (bGhsRack ||
-                Package.StartsWith(TEXT("/Game/MPRWarehouse/InteriorCAD20261112/Meshes/SM_MPR_CADRack_")) ||
-                Package.StartsWith(TEXT("/Game/GHSZcoolSmartFactory/DoublePallet/Meshes/SM_GHS_Presentation_Cargo")))
-            {
-                const int32 OverviewLOD = Mesh->GetNumLODs();
-                // In UE 5.8 HISM traversal uses a zero-based forced index, while
-                // the regular mesh proxy subtracts one. Both clamp at the last LOD.
-                const int32 AisleLOD = bGhsRack && OverviewLOD == 5
-                    ? (Component->IsA<UHierarchicalInstancedStaticMeshComponent>() ? 3 : 4)
-                    : OverviewLOD;
-                PlanStorageLODs.Add({Component, Component->GetForcedLodModel(), AisleLOD, OverviewLOD});
-            }
-        }
-    }
-}
-
-void AGHSWarehouseCameraPawn::SetPlanStorageDetail(EPlanDetail Detail)
-{
-    if (PlanDetail == Detail) return;
-    PlanDetail = Detail;
-    for (const auto& Entry : PlanStorageLODs)
-    {
-        if (UStaticMeshComponent* Component = Entry.Component.Get())
-        {
-            int32 LOD = Entry.OriginalLOD;
-            if (Detail == EPlanDetail::Aisle) LOD = Entry.AisleLOD;
-            if (Detail == EPlanDetail::Overview) LOD = Entry.OverviewLOD;
-            Component->SetForcedLodModel(LOD);
-        }
-    }
-}
-
-void AGHSWarehouseCameraPawn::ReleasePlanStorageMeshes()
-{
-    SetPlanStorageDetail(EPlanDetail::Close);
-    PlanStorageLODs.Reset();
+    if (IsPlanView())
+        WarehouseCamera->SetOrthoWidth(SpringArmComponent->TargetArmLength * PlanWidthPerArmUnit());
 }
 
 void AGHSWarehouseCameraPawn::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-    ReleasePlanStorageMeshes();
     PlanRendering.Reset();
     Super::EndPlay(EndPlayReason);
 }
@@ -260,7 +171,6 @@ void AGHSWarehouseCameraPawn::SetPlanView(bool bEnable, const FBox& WarehouseBou
         PerspectivePose = CaptureReplayPose();
         PerspectiveMaximumZoom = MaximumZoom;
         PlanBounds = WarehouseBounds;
-        CachePlanStorageMeshes();
         WarehouseCamera->SetProjectionMode(ECameraProjectionMode::Orthographic);
         PlanRendering = FSceneViewExtensions::NewExtension<FWarehousePlanRendering>(*this);
         FrameOverview(ViewportSize, ScenePosition, SceneSize, 0.f);
@@ -268,7 +178,6 @@ void AGHSWarehouseCameraPawn::SetPlanView(bool bEnable, const FBox& WarehouseBou
     else
     {
         WarehouseCamera->SetProjectionMode(ECameraProjectionMode::Perspective);
-        ReleasePlanStorageMeshes();
         PlanRendering.Reset();
         MaximumZoom = PerspectiveMaximumZoom;
         RestoreReplayPose(PerspectivePose);
