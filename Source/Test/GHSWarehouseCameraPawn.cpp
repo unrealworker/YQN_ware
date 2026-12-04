@@ -1,4 +1,5 @@
 #include "GHSWarehouseCameraPawn.h"
+#include "GHSPlanProxy.h"
 #include "GHSWarehousePlayerController.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
@@ -155,6 +156,7 @@ void AGHSWarehouseCameraPawn::UpdatePlanWidth()
 
 void AGHSWarehouseCameraPawn::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+    PlanProxy.Reset();
     PlanRendering.Reset();
     Super::EndPlay(EndPlayReason);
 }
@@ -177,6 +179,7 @@ void AGHSWarehouseCameraPawn::SetPlanView(bool bEnable, const FBox& WarehouseBou
     }
     else
     {
+        PlanProxy.Reset();
         WarehouseCamera->SetProjectionMode(ECameraProjectionMode::Perspective);
         PlanRendering.Reset();
         MaximumZoom = PerspectiveMaximumZoom;
@@ -515,6 +518,27 @@ void AGHSWarehouseCameraPawn::Tick(float DeltaSeconds)
     Super::Tick(DeltaSeconds);
     UpdateFraming();
     UpdatePlanWidth();
+    UpdatePlanProxy(DeltaSeconds);
+}
+
+void AGHSWarehouseCameraPawn::UpdatePlanProxy(float DeltaSeconds)
+{
+    APlayerController* PC = Cast<APlayerController>(GetController());
+    if (!bEnablePlanProxy || !IsPlanView() || !PC || !PC->IsLocalPlayerController())
+    {
+        PlanProxy.Reset();
+        return;
+    }
+    int32 Width = 0, Height = 0;
+    PC->GetViewportSize(Width, Height);
+    if (Width <= 0 || Height <= 0) return;
+    if (!PlanProxy) PlanProxy = MakeShared<FGHSPlanProxy>(*GetWorld());
+    PlanProxy->Update(WarehouseCamera->OrthoWidth / Width, PlanProxyNearCmPerPixel, PlanProxyFarCmPerPixel, DeltaSeconds);
+}
+
+FString AGHSWarehouseCameraPawn::GetPlanProxyReport() const
+{
+    return PlanProxy ? PlanProxy->Report() : TEXT("{\"active\":false,\"weight\":0,\"near\":0,\"blend\":0,\"simple\":0}");
 }
 
 FRotator AGHSWarehouseCameraPawn::Lag_GetTickDesiredRotation_Implementation(float DeltaTime)

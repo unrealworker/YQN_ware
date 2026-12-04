@@ -1,0 +1,233 @@
+{
+  "schemaVersion": 1,
+  "meshes": [
+    {
+      "source": "/Game/GHSZcoolSmartFactory/Inventory/RackJoints/SM_GHS_V2Rack_CAD24_A_Capacity",
+      "blend": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Blend/Meshes/SM_GHS_V2Rack_CAD24_A_Capacity",
+      "simple": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Simple/Meshes/SM_GHS_V2Rack_CAD24_A_Capacity",
+      "requiresInventory": true
+    },
+    {
+      "source": "/Game/GHSZcoolSmartFactory/Inventory/RackJoints/SM_GHS_V2Rack_CAD24_A_PASS_Capacity",
+      "blend": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Blend/Meshes/SM_GHS_V2Rack_CAD24_A_PASS_Capacity",
+      "simple": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Simple/Meshes/SM_GHS_V2Rack_CAD24_A_PASS_Capacity",
+      "requiresInventory": true
+    },
+    {
+      "source": "/Game/GHSZcoolSmartFactory/Inventory/RackJoints/SM_GHS_V2Rack_CAD24_A1_Capacity",
+      "blend": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Blend/Meshes/SM_GHS_V2Rack_CAD24_A1_Capacity",
+      "simple": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Simple/Meshes/SM_GHS_V2Rack_CAD24_A1_Capacity",
+      "requiresInventory": true
+    },
+    {
+      "source": "/Game/GHSZcoolSmartFactory/Inventory/RackJoints/SM_GHS_V2Rack_CAD24_B_Capacity",
+      "blend": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Blend/Meshes/SM_GHS_V2Rack_CAD24_B_Capacity",
+      "simple": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Simple/Meshes/SM_GHS_V2Rack_CAD24_B_Capacity",
+      "requiresInventory": true
+    },
+    {
+      "source": "/Game/GHSZcoolSmartFactory/Inventory/RackJoints/SM_GHS_V2Rack_CAD24_B_PASS_Capacity",
+      "blend": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Blend/Meshes/SM_GHS_V2Rack_CAD24_B_PASS_Capacity",
+      "simple": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Simple/Meshes/SM_GHS_V2Rack_CAD24_B_PASS_Capacity",
+      "requiresInventory": true
+    },
+    {
+      "source": "/Game/GHSZcoolSmartFactory/Inventory/RackJoints/SM_GHS_V2Rack_CAD24_C_Capacity",
+      "blend": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Blend/Meshes/SM_GHS_V2Rack_CAD24_C_Capacity",
+      "simple": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Simple/Meshes/SM_GHS_V2Rack_CAD24_C_Capacity",
+      "requiresInventory": true
+    },
+    {
+      "source": "/Game/GHSZcoolSmartFactory/Inventory/RackJoints/SM_GHS_V2Rack_CAD24_C_PASS_Capacity",
+      "blend": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Blend/Meshes/SM_GHS_V2Rack_CAD24_C_PASS_Capacity",
+      "simple": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Simple/Meshes/SM_GHS_V2Rack_CAD24_C_PASS_Capacity",
+      "requiresInventory": true
+    },
+    {
+      "source": "/Game/GHSZcoolSmartFactory/Inventory/RackJoints/SM_GHS_V2Rack_CAD24_D1_Capacity",
+      "blend": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Blend/Meshes/SM_GHS_V2Rack_CAD24_D1_Capacity",
+      "simple": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Simple/Meshes/SM_GHS_V2Rack_CAD24_D1_Capacity",
+      "requiresInventory": true
+    },
+    {
+      "source": "/Game/GHSZcoolSmartFactory/PalletMipTrial/Meshes/SM_GHS_Presentation_CargoMid",
+      "blend": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Blend/Meshes/SM_GHS_Presentation_CargoMid",
+      "simple": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Simple/Meshes/SM_GHS_Presentation_CargoMid",
+      "requiresInventory": true
+    },
+    {
+      "source": "/Game/GHSZcoolSmartFactory/Inventory/RackJoints/SM_GHS_RackJoint_A1_L",
+      "blend": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Blend/Meshes/SM_GHS_RackJoint_A1_L",
+      "simple": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Simple/Meshes/SM_GHS_RackJoint_A1_L",
+      "requiresInventory": false
+    },
+    {
+      "source": "/Game/GHSZcoolSmartFactory/Inventory/RackJoints/SM_GHS_RackJoint_A1_L__A1_R_0",
+      "blend": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Blend/Meshes/SM_GHS_RackJoint_A1_L__A1_R_0",
+      "simple": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Simple/Meshes/SM_GHS_RackJoint_A1_L__A1_R_0",
+      "requiresInventory": false
+    },
+    {
+      "source": "/Game/GHSZcoolSmartFactory/Inventory/RackJoints/SM_GHS_RackJoint_A1_R",
+      "blend": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Blend/Meshes/SM_GHS_RackJoint_A1_R",
+      "simple": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Simple/Meshes/SM_GHS_RackJoint_A1_R",
+      "requiresInventory": false
+    },
+    {
+      "source": "/Game/GHSZcoolSmartFactory/Inventory/RackJoints/SM_GHS_RackJoint_A_L",
+      "blend": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Blend/Meshes/SM_GHS_RackJoint_A_L",
+      "simple": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Simple/Meshes/SM_GHS_RackJoint_A_L",
+      "requiresInventory": false
+    },
+    {
+      "source": "/Game/GHSZcoolSmartFactory/Inventory/RackJoints/SM_GHS_RackJoint_A_L__A_PASS_L_180",
+      "blend": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Blend/Meshes/SM_GHS_RackJoint_A_L__A_PASS_L_180",
+      "simple": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Simple/Meshes/SM_GHS_RackJoint_A_L__A_PASS_L_180",
+      "requiresInventory": false
+    },
+    {
+      "source": "/Game/GHSZcoolSmartFactory/Inventory/RackJoints/SM_GHS_RackJoint_A_L__A_PASS_R_0",
+      "blend": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Blend/Meshes/SM_GHS_RackJoint_A_L__A_PASS_R_0",
+      "simple": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Simple/Meshes/SM_GHS_RackJoint_A_L__A_PASS_R_0",
+      "requiresInventory": false
+    },
+    {
+      "source": "/Game/GHSZcoolSmartFactory/Inventory/RackJoints/SM_GHS_RackJoint_A_L__A_R_0",
+      "blend": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Blend/Meshes/SM_GHS_RackJoint_A_L__A_R_0",
+      "simple": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Simple/Meshes/SM_GHS_RackJoint_A_L__A_R_0",
+      "requiresInventory": false
+    },
+    {
+      "source": "/Game/GHSZcoolSmartFactory/Inventory/RackJoints/SM_GHS_RackJoint_A_L__D1_R_0",
+      "blend": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Blend/Meshes/SM_GHS_RackJoint_A_L__D1_R_0",
+      "simple": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Simple/Meshes/SM_GHS_RackJoint_A_L__D1_R_0",
+      "requiresInventory": false
+    },
+    {
+      "source": "/Game/GHSZcoolSmartFactory/Inventory/RackJoints/SM_GHS_RackJoint_A_R",
+      "blend": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Blend/Meshes/SM_GHS_RackJoint_A_R",
+      "simple": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Simple/Meshes/SM_GHS_RackJoint_A_R",
+      "requiresInventory": false
+    },
+    {
+      "source": "/Game/GHSZcoolSmartFactory/Inventory/RackJoints/SM_GHS_RackJoint_A_R__A_PASS_L_0",
+      "blend": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Blend/Meshes/SM_GHS_RackJoint_A_R__A_PASS_L_0",
+      "simple": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Simple/Meshes/SM_GHS_RackJoint_A_R__A_PASS_L_0",
+      "requiresInventory": false
+    },
+    {
+      "source": "/Game/GHSZcoolSmartFactory/Inventory/RackJoints/SM_GHS_RackJoint_A_R__A_PASS_R_180",
+      "blend": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Blend/Meshes/SM_GHS_RackJoint_A_R__A_PASS_R_180",
+      "simple": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Simple/Meshes/SM_GHS_RackJoint_A_R__A_PASS_R_180",
+      "requiresInventory": false
+    },
+    {
+      "source": "/Game/GHSZcoolSmartFactory/Inventory/RackJoints/SM_GHS_RackJoint_B_L",
+      "blend": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Blend/Meshes/SM_GHS_RackJoint_B_L",
+      "simple": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Simple/Meshes/SM_GHS_RackJoint_B_L",
+      "requiresInventory": false
+    },
+    {
+      "source": "/Game/GHSZcoolSmartFactory/Inventory/RackJoints/SM_GHS_RackJoint_B_L__B_PASS_L_180",
+      "blend": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Blend/Meshes/SM_GHS_RackJoint_B_L__B_PASS_L_180",
+      "simple": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Simple/Meshes/SM_GHS_RackJoint_B_L__B_PASS_L_180",
+      "requiresInventory": false
+    },
+    {
+      "source": "/Game/GHSZcoolSmartFactory/Inventory/RackJoints/SM_GHS_RackJoint_B_L__B_PASS_R_0",
+      "blend": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Blend/Meshes/SM_GHS_RackJoint_B_L__B_PASS_R_0",
+      "simple": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Simple/Meshes/SM_GHS_RackJoint_B_L__B_PASS_R_0",
+      "requiresInventory": false
+    },
+    {
+      "source": "/Game/GHSZcoolSmartFactory/Inventory/RackJoints/SM_GHS_RackJoint_B_L__B_R_0",
+      "blend": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Blend/Meshes/SM_GHS_RackJoint_B_L__B_R_0",
+      "simple": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Simple/Meshes/SM_GHS_RackJoint_B_L__B_R_0",
+      "requiresInventory": false
+    },
+    {
+      "source": "/Game/GHSZcoolSmartFactory/Inventory/RackJoints/SM_GHS_RackJoint_B_R",
+      "blend": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Blend/Meshes/SM_GHS_RackJoint_B_R",
+      "simple": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Simple/Meshes/SM_GHS_RackJoint_B_R",
+      "requiresInventory": false
+    },
+    {
+      "source": "/Game/GHSZcoolSmartFactory/Inventory/RackJoints/SM_GHS_RackJoint_B_R__B_PASS_L_0",
+      "blend": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Blend/Meshes/SM_GHS_RackJoint_B_R__B_PASS_L_0",
+      "simple": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Simple/Meshes/SM_GHS_RackJoint_B_R__B_PASS_L_0",
+      "requiresInventory": false
+    },
+    {
+      "source": "/Game/GHSZcoolSmartFactory/Inventory/RackJoints/SM_GHS_RackJoint_B_R__B_PASS_R_180",
+      "blend": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Blend/Meshes/SM_GHS_RackJoint_B_R__B_PASS_R_180",
+      "simple": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Simple/Meshes/SM_GHS_RackJoint_B_R__B_PASS_R_180",
+      "requiresInventory": false
+    },
+    {
+      "source": "/Game/GHSZcoolSmartFactory/Inventory/RackJoints/SM_GHS_RackJoint_C_L",
+      "blend": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Blend/Meshes/SM_GHS_RackJoint_C_L",
+      "simple": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Simple/Meshes/SM_GHS_RackJoint_C_L",
+      "requiresInventory": false
+    },
+    {
+      "source": "/Game/GHSZcoolSmartFactory/Inventory/RackJoints/SM_GHS_RackJoint_C_L__C_PASS_R_0",
+      "blend": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Blend/Meshes/SM_GHS_RackJoint_C_L__C_PASS_R_0",
+      "simple": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Simple/Meshes/SM_GHS_RackJoint_C_L__C_PASS_R_0",
+      "requiresInventory": false
+    },
+    {
+      "source": "/Game/GHSZcoolSmartFactory/Inventory/RackJoints/SM_GHS_RackJoint_C_L__C_R_0",
+      "blend": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Blend/Meshes/SM_GHS_RackJoint_C_L__C_R_0",
+      "simple": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Simple/Meshes/SM_GHS_RackJoint_C_L__C_R_0",
+      "requiresInventory": false
+    },
+    {
+      "source": "/Game/GHSZcoolSmartFactory/Inventory/RackJoints/SM_GHS_RackJoint_C_R",
+      "blend": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Blend/Meshes/SM_GHS_RackJoint_C_R",
+      "simple": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Simple/Meshes/SM_GHS_RackJoint_C_R",
+      "requiresInventory": false
+    },
+    {
+      "source": "/Game/GHSZcoolSmartFactory/Inventory/RackJoints/SM_GHS_RackJoint_C_R__C_PASS_L_0",
+      "blend": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Blend/Meshes/SM_GHS_RackJoint_C_R__C_PASS_L_0",
+      "simple": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Simple/Meshes/SM_GHS_RackJoint_C_R__C_PASS_L_0",
+      "requiresInventory": false
+    },
+    {
+      "source": "/Game/GHSZcoolSmartFactory/Inventory/RackJoints/SM_GHS_RackJoint_D1_L",
+      "blend": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Blend/Meshes/SM_GHS_RackJoint_D1_L",
+      "simple": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Simple/Meshes/SM_GHS_RackJoint_D1_L",
+      "requiresInventory": false
+    },
+    {
+      "source": "/Game/GHSZcoolSmartFactory/Inventory/RackJoints/SM_GHS_RackJoint_D1_L__D1_R_0",
+      "blend": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Blend/Meshes/SM_GHS_RackJoint_D1_L__D1_R_0",
+      "simple": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Simple/Meshes/SM_GHS_RackJoint_D1_L__D1_R_0",
+      "requiresInventory": false
+    },
+    {
+      "source": "/Game/GHSZcoolSmartFactory/Inventory/RackJoints/SM_GHS_RackJoint_D1_R",
+      "blend": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Blend/Meshes/SM_GHS_RackJoint_D1_R",
+      "simple": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Simple/Meshes/SM_GHS_RackJoint_D1_R",
+      "requiresInventory": false
+    }
+  ],
+  "materials": {
+    "/Game/GHSZcoolSmartFactory/Materials/M_Zcool_Porcelain": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Materials/M_Zcool_Porcelain",
+    "/Game/GHSZcoolSmartFactory/Materials/M_Zcool_Cobalt": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Materials/M_Zcool_Cobalt",
+    "/Game/GHSZcoolSmartFactory/CAD24/Materials/M_Inventory_Floor_M_Zcool_Cobalt": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Materials/M_Inventory_Floor_M_Zcool_Cobalt",
+    "/Game/GHSZcoolSmartFactory/CAD24/Materials/M_Inventory_Floor_M_Zcool_Cargo": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Materials/M_Inventory_Floor_M_Zcool_Cargo",
+    "/Game/GHSZcoolSmartFactory/CAD24/Materials/M_Inventory_Floor_M_Zcool_CargoSeam": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Materials/M_Inventory_Floor_M_Zcool_CargoSeam",
+    "/Game/GHSZcoolSmartFactory/CAD24/Materials/M_Inventory_Rack_M_Zcool_Cobalt": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Materials/M_Inventory_Rack_M_Zcool_Cobalt",
+    "/Game/GHSZcoolSmartFactory/CAD24/Materials/M_Inventory_Rack_M_Zcool_Cargo": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Materials/M_Inventory_Rack_M_Zcool_Cargo",
+    "/Game/GHSZcoolSmartFactory/CAD24/Materials/M_Inventory_Rack_M_Zcool_CargoSeam": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Materials/M_Inventory_Rack_M_Zcool_CargoSeam",
+    "/Game/GHSZcoolSmartFactory/CAD24/Materials/M_Inventory_Rack_M_Zcool_Charcoal": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Materials/M_Inventory_Rack_M_Zcool_Charcoal",
+    "/Game/GHSZcoolSmartFactory/CAD24/Materials/M_Capacity_Floor_M_Zcool_Cobalt": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Materials/M_Capacity_Floor_M_Zcool_Cobalt",
+    "/Game/GHSZcoolSmartFactory/CAD24/Materials/M_Capacity_Floor_M_Zcool_Cargo": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Materials/M_Capacity_Floor_M_Zcool_Cargo",
+    "/Game/GHSZcoolSmartFactory/CAD24/Materials/M_Capacity_Floor_M_Zcool_CargoSeam": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Materials/M_Capacity_Floor_M_Zcool_CargoSeam",
+    "/Game/GHSZcoolSmartFactory/CAD24/Materials/M_Capacity_Rack_M_Zcool_Cobalt": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Materials/M_Capacity_Rack_M_Zcool_Cobalt",
+    "/Game/GHSZcoolSmartFactory/CAD24/Materials/M_Capacity_Rack_M_Zcool_Cargo": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Materials/M_Capacity_Rack_M_Zcool_Cargo",
+    "/Game/GHSZcoolSmartFactory/CAD24/Materials/M_Capacity_Rack_M_Zcool_CargoSeam": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Materials/M_Capacity_Rack_M_Zcool_CargoSeam",
+    "/Game/GHSZcoolSmartFactory/CAD24/Materials/M_Capacity_Rack_M_Zcool_Charcoal": "/Game/GHSZcoolSmartFactory/PlanProxyTrial/Materials/M_Capacity_Rack_M_Zcool_Charcoal"
+  }
+}

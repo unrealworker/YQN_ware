@@ -27,6 +27,15 @@ public:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Warehouse Camera")
     TObjectPtr<UCameraComponent> WarehouseCamera;
 
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Warehouse Camera|Plan")
+    bool bEnablePlanProxy = true;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Warehouse Camera|Plan", meta=(ClampMin="0", DisplayName="2D 原模型上限（厘米/像素）"))
+    float PlanProxyNearCmPerPixel = 9.5f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Warehouse Camera|Plan", meta=(ClampMin="0", DisplayName="2D 简模下限（厘米/像素）"))
+    float PlanProxyFarCmPerPixel = 13.f;
+    UFUNCTION(BlueprintPure, Category="Warehouse Camera|Plan")
+    FString GetPlanProxyReport() const;
+
     /** Current spring-arm lengths below this value show individual truck HUDs. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Warehouse Camera",
         meta=(ClampMin="0", UIMin="0", Units="cm", DisplayName="HUD 聚合最小臂长",
@@ -121,6 +130,8 @@ private:
     void UpdateFraming();
     double PlanWidthPerArmUnit() const;
     void UpdatePlanWidth();
+    void UpdatePlanProxy(float DeltaSeconds);
+    TSharedPtr<class FGHSPlanProxy> PlanProxy;
     TSharedPtr<class ISceneViewExtension, ESPMode::ThreadSafe> PlanRendering;
     FBox PlanBounds = FBox(ForceInit);
     // Both warehouse CAD plans have their long side along X and their loading frontage on +Y.
