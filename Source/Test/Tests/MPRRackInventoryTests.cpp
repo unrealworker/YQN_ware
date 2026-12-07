@@ -89,7 +89,19 @@ bool FMPRRackSlotOccupancy::RunTest(const FString&)
     TSharedPtr<FJsonObject> Bins;
     if (!FFileHelper::LoadFileToString(Text,*(FPaths::ProjectContentDir()/TEXT("GHSTwinUI/data/mpr-bin-inventory.json"))) ||
         !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text),Bins)) return false;
-    const auto BinRack=Bins->GetArrayField(TEXT("racks"))[0]->AsObject();
+    TSharedPtr<FJsonObject> BinRack;
+    for (const auto& Entry : Bins->GetArrayField(TEXT("racks")))
+    {
+        auto Candidate=Entry->AsObject();
+        int32 Digits=2;
+        Candidate->TryGetNumberField(TEXT("positionDigits"),Digits);
+        if (Digits==2 && Candidate->GetNumberField(TEXT("first"))<90)
+        {
+            BinRack=Candidate;
+            break;
+        }
+    }
+    if (!TestTrue(TEXT("A rack with two-digit positions is available"),BinRack.IsValid())) return false;
     const auto& Location=BinRack->GetArrayField(TEXT("position"));
     const FTransform BinPose(FRotator(0,BinRack->GetNumberField(TEXT("yaw")),0),
         FVector(Location[0]->AsNumber(),Location[1]->AsNumber(),Location[2]->AsNumber()));
@@ -120,6 +132,32 @@ bool FMPRRackSlotOccupancy::RunTest(const FString&)
     };
     TestTrue(TEXT("First column on low-X aisle side is level 1"),PickBin(-1,1,4*40.64,LeftCode));
     TestTrue(TEXT("Opposite side and last column resolve level 20"),PickBin(1,20,-4*40.64,RightCode));
+
+    // CAD 2CE6D2, 1130 layout: M33 and M34 share a rack, with three-digit WMS positions.
+    const FTransform M33Pose(FRotator(0,-90,0),FVector(-8084.925,-5502.569,0));
+    BinSupport->AddInstance(M33Pose,true);
+    const FString M34Code=TEXT("MPR-M34-001-01");
+    const FString ThirdDigitRows=TEXT("{\"location_id\":\"2871561\",\"location_code\":\"MPR-M33-001-01\",\"warehouse_area_id\":\"182\",\"inventory\":{\"quantity\":0,\"inventory_record_count\":1}},")
+        TEXT("{\"location_id\":\"2877501\",\"location_code\":\"MPR-M34-001-01\",\"warehouse_area_id\":\"182\",\"inventory\":{\"quantity\":1,\"inventory_record_count\":1}},")
+        TEXT("{\"location_id\":\"900003\",\"location_code\":\"MPR-M33-01-01\",\"warehouse_area_id\":\"182\",\"inventory\":{\"quantity\":3,\"inventory_record_count\":1}}");
+    if (!TestTrue(TEXT("Three-digit warehouse positions map"),ApplyRows(ThirdDigitRows))) return false;
+    TestEqual(TEXT("Only exact M33 and M34 codes match"),Inventory.GetMapped(),2);
+    TestEqual(TEXT("Only occupied M34 side renders"),CargoCount(),1);
+    const FVector M34Ray=M33Pose.TransformPosition(FVector(4*40.64,200,Heights[0]->AsNumber()));
+    auto M34Hit=Inventory.Pick(M34Ray,M33Pose.TransformVector(-FVector::YAxisVector));
+    if (!TestTrue(TEXT("Three-digit location is selectable"),M34Hit.IsValid())) return false;
+    const auto M34Stock=M34Hit->GetObjectField(TEXT("inventory"));
+    TestEqual(TEXT("Three-digit location keeps its leading zeroes"),M34Stock->GetStringField(TEXT("locationCode")),M34Code);
+    TestEqual(TEXT("M34 first bin matches its WMS identity"),M34Stock->GetStringField(TEXT("locationId")),FString(TEXT("2877501")));
+
+    // CAD 2CE6BC holds WMS area 380 on a subset of its M33 slots and 182 on M34.
+    BinSupport->AddInstance(FTransform(FRotator(0,-90,0),FVector(-8084.925,-4755.809,0)),true);
+    const FString MixedAreaRows=TEXT("{\"location_id\":\"2871921\",\"location_code\":\"MPR-M33-019-01\",\"warehouse_area_id\":\"380\",\"inventory\":{\"quantity\":0,\"inventory_record_count\":1}},")
+        TEXT("{\"location_id\":\"2877861\",\"location_code\":\"MPR-M34-019-01\",\"warehouse_area_id\":\"182\",\"inventory\":{\"quantity\":4,\"inventory_record_count\":1}},")
+        TEXT("{\"location_id\":\"2871923\",\"location_code\":\"MPR-M33-019-03\",\"warehouse_area_id\":\"182\",\"inventory\":{\"quantity\":4,\"inventory_record_count\":1}}");
+    if (!TestTrue(TEXT("Both areas can share a physical frame"),ApplyRows(MixedAreaRows))) return false;
+    TestEqual(TEXT("Each slot requires its own warehouse area"),Inventory.GetMapped(),2);
+    TestEqual(TEXT("Wrong-area stock stays hidden"),CargoCount(),1);
     return true;
 }
 #endif

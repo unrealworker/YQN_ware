@@ -35,7 +35,9 @@ struct FRack
     TArray<FSlot> Slots;
     FBox LocalBounds{ForceInit};
     FString Rows[2],Area;
+    TMap<int32,FString> AreaOverrides;
     int32 First=0;
+    int32 PositionDigits=2;
     bool IsBin() const { return First>0; }
 };
 bool ReadVector(const FJsonObject& Object,const TCHAR* Key,FVector& Out)
@@ -99,10 +101,28 @@ struct FMPRRackInventory::FDefinitions
                 !ReadVector(*Row,TEXT("position"),Rack.Position) || !Row->TryGetNumberField(TEXT("yaw"),Rack.Yaw) ||
                 !Row->TryGetStringField(TEXT("area"),Rack.Area) || Rack.Area.IsEmpty() ||
                 !Row->TryGetNumberField(TEXT("first"),Rack.First) || Rack.First<=0 ||
+                (Row->HasField(TEXT("positionDigits")) &&
+                 (!Row->TryGetNumberField(TEXT("positionDigits"),Rack.PositionDigits) ||
+                  (Rack.PositionDigits!=2 && Rack.PositionDigits!=3))) ||
                 !Row->TryGetArrayField(TEXT("rows"),Sides) || Sides->Num()!=2 ||
                 !(*Sides)[0]->TryGetString(Rack.Rows[0]) || !(*Sides)[1]->TryGetString(Rack.Rows[1]) ||
                 Rack.Rows[0].IsEmpty() || Rack.Rows[1].IsEmpty() || Rack.Rows[0]==Rack.Rows[1]) return false;
             CadIds.Add(Rack.Cad);
+            if (Row->HasField(TEXT("areaOverrides")))
+            {
+                const TArray<TSharedPtr<FJsonValue>>* Overrides=nullptr;
+                if (!Row->TryGetArrayField(TEXT("areaOverrides"),Overrides)) return false;
+                for (const auto& Entry : *Overrides)
+                {
+                    auto Override=Entry->AsObject();
+                    int32 Index;
+                    FString Area;
+                    if (!Override || !Override->TryGetNumberField(TEXT("slot"),Index) ||
+                        Index<0 || Index>=2*9*Levels.Num() || Rack.AreaOverrides.Contains(Index) ||
+                        !Override->TryGetStringField(TEXT("area"),Area) || Area.IsEmpty()) return false;
+                    Rack.AreaOverrides.Add(Index,MoveTemp(Area));
+                }
+            }
             Rack.Mesh=FName(*Mesh);
             Rack.LocalBounds=Bounds;
             AddRack(MoveTemp(Rack));
@@ -147,10 +167,12 @@ struct FMPRRackInventory::FDefinitions
                 for (int32 X=0;X<9;++X)
                 for (int32 L=0;L<Levels.Num();++L)
                 {
-                    const FString Code=FString::Printf(TEXT("MPR-%s-%02d-%02d"),*Rack.Rows[Side],Rack.First+X,L+1);
+                    const FString Code=FString::Printf(TEXT("MPR-%s-%0*d-%02d"),*Rack.Rows[Side],Rack.PositionDigits,Rack.First+X,L+1);
                     const auto* Stock=Snapshot.FindByCode(Code);
-                    if (Stock && Stock->AreaId==Rack.Area && Snapshot.FindById(Stock->Id)==Stock)
-                        Add((Side*9+X)*Levels.Num()+L,Stock);
+                    const int32 Index=(Side*9+X)*Levels.Num()+L;
+                    const FString* Override=Rack.AreaOverrides.Find(Index);
+                    if (Stock && Stock->AreaId==(Override?*Override:Rack.Area) && Snapshot.FindById(Stock->Id)==Stock)
+                        Add(Index,Stock);
                 }
             }
             else

@@ -1,10 +1,11 @@
-"""Build MPR rack identities from the 1130 beam ledger, 1120 CAD and a warehouse 66 snapshot.
+"""Build MPR rack identities from the 1130 drawing and beam ledger and a warehouse 66 snapshot.
 
 The committed map contains identity and geometry only. Inventory is evaluated
 from the active snapshot at runtime. All geometry is in UE centimetres.
 """
 import argparse
 from collections import defaultdict
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -16,6 +17,7 @@ import openpyxl
 
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / 'SourceAssets/MPR'
+DEFAULT_DRAWING = Path('D:/EdgeDownload/平面布局图_MPR规划图V1.1_ALL-IN-ONE_1130.dxf')
 OUTPUT = ROOT / 'Content/GHSTwinUI/data/mpr-rack-inventory.json'
 sys.path.insert(0, str(ROOT / 'Tools/MPRWarehouse'))
 from prepare_cad1120_racks import model_racks, mesh_transform, read
@@ -64,14 +66,47 @@ def beam_rows(path):
         book.close()
 
 
-def current_racks(placements, revisions):
+def scene_inputs(drawing):
+    placements = read(ASSETS / 'rack_clearance_20261112/placement_plan.json')
+    revisions = read(ASSETS / 'cad_revision_1120/rack_patch.json')
+    corrected = read(ASSETS / 'cad_revision_1130/inventory_frame_changes.json')
+    with drawing.open('rb') as stream:
+        digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+    if digest != corrected['sourceSha256'].lower():
+        raise ValueError('Drawing does not match the 1130 revision used for the scene frame changes')
     frames = {r['source_handle']: dict(r) for r in placements['instances']}
     for replacement in revisions['replacements']:
         handle = replacement['source_handle']
         if frames[handle]['mesh'] != replacement['old_mesh']:
             raise ValueError(f'Unexpected original mesh on {handle}')
         frames[handle]['mesh'] = replacement['new_mesh']
-    return frames
+    for handle in corrected['handles']:
+        frame = frames[handle]
+        if frame['mesh'] != corrected['oldMesh']:
+            raise ValueError(f'Unexpected previous mesh on {handle}')
+        frame.update(mesh=corrected['newMesh'], family='5')
+    source = {'file': corrected['sourceFile'], 'sha256': digest}
+    return frames, source
+
+
+def drawing_beams(attributes):
+    """Expand the INSERT's layer ranges, including the full-width CAD colon."""
+    levels = {}
+    for key, text in attributes.items():
+        if not key.startswith('BEAM_CODE_') or not text.strip():
+            continue
+        match = re.fullmatch(r'L(\d+)(?:~L(\d+))?\s*[:：]\s*(\w+)', text.strip())
+        if not match:
+            return {}
+        first = int(match[1])
+        last = int(match[2] or first)
+        if first < 1 or last < first:
+            return {}
+        for level in range(first, last + 1):
+            if level in levels:
+                return {}
+            levels[level] = match[3]
+    return levels
 
 
 def bay_key(row, seq, xyz):
@@ -246,6 +281,8 @@ def build_pallets(cad_racks, ledger, frames, meshes, specs, wms, tu_bays):
         if len(cad_bays[key]) != 1:
             continue
         rack = cad_bays[key][0]
+        if drawing_beams(rack['attributes']) != {n: b['beam_key_code'] for n, b in levels.items()}:
+            continue
         frame = frames.get(rack['handle'])
         if not frame or frame['family'] not in ('5', '7'):
             continue
@@ -284,13 +321,12 @@ def build_pallets(cad_racks, ledger, frames, meshes, specs, wms, tu_bays):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--dxf', type=Path, required=True)
+    parser.add_argument('--dxf', type=Path, default=DEFAULT_DRAWING)
     parser.add_argument('--workbook', type=Path, required=True)
     parser.add_argument('--snapshot', type=Path, required=True)
     parser.add_argument('--output', type=Path, default=OUTPUT)
     args = parser.parse_args()
-    frames = current_racks(read(ASSETS / 'rack_clearance_20261112/placement_plan.json'),
-                           read(ASSETS / 'cad_revision_1120/rack_patch.json'))
+    frames, source = scene_inputs(args.dxf)
     meshes = {m['name']: m for m in read(ASSETS / 'inventory_frames/mesh_manifest.json')['meshes']}
     specs = read(ASSETS / 'interior_cad_20261112/racks/rack_specs.json')['families']
     ledger = pallet_ledger(beam_rows(args.workbook))
@@ -311,7 +347,7 @@ def main():
     if (not slots or len({s['code'] for s in slots}) != len(slots)
             or len({s['id'] for s in slots}) != len(slots)):
         raise ValueError('Empty or duplicate physical slot mapping')
-    result = dict(schemaVersion=1, warehouseId='66', racks=racks)
+    result = dict(schemaVersion=1, warehouseId='66', sourceDrawing=source, racks=racks)
     args.output.write_text(json.dumps(result, separators=(',', ':')) + '\n', encoding='utf8')
     occupied = {str(r['location_id']) for groups in (wms, tu_bays) for group in groups.values() for r in group
                 if ((r.get('inventory') or {}).get('quantity') or 0) > 0}
