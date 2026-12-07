@@ -21,6 +21,9 @@ public:
     void Request(const FJsonObject& Command);
 
 private:
+#if WITH_DEV_AUTOMATION_TESTS
+    friend class FGHSInventoryCacheCoalescingTest;
+#endif
     const FString WarehouseId;
     FString Origin;
     FString GatewayBearerToken;
@@ -32,11 +35,14 @@ private:
     FHttpRequestPtr SnapshotRequest;
     using FOnSnapshot = TFunction<void(const FWarehouseLocationSnapshotResult&, bool)>;
     TArray<FOnSnapshot> SnapshotWaiters;
+    TArray<FOnSnapshot> CacheReadWaiters;
+    TSharedPtr<const FWarehouseLocationSnapshot> CachedLocationSnapshot;
     bool RefreshRequested=false;
     TWeakPtr<const FWarehouseLocationSnapshot> AppliedSnapshot;
     int32 AppliedMappedCount = 0;
     TArray<FString> SyncWaiters;
     void EnsureSnapshot(bool Refresh, FOnSnapshot Callback);
+    void ReadCachedSnapshot(FOnSnapshot Callback);
     void FetchSnapshot();
     void SnapshotReady(FWarehouseLocationSnapshotResult Result, bool FromCache);
     void Sync(const FString& Id, bool Refresh);

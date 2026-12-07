@@ -22,6 +22,63 @@ function pending(){
  const promise = new Promise((yes,no)=>{resolve=yes;reject=no;});
  return {promise,resolve,reject};
 }
+
+function cachedBasic(id='4078851',code='GHS-R01-03-01',quantity=12){
+ return {mappingStatus:'mapped',itemsStatus:'unloaded',source:{...source,warehouseId:'108'},location:{id,code,warehouseId:'108',
+  state:quantity==null?'unknown':quantity===0?'empty':'occupied',quantity,availableQuantity:quantity,skuCount:4,recordCount:4,
+  fields:{warehouse_area_id:'413',location_row:3,location_col:1,location_layer:1},
+  totals:{quantity,availableQuantity:quantity,freezeQuantity:0,allocationQuantity:0,waitMoveOutQuantity:0}}};
+}
+
+test('cached location basics remain visible through missing item detail, failure, retry and complete replacement',async()=>{
+ const first=pending(),retry=pending(),basic=cachedBasic();let reads=0;
+ const ui=view({cachedLocation:()=>basic,detail:()=>++reads===1?first.promise:retry.promise});
+ const draw=()=>ui.renderLocation('4078851','GHS-R01-03-01');
+ let html=draw();
+ assert.match(html,/>12</);assert.match(html,/>4</);assert.match(html,/第 3 排/);assert.match(html,/12 件/);
+ assert.match(html,/正在读取物料明细/);assert.doesNotMatch(html,/loc-placeholder|本次查询无库存明细|无库存记录/);
+ await finish();first.reject({status:503});await finish();html=draw();
+ assert.match(html,/>12</);assert.match(html,/物料明细读取失败/);assert.match(html,/inventory-live-retry-detail/);
+ assert.doesNotMatch(html,/loc-placeholder|本次查询无库存明细/);
+ ui.loadLocation('4078851',true);html=draw();assert.match(html,/>12</);assert.match(html,/正在读取物料明细/);
+ await finish();
+ const complete={...basic,itemsStatus:'ready',location:{...basic.location,quantity:17,skuCount:1,recordCount:1,
+  totals:{...basic.location.totals,quantity:17,availableQuantity:16},items:[{id:'501',sku:'ACTUAL-SKU',quantity:17,availableQuantity:16}]}};
+ retry.resolve(complete);await finish();html=draw();
+ assert.match(html,/>17</);assert.match(html,/ACTUAL-SKU/);assert.doesNotMatch(html,/>12<|正在读取物料明细|物料明细读取失败/);
+ assert.equal(reads,2);
+});
+
+test('scene details can show cache-only basics after the independent item request fails',async()=>{
+ const snapshot=pending(),items=pending();const ui=view({locationSnapshot:()=>snapshot.promise,detail:()=>items.promise});
+ const draw=()=>ui.renderSelection({mappingStatus:'mapped',locationId:'4078851',locationCode:'GHS-R01-03-01'},{kind:'rack',cadId:'CAD-1'});
+ assert.match(draw(),/loc-placeholder/);await finish();items.reject({status:504});await finish();
+ snapshot.resolve(cachedBasic());await finish();const html=draw();
+ assert.match(html,/>12</);assert.match(html,/第 3 排/);assert.match(html,/物料明细读取失败/);
+ assert.doesNotMatch(html,/loc-placeholder|本次查询无库存明细/);
+});
+
+test('cached detail never substitutes a different location and preserves unknown quantities',async()=>{
+ const a=pending(),b=pending(),items=pending();
+ const ui=view({locationSnapshot:id=>id==='1'?a.promise:b.promise,detail:()=>items.promise});
+ ui.renderLocation('1','A');await finish();ui.renderLocation('2','B');await finish();
+ b.resolve(cachedBasic('2','B',null));await finish();a.resolve(cachedBasic('1','A',98765));await finish();
+ const html=ui.renderLocation('2','B');assert.match(html,/正在读取物料明细/);assert.match(html,/第 3 排/);
+ assert.match(html,/<span>件<\/span><strong class="num">—<\/strong>/);
+ assert.doesNotMatch(html,/98,765|本次查询无库存明细/);
+ assert.doesNotMatch(ui.renderLocation('2','WRONG'),/第 3 排/);
+ const foreign=view({cachedLocation:()=>({...cachedBasic(),location:{...cachedBasic().location,warehouseId:'66'}}),detail:()=>items.promise});
+ assert.doesNotMatch(foreign.renderLocation('4078851','GHS-R01-03-01'),/>12<|第 3 排/);
+});
+
+test('a full cached detail is immediately usable and overview refresh discards cached basics',async()=>{
+ let cached={...cachedBasic(),itemsStatus:'ready',location:{...cachedBasic().location,items:[{id:'1',sku:'CACHED-SKU',quantity:12}]}};
+ let reads=0;
+ const ui=view({cachedLocation:()=>cached,detail:()=>{reads++;return pending().promise;},refreshOverview:async()=>{cached=undefined;return summary;}});
+ assert.match(ui.renderLocation('4078851','GHS-R01-03-01'),/CACHED-SKU/);await finish();assert.equal(reads,0);
+ await ui.refreshSummary();const html=ui.renderLocation('4078851','GHS-R01-03-01');
+ assert.match(html,/loc-placeholder/);assert.doesNotMatch(html,/CACHED-SKU|>12</);
+});
 test('overview reads once, coalesces manual refreshes and preserves the prior successful snapshot on failure',async()=>{
  const next=pending();let reads=0,refreshes=0;
  const ui=view({summary:async()=>{reads++;return summary;},refreshOverview:()=>{refreshes++;return next.promise;}});

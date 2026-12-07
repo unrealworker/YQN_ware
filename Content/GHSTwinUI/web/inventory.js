@@ -159,21 +159,25 @@ const locationGlyphs={
 };
 const locationGlyph=name=>'<svg class="loc-glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="'+locationGlyphs[name]+'"/></svg>';
 const locationMetric=(label,value,glyph)=>'<div class="inv-metric"><span>'+esc(label)+'</span><strong class="num">'+num(value)+'</strong><i class="loc-metric-icon">'+locationGlyph(glyph)+'</i></div>';
-function renderInventoryRecord({location:l,source,sceneBinding,mappingConfidence,cadId}){
+function renderInventoryRecord({location:l,source,sceneBinding,mappingConfidence,cadId,itemsStatus,itemsError}){
  const t=l.totals||{},f=l.fields||{},items=l.items||[],empty=l.state==='empty',rack=!empty;
+ const partial=itemsStatus==='loading'||itemsStatus==='error',failed=itemsStatus==='error';
  const title=empty?'空货位详情':sceneBinding?'货架区 / 库位详情':'库位详情';
  const part=(k,v)=>kv(k,num(v));
  const coords=[['排',f.location_row],['列',f.location_col],['层',f.location_layer]];
  const position='<div class="inv-coordinates">'+coords.map(([key,value])=>'<div><strong>'+esc(value==null?'—':String(value).padStart(2,'0'))+'</strong><span>'+esc(value==null?key:'第 '+value+' '+key)+'</span></div>').join('')+'</div>';
  const code='<strong class="loc-code">'+esc(l.code||l.id)+'</strong>';
- const lookup=invAction('重新查询','inventory-live-retry-detail','data-id="'+esc(l.id)+'"');
+ const lookup=partial?'':invAction('重新查询','inventory-live-retry-detail','data-id="'+esc(l.id)+'"');
  const amounts='<div class="inv-metrics">'+invMetric('库存量（件）',t.quantity)+invMetric('可用量（件）',t.availableQuantity)+'</div>';
  const identity=rack?'<section class="inv-hero loc-identity">'+code+'<p class="inv-sub">库位 ID '+esc(l.id)+'</p><h3>空间坐标</h3>'+position+'</section>':
   invCard('',code+'<p class="inv-sub">'+esc(beijing(source?.readAt))+'</p>'+amounts,'','loc-identity');
  const metrics=invCard('库位库存','<div class="inv-metrics">'+locationMetric('件',t.quantity,'box')+locationMetric('SKU',l.skuCount,'layers')+'</div>','','loc-rack-totals');
  const info=kv('库位 ID',l.id)+kv('库区 ID',f.warehouse_area_id)+kv('仓库',l.warehouseCode||liveClient?.warehouseCode);
  const mapping=sceneBinding?kv('场景匹配',mappingConfidence==='confirmed'?'已确认绑定':'编码匹配 · 待复核'):'';
- const contents=items.length?'<div class="inventory-items">'+items.map((i,n)=>'<details class="inv-item"><summary class="inv-stock-row"><i aria-hidden="true" style="--group:'+['#2569f0','#98b6ed','#6985ad','#526d90'][n%4]+'"></i><div><strong>'+esc(i.sku||'—')+'</strong><small>记录 '+esc(i.id)+'</small></div><b>'+num(i.quantity)+' 件</b></summary>'+part('可用 / 件',i.availableQuantity)+part('已分配 / 件',i.allocationQuantity)+part('冻结 / 件',i.freezeQuantity)+kv('更新时间',i.updatedAt)+'</details>').join('')+'</div>':
+ const itemReadBadge='<span class="'+(failed?'loc-read-error-badge':'loc-reading-badge')+'" role="status">'+overviewGlyph(failed?'alert':'loading')+(failed?'物料明细读取失败':'正在读取物料明细')+'</span>';
+ const contents=partial?'<div class="loc-item-read" data-items-state="'+itemsStatus+'">'+itemReadBadge+
+  (failed?'<p>'+esc(itemsError)+' 已保留缓存中的库位信息和库存数量。</p>'+overviewAction('重新读取物料明细','inventory-live-retry-detail','data-id="'+esc(l.id)+'"','retry'):'<p>库位信息和库存数量已从缓存显示。</p>')+'</div>':
+  items.length?'<div class="inventory-items">'+items.map((i,n)=>'<details class="inv-item"><summary class="inv-stock-row"><i aria-hidden="true" style="--group:'+['#2569f0','#98b6ed','#6985ad','#526d90'][n%4]+'"></i><div><strong>'+esc(i.sku||'—')+'</strong><small>记录 '+esc(i.id)+'</small></div><b>'+num(i.quantity)+' 件</b></summary>'+part('可用 / 件',i.availableQuantity)+part('已分配 / 件',i.allocationQuantity)+part('冻结 / 件',i.freezeQuantity)+kv('更新时间',i.updatedAt)+'</details>').join('')+'</div>':
   '<div class="loc-empty"><span aria-hidden="true">'+locationGlyph('open')+'</span><div><strong>'+(empty?'无库存记录':l.state==='unknown'?'库存明细待核验。':'本次查询无库存明细。')+'</strong><p>'+num(l.recordCount)+' 条明细 · '+num(l.skuCount)+' 个 SKU</p></div></div>';
  let body;
  if(empty){
@@ -182,8 +186,10 @@ function renderInventoryRecord({location:l,source,sceneBinding,mappingConfidence
   body=metrics+invCard('',kv('可用库存',num(t.availableQuantity)+' 件')+kv('冻结 / 分配 / 待出',[t.freezeQuantity,t.allocationQuantity,t.waitMoveOutQuantity].map(num).join(' / ')+' 件')+kv('区域 ID',f.warehouse_area_id)+(cadId?kv('场景构件',cadId):''),'','loc-rack-info')+
    '<div class="loc-updated">'+kv('库存更新时间',l.updatedAtMax&&Number.isFinite(Date.parse(l.updatedAtMax))?beijing(l.updatedAtMax).replace(' 北京时间',''):l.updatedAtMax)+'</div>';
  }
- const extra='<details class="inv-card inv-extended"><summary>库存构成与档案</summary>'+kv('库存状态',stateText(l.state))+mapping+(rack?info+contents:'')+part('可用库存 / 件',t.availableQuantity)+part('已分配 / 件',t.allocationQuantity)+part('冻结 / 件',t.freezeQuantity)+part('待移入 / 件',t.waitMoveInQuantity)+part('待移出 / 件',t.waitMoveOutQuantity)+kv('库存最近更新（UTC+8）',l.updatedAtMax)+kv('库位档案更新',f.location_updated_at)+kv('库位状态（源编码）',f.location_status)+kv('库位类型（源编码）',f.location_type)+kv('长 × 宽 × 高 / 米',[f.location_length_m,f.location_width_m,f.location_height_m].map(v=>v??'—').join(' × '))+(empty?'':lookup)+'</details>';
- return '<div class="inv-board loc-record '+(empty?'loc-vacant':'loc-rack')+'" data-read-state="ready">'+invHead(title,invAction('返回','back'))+identity+body+extra+'</div>';
+ if(partial&&rack)body+=invCard('物料明细',contents,'','loc-items');
+ const extra='<details class="inv-card inv-extended"><summary>库存构成与档案</summary>'+kv('库存状态',stateText(l.state))+mapping+(rack?info+(partial?'':contents):'')+part('可用库存 / 件',t.availableQuantity)+part('已分配 / 件',t.allocationQuantity)+part('冻结 / 件',t.freezeQuantity)+part('待移入 / 件',t.waitMoveInQuantity)+part('待移出 / 件',t.waitMoveOutQuantity)+kv('库存最近更新（UTC+8）',l.updatedAtMax)+kv('库位档案更新',f.location_updated_at)+kv('库位状态（源编码）',f.location_status)+kv('库位类型（源编码）',f.location_type)+kv('长 × 宽 × 高 / 米',[f.location_length_m,f.location_width_m,f.location_height_m].map(v=>v??'—').join(' × '))+(empty?'':lookup)+'</details>';
+ const actions=partial?'<div class="loc-read-actions">'+itemReadBadge+invAction('返回','back')+'</div>':invAction('返回','back');
+ return '<div class="inv-board loc-record '+(empty?'loc-vacant':'loc-rack')+'" data-read-state="'+(partial?'partial':'ready')+'">'+invHead(title,actions,partial?'缓存数据 · '+beijing(source?.readAt):'')+identity+body+extra+'</div>';
 }
 let index=null,revision=0;
 const byId=new Map(),shards=new Map(),pending=new Map(),errors=new Map(),listeners=new Set();
@@ -314,7 +320,7 @@ function renderFloorZone(detail){
 const idle=()=>({status:'idle',data:null,error:null});
 const maxBrowsedCodes=2000;
 const visibleRows=20,listBatchSize=100;
-const newLiveState=()=>({summary:idle(),page:idle(),detail:idle(),floorZone:idle(),detailTransport:null,
+const newLiveState=()=>({summary:idle(),page:idle(),detail:idle(),basicDetail:idle(),floorZone:idle(),detailTransport:null,
  listState:'all',pages:[{first:1,cursor:'0',stateFilter:'all'}],codes:new Map(),lookup:null});
 let liveClient=null,liveState=newLiveState();
 function setLiveClient(client){
@@ -402,7 +408,24 @@ function retryList(scope){
 }
 function ensureLiveDetail(id,retry=false){
  const client=liveClient;
+ const cached=client.cachedLocation?.(id);
+ if(!retry&&matchesLocation(cached,id)&&cached.itemsStatus!=='unloaded'&&Array.isArray(cached.location.items)){
+  return liveState.detail={key:id,status:'ready',data:cached,error:null,pending:false};
+ }
  return requestState('detail',id,()=>client.detail(id),retry);
+}
+function matchesLocation(envelope,id,code){
+ const l=envelope?.location;
+ return envelope?.mappingStatus==='mapped'&&l?.id===id&&(!code||l.code===code)&&
+  (l.warehouseId==null||String(l.warehouseId)===warehouseId())&&
+  (envelope.source?.warehouseId==null||String(envelope.source.warehouseId)===warehouseId());
+}
+function ensureLocationBasics(id){
+ const cached=liveClient.cachedLocation?.(id);
+ if(matchesLocation(cached,id))return cached;
+ if(!liveClient.locationSnapshot)return null;
+ const request=requestState('basicDetail',id,()=>liveClient.locationSnapshot(id));
+ return request.status==='ready'&&matchesLocation(request.data,id)?request.data:null;
 }
 function findLiveFloorZone(code,retry=false){
  const client=liveClient;
@@ -485,6 +508,9 @@ function locationDetailFailure(id,code,reason,options={}){
 function liveLocation(id,expectedCode,options={}){
  if(typeof id!=='string'||!/^[1-9]\d*$/.test(id)){liveState.detail=idle();return locationDetailFailure(id,expectedCode,'缺少有效的库位 ID。',options);}
  const request=ensureLiveDetail(id);
+ const basic=request.status==='ready'?null:ensureLocationBasics(id);
+ if(matchesLocation(basic,id,expectedCode))return renderDetail({...basic,...options,
+  itemsStatus:request.status==='error'?'error':'loading',itemsError:request.status==='error'?errorText('物料明细',request.error):null});
  if(request.status==='loading')return locationDetailLoading(id,expectedCode,options);
  const failed=reason=>locationDetailFailure(id,expectedCode,reason,{...options,retry:'inventory-live-retry-detail'});
  if(request.status==='error')return failed(errorText('库位明细',request.error));
@@ -633,8 +659,10 @@ function preloadView(page,detail,filters){
  }
  if(detail.kind!=='inventory-location'&&!(acceptsSceneInventory(detail.inventory)&&['rack','material'].includes(detail.kind)))return;
  const id=detail.kind==='inventory-location'?detail.id:mappedLocationId(detail.inventory);
- if(typeof id==='string'&&/^[1-9]\d*$/.test(id))ensureLiveDetail(id);
- else liveState.detail=idle();
+ if(typeof id==='string'&&/^[1-9]\d*$/.test(id)){
+  const request=ensureLiveDetail(id);
+  if(request.status!=='ready')ensureLocationBasics(id);
+ }else{liveState.detail=idle();liveState.basicDetail=idle();}
 }
 function renderLiveList(filters={}){
  const {pages,page,entry,request,summary,query,state}=loadListView(filters);

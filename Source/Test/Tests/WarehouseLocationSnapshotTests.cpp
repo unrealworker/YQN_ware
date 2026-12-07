@@ -80,6 +80,16 @@ bool FWarehouseInventoryCacheTest::RunTest(const FString&)
     TestEqual(TEXT("Scope metadata preserved"),Next->GetStringField(TEXT("source_partition")),FString(TEXT("20261203")));
     TestTrue(TEXT("Last page ends"),Next->HasTypedField<EJson::Null>(TEXT("next_after_location_id")));
     TestEqual(TEXT("Full original location fields returned"),Row->GetNumberField(TEXT("location_layer")),4.0);
+    const auto CachedLocation=Read.Snapshot->Location(TEXT("9007199254740993"));
+    if (!TestTrue(TEXT("Exact location can be read without a page cursor"),CachedLocation.IsValid())) return false;
+    const auto CachedRow=CachedLocation->GetObjectField(TEXT("location"));
+    TestEqual(TEXT("Single location retains large ID"),CachedRow->GetStringField(TEXT("location_id")),FString(TEXT("9007199254740993")));
+    TestEqual(TEXT("Single location retains coordinates"),CachedRow->GetNumberField(TEXT("location_layer")),4.0);
+    TestEqual(TEXT("Single location retains stock totals"),CachedRow->GetObjectField(TEXT("inventory"))->GetNumberField(TEXT("quantity")),5.0);
+    TestFalse(TEXT("Cached totals never invent item details"),CachedRow->HasField(TEXT("items")));
+    TestEqual(TEXT("Single location retains source identity"),CachedLocation->GetStringField(TEXT("source_partition")),FString(TEXT("20261203")));
+    TestFalse(TEXT("Single location is not a paginated result"),CachedLocation->HasField(TEXT("next_after_location_id")));
+    TestFalse(TEXT("Unknown location is not substituted with a nearby row"),Read.Snapshot->Location(TEXT("9007199254740992")).IsValid());
     FString FixtureDirectory;
     if (FParse::Value(FCommandLine::Get(),TEXT("WarehouseInventoryFixtureDirectory="),FixtureDirectory))
     {
@@ -95,6 +105,14 @@ bool FWarehouseInventoryCacheTest::RunTest(const FString&)
             const auto Second=Fixture.Snapshot->Page(Cursor,100);
             const auto Back=Fixture.Snapshot->Page(TEXT("0"),100);
             if (!TestTrue(TEXT("Next and previous pages readable"),Second && Back)) return false;
+            const FString DetailId=Id==TEXT("108") ? TEXT("4078851") : Page->GetArrayField(TEXT("locations"))[0]->AsObject()->GetStringField(TEXT("location_id"));
+            const auto Detail=Fixture.Snapshot->Location(DetailId);
+            if (!TestTrue(TEXT("Real cached location supplies a bounded detail preview"),Detail.IsValid())) return false;
+            const auto DetailRow=Detail->GetObjectField(TEXT("location"));
+            TestEqual(TEXT("Cached preview keeps warehouse"),Detail->GetStringField(TEXT("warehouse_id")),Id);
+            TestEqual(TEXT("Cached preview keeps selected ID"),DetailRow->GetStringField(TEXT("location_id")),DetailId);
+            TestTrue(TEXT("Cached preview retains source inventory"),DetailRow->HasTypedField<EJson::Object>(TEXT("inventory")));
+            TestFalse(TEXT("Real cached preview has no fabricated SKU items"),DetailRow->HasField(TEXT("items")));
             TestTrue(TEXT("Cursor advanced"),Cursor!=Second->GetStringField(TEXT("next_after_location_id")));
             TestEqual(TEXT("Identical cursor returns same page"),Back->GetStringField(TEXT("next_after_location_id")),Cursor);
             for (const auto& Value : Second->GetArrayField(TEXT("locations")))

@@ -25,6 +25,8 @@ struct FWarehouseLocationSnapshot
     /** Filter the full warehouse before applying the cursor and page limit. */
     TSharedPtr<FJsonObject> Page(const FString& Cursor, int32 Limit,
         TOptional<EGHSInventoryState> StateFilter = {}) const;
+    /** Original cached row and source metadata; never fabricates individual SKU items. */
+    TSharedPtr<FJsonObject> Location(const FString& Id) const;
     const FWarehouseLocationStock* FindByCode(const FString& Code) const;
     const FWarehouseLocationStock* FindById(const FString& Id) const;
 
@@ -39,6 +41,8 @@ private:
     TArray<int32> StatePageOrder[3];
     TSharedPtr<FArchive> Backing;
     mutable FCriticalSection ReadLock;
+    TSharedPtr<FJsonObject> ReadRow(const FWarehouseLocationStock& Row, TArray<UTF8CHAR>& Bytes) const;
+    TSharedRef<FJsonObject> SourceEnvelope() const;
     // Views point into immutable row strings and never own a second copy.
     TMap<FStringView, int32> ById;
     TMap<FStringView, int32> ByCode;

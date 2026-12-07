@@ -320,6 +320,23 @@ TSharedRef<FJsonObject> Envelope(const FString& RequestId, int32 Status, const F
     return Result;
 }
 
+bool CachedLocationId(const FJsonObject& Command, FString& LocationId)
+{
+    return Command.HasTypedField<EJson::String>(TEXT("locationId")) &&
+        Command.TryGetStringField(TEXT("locationId"),LocationId) && ValidLocationId(LocationId);
+}
+
+TSharedRef<FJsonObject> CachedLocationResponse(const FString& Id,
+    const TSharedPtr<const FWarehouseLocationSnapshot>& Snapshot, const FString& WarehouseId, const FString& LocationId)
+{
+    if (!Snapshot || Snapshot->WarehouseId!=WarehouseId)
+        return Envelope(Id,503,TEXT("inventory_snapshot_unavailable"));
+    if (!Snapshot->FindById(LocationId))
+        return Envelope(Id,404,TEXT("inventory_snapshot_location_missing"));
+    const auto Data=Snapshot->Location(LocationId);
+    return Data ? Envelope(Id,200,FString(),Data) : Envelope(Id,503,TEXT("inventory_snapshot_unavailable"));
+}
+
 TSharedRef<FJsonObject> ReadResponse(const FString& Id, const FInventoryQuery& Query, const FWarehouseJsonHttpResult& Response)
 {
     const auto& Data = Response.Data;
@@ -460,6 +477,34 @@ void FGHSInventoryApi::EnsureSnapshot(bool Refresh, FOnSnapshot Callback)
         FetchSnapshot();
         return;
     }
+    ReadCachedSnapshot([Weak=AsWeak()](const FWarehouseLocationSnapshotResult& Cached,bool)
+    {
+        if (const auto Self=Weak.Pin())
+        {
+            if (Cached.Snapshot && Self->RefreshRequested)
+            {
+                Self->Snapshot=Cached.Snapshot;
+                Self->CachedLocationSnapshot.Reset();
+                Self->FetchSnapshot();
+            }
+            else if (Cached.Snapshot) Self->SnapshotReady(Cached,true);
+            else Self->FetchSnapshot();
+        }
+    });
+}
+
+void FGHSInventoryApi::ReadCachedSnapshot(FOnSnapshot Callback)
+{
+    const auto Available=Snapshot ? Snapshot : CachedLocationSnapshot;
+    if (Available)
+    {
+        Callback({Available,FString(),200},true);
+        return;
+    }
+    CacheReadWaiters.Add(MoveTemp(Callback));
+    if (CacheReadWaiters.Num()>1) return;
+    // The cold scene load, pagination and rapid detail selections share one
+    // parser/index allocation, even for warehouses with hundreds of thousands of rows.
     Async(EAsyncExecution::ThreadPool,[Weak=AsWeak(),Directory=SnapshotDirectory,Warehouse=WarehouseId]
     {
         auto Cached=WarehouseLocationSnapshot::LoadCached(Directory,Warehouse);
@@ -467,13 +512,11 @@ void FGHSInventoryApi::EnsureSnapshot(bool Refresh, FOnSnapshot Callback)
         {
             if (const auto Self=Weak.Pin())
             {
-                if (Cached.Snapshot && Self->RefreshRequested)
-                {
-                    Self->Snapshot=Cached.Snapshot;
-                    Self->FetchSnapshot();
-                }
-                else if (Cached.Snapshot) Self->SnapshotReady(MoveTemp(Cached),true);
-                else Self->FetchSnapshot();
+                // A refreshed snapshot may have arrived while disk parsing was in flight.
+                if (Self->Snapshot) Cached={Self->Snapshot,FString(),200};
+                else Self->CachedLocationSnapshot=Cached.Snapshot;
+                const auto Waiters=MoveTemp(Self->CacheReadWaiters);
+                for (const auto& Waiter:Waiters) Waiter(Cached,true);
             }
         });
     });
@@ -502,7 +545,11 @@ void FGHSInventoryApi::SnapshotReady(FWarehouseLocationSnapshotResult Result, bo
             Result.Error=TEXT("inventory_source_older_than_cache");
         }
     }
-    if (Result.Snapshot) Snapshot=Result.Snapshot;
+    if (Result.Snapshot)
+    {
+        Snapshot=Result.Snapshot;
+        CachedLocationSnapshot.Reset();
+    }
     const auto Waiters=MoveTemp(SnapshotWaiters);
     for (const auto& Callback : Waiters) Callback(Result,FromCache);
 }
@@ -644,6 +691,29 @@ void FGHSInventoryApi::Request(const FJsonObject& Command)
         });
         return;
     }
+    if (Operation==TEXT("locationSnapshot"))
+    {
+        FString LocationId;
+        if (!CachedLocationId(Command,LocationId))
+        {
+            OnResponse(Operation,Envelope(Id,400,TEXT("invalid_location_id")));
+            return;
+        }
+        // This is only a preview of already cached fields. It must never start a
+        // full-warehouse request or wait behind the separate SKU detail request.
+        ReadCachedSnapshot([Weak=AsWeak(),Warehouse=WarehouseId,Id,LocationId](const FWarehouseLocationSnapshotResult& Cached,bool)
+        {
+            Async(EAsyncExecution::ThreadPool,[Weak,Data=Cached.Snapshot,Warehouse,Id,LocationId]
+            {
+                auto Result=CachedLocationResponse(Id,Data,Warehouse,LocationId);
+                AsyncTask(ENamedThreads::GameThread,[Weak,Result]
+                {
+                    if (const auto Self=Weak.Pin()) Self->OnResponse(TEXT("locationSnapshot"),Result);
+                });
+            });
+        });
+        return;
+    }
     const FString Path = RelativePath(Command, Query);
     if (Path.IsEmpty())
     {
@@ -724,6 +794,41 @@ void FGHSInventoryApi::Request(const FJsonObject& Command)
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGHSInventoryCacheCoalescingTest, "GHS.Inventory.Live.CacheOnlyCoalescing",
+    GHSAutomationTests::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FGHSInventoryCacheCoalescingTest::RunTest(const FString&)
+{
+    const auto Api=MakeShared<FGHSInventoryApi>([](const FString&,const TSharedRef<FJsonObject>&){ });
+    // No file or network is required: install a newly arrived in-memory snapshot
+    // before the queued cache-miss completion returns to the game thread.
+    Api->SnapshotDirectory=FPaths::ProjectSavedDir()/TEXT("Automation/MissingInventoryCache")/FGuid::NewGuid().ToString();
+    const auto Fresh=MakeShared<FWarehouseLocationSnapshot>();
+    Fresh->WarehouseId=TEXT("108");
+    Fresh->SourceReadAtUtc=TEXT("2026-12-07T12:00:00Z");
+    const auto Completed=MakeShared<int32>(0);
+    for (int32 I=0; I<4; ++I)
+        Api->ReadCachedSnapshot([this,Completed,Fresh](const FWarehouseLocationSnapshotResult& Result,bool FromCache)
+        {
+            TestTrue(TEXT("All cache waiters use the fresh snapshot arriving during disk work"),Result.Snapshot==Fresh);
+            TestTrue(TEXT("Cache-only waiters retain a successful cache result"),FromCache && Result.Status==200 && Result.Error.IsEmpty());
+            ++*Completed;
+        });
+    TestEqual(TEXT("Rapid selections join one in-flight disk reader"),Api->CacheReadWaiters.Num(),4);
+    Api->Snapshot=Fresh;
+    const double Deadline=FPlatformTime::Seconds()+10;
+    AddCommand(new FFunctionLatentCommand([this,Api,Fresh,Completed,Deadline]
+    {
+        if (*Completed!=4 && FPlatformTime::Seconds()<Deadline) return false;
+        TestEqual(TEXT("Every joined cache request completes"),*Completed,4);
+        TestTrue(TEXT("Finished cache requests release their waiters"),Api->CacheReadWaiters.IsEmpty());
+        TestFalse(TEXT("A late disk result does not retain or replace a fresh snapshot"),Api->CachedLocationSnapshot.IsValid());
+        TestTrue(TEXT("Main snapshot survives cache fallback completion"),Api->Snapshot==Fresh);
+        return true;
+    }));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGHSInventoryApiTest, "GHS.Inventory.Live.ReadProtocol",
     GHSAutomationTests::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
@@ -785,6 +890,30 @@ bool FGHSInventoryApiTest::RunTest(const FString&)
     TestTrue(TEXT("Missing business data stays null"), Unavailable->HasTypedField<EJson::Null>(TEXT("data")));
     Command.SetStringField(TEXT("operation"), TEXT("scenePage"));
     TestTrue(TEXT("Retired scene page has no route"), RelativePath(Command, Query).IsEmpty());
+    Command.SetStringField(TEXT("operation"),TEXT("locationSnapshot"));
+    Command.SetStringField(TEXT("locationId"),TEXT("9007199254740993"));
+    FString CachedId;
+    TestTrue(TEXT("Cache-only location accepts the exact large ID"),CachedLocationId(Command,CachedId));
+    TestEqual(TEXT("Cache-only location never rounds IDs"),CachedId,FString(TEXT("9007199254740993")));
+    TestTrue(TEXT("Cache-only location cannot fall through to an HTTP route"),RelativePath(Command,Query).IsEmpty());
+    for (const TCHAR* Invalid:{TEXT("0"),TEXT("01"),TEXT("1/other"),TEXT("9223372036854775808")})
+    {
+        Command.SetStringField(TEXT("locationId"),Invalid);
+        TestFalse(TEXT("Cache-only location rejects invalid IDs"),CachedLocationId(Command,CachedId));
+    }
+    Command.SetNumberField(TEXT("locationId"),4078851);
+    TestFalse(TEXT("Cache-only location requires a string ID"),CachedLocationId(Command,CachedId));
+    const auto CacheMiss=CachedLocationResponse(TEXT("cached"),nullptr,TEXT("108"),TEXT("4078851"));
+    TestEqual(TEXT("Cache miss is unavailable, never an empty stock record"),CacheMiss->GetNumberField(TEXT("status")),503.0);
+    TestEqual(TEXT("Cache miss is explicit"),CacheMiss->GetStringField(TEXT("error")),FString(TEXT("inventory_snapshot_unavailable")));
+    TestTrue(TEXT("Cache miss has no fabricated data"),CacheMiss->HasTypedField<EJson::Null>(TEXT("data")));
+    const auto EmptySnapshot=MakeShared<FWarehouseLocationSnapshot>();
+    EmptySnapshot->WarehouseId=TEXT("108");
+    const auto MissingLocation=CachedLocationResponse(TEXT("cached"),EmptySnapshot,TEXT("108"),TEXT("4078851"));
+    TestEqual(TEXT("Missing cached location is distinct from an unavailable cache"),MissingLocation->GetNumberField(TEXT("status")),404.0);
+    TestEqual(TEXT("Missing cached location has an explicit error"),MissingLocation->GetStringField(TEXT("error")),FString(TEXT("inventory_snapshot_location_missing")));
+    TestFalse(TEXT("Foreign cached warehouse cannot supply location fields"),
+        CachedLocationResponse(TEXT("cached"),EmptySnapshot,TEXT("66"),TEXT("4078851"))->GetBoolField(TEXT("ok")));
     return true;
 }
 

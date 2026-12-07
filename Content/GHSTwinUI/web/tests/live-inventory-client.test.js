@@ -98,6 +98,97 @@ function harness(warehouseId,store) {
   return {client,sent,advance,reply,primeSource};
 }
 
+test('cached page basics are available immediately while full SKU details load separately',async()=>{
+ const {client,sent,reply}=harness();
+ const read=client.page();reply({...common,locations:[{...row,location_row:3,location_col:1,location_layer:1,inventory:stats}],next_after_location_id:null});await read;
+ const cached=client.cachedLocation(row.location_id);
+ assert.equal(cached.location.quantity,8);assert.equal(cached.location.skuCount,1);
+ assert.equal(cached.location.fields.location_row,3);assert.equal(cached.itemsStatus,'unloaded');
+ assert.equal(cached.location.items,undefined);
+ assert.equal(await client.locationSnapshot(row.location_id),cached);assert.equal(sent.length,1);
+ const details=client.detail(row.location_id);assert.equal(sent.at(-1).operation,'detail');
+ assert.equal(client.cachedLocation(row.location_id),cached);
+ reply(response());const full=await details;
+ assert.equal(client.cachedLocation(row.location_id),full);assert.equal(full.location.items[0].sku,'0007');
+ assert.equal(await client.locationSnapshot(row.location_id),full);
+});
+
+test('cache-only location reads bypass the network queue and validate identity and source',async()=>{
+ const {client,sent,reply}=harness();
+ const overview=client.summary(),cached=client.locationSnapshot(row.location_id);
+ assert.deepEqual(sent.map(c=>c.operation),['summary','locationSnapshot']);
+ reply({...common,location:{...row,inventory:stats}},sent[1]);
+ assert.equal((await cached).location.id,row.location_id);
+ reply(summary,sent[0]);await overview;
+ const command={operation:'locationSnapshot',locationId:row.location_id};
+ for(const data of [
+  {...common,warehouse_id:'66',location:{...row,inventory:stats}},
+  {...common,location:{...row,location_id:'1',inventory:stats}},
+  {...common,source_mode:'example',location:{...row,inventory:stats}},
+  {...common,source_mode:'odps',location:{...row,inventory:stats}}
+ ])assert.throws(()=>parse(command,data),/invalid_inventory_response/);
+ for(const id of ['bad','9223372036854775808'])await assert.rejects(client.locationSnapshot(id),/invalid_location_id/);
+});
+
+test('zero records prove an empty detail but zero quantity with records still loads SKU details',async()=>{
+ for(const recordCount of [0,1]){
+  const {client,sent,reply}=harness();
+  const values={...Object.fromEntries(Object.keys(qty).map(k=>[k,0])),inventory_record_count:recordCount,sku_count:recordCount,inventory_updated_at_utc8:null};
+  const read=client.page();reply({...common,locations:[{...row,inventory:values}],next_after_location_id:null});await read;
+  const detail=client.detail(row.location_id);
+  if(recordCount){assert.equal(sent.length,2);reply(response(values,[{...item,...values}]));}
+  else assert.equal(sent.length,1);
+  assert.equal((await detail).location.items.length,recordCount);
+ }
+});
+
+test('refresh clears cached basics and late snapshot reads cannot restore the old generation',async()=>{
+ const {client,sent,reply,advance}=harness();
+ const page=client.page();reply({...common,locations:[{...row,inventory:stats}],next_after_location_id:null});await page;
+ const stale=client.locationSnapshot('7'),staleCommand=sent.at(-1);
+ const update=client.refreshOverview();reply(summary);await advance(0);
+ reply({warehouse_id:'108',row_count:1,mapped_count:1});await update;
+ assert.equal(client.cachedLocation(row.location_id),undefined);
+ reply({...common,location:{...row,location_id:'7',inventory:stats}},staleCommand);
+ await assert.rejects(stale,/inventory_source_changed/);assert.equal(client.cachedLocation('7'),undefined);
+});
+
+test('newer page basics take precedence over an older durable detail without combining snapshots',async()=>{
+ const old=parse(detailCommand,response());
+ const store={read:async()=>({data:old,revision:0}),write:async()=>{},replace:async()=>{}};
+ const {client,sent,reply,advance}=harness('108',store);
+ const page=client.page();reply({...common,source_read_at_utc:'2026-12-07T00:00:00Z',locations:[{...row,inventory:{...stats,quantity:12}}],next_after_location_id:null});await page;
+ const read=client.detail(row.location_id);await advance(0);
+ assert.equal(sent.at(-1).operation,'detail');assert.equal(client.cachedLocation(row.location_id).location.quantity,12);
+ assert.equal(client.cachedLocation(row.location_id).location.items,undefined);
+ reply({...response(),source_read_at_utc:'2026-12-07T00:00:01Z'});await read;
+ assert.equal(client.cachedLocation(row.location_id).location.quantity,8);
+ assert.equal(client.cachedLocation(row.location_id).location.items.length,1);
+});
+
+test('an older in-flight full detail cannot overwrite newer cached basics',async()=>{
+ const {client,sent,reply}=harness();
+ const detail=client.detail(row.location_id),command=sent.at(-1);
+ const page=client.page();reply({...common,source_read_at_utc:'2026-12-07T00:00:00Z',locations:[{...row,inventory:{...stats,quantity:12}}],next_after_location_id:null});await page;
+ reply(response(),command);
+ await assert.rejects(detail,/inventory_source_changed/);
+ assert.equal(client.cachedLocation(row.location_id).location.quantity,12);
+ assert.equal(client.cachedLocation(row.location_id).location.items,undefined);
+});
+
+test('a detail waiting for its durable write cannot replace a newer page snapshot',async()=>{
+ let finishWrite;
+ const writing=new Promise(resolve=>{finishWrite=resolve;});
+ const store={read:async()=>({revision:0}),write:()=>writing,replace:async()=>{}};
+ const {client,sent,reply,advance}=harness('108',store);
+ const detail=client.detail(row.location_id);await advance(0);
+ reply(response());await advance(0);
+ const page=client.page();reply({...common,source_read_at_utc:'2026-12-07T00:00:00Z',locations:[{...row,inventory:{...stats,quantity:12}}],next_after_location_id:null});await page;
+ finishWrite();await assert.rejects(detail,/inventory_source_changed/);
+ assert.equal(client.cachedLocation(row.location_id).location.quantity,12);
+ assert.equal(client.cachedLocation(row.location_id).location.items,undefined);
+});
+
 test('page requests isolate each warehouse state cache and continuation source',async()=>{
  const {client,sent,reply}=harness();
  const page=(partition,q)=>({...common,source_mode:'odps',source_partition:partition,

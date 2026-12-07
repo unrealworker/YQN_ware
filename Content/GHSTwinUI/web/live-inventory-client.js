@@ -110,6 +110,13 @@ function parse(command, data,warehouseId='108') {
     mode:'api', warehouseId, sourceMode:data.source_mode, sourcePartition:data.source_partition??null, exportedAt:data.source_read_at_utc, readAt:data.source_read_at_utc,
     freshnessStatus:data.freshness_status, completeThrough:data.complete_through_utc, inventoryUpdatedAtMax:null
   };
+  if (command.operation === 'locationSnapshot') {
+    requireData(data.source_mode !== 'odps' || validPartition(data.source_partition));
+    const record = location(data.location,false,warehouseId);
+    requireData(record.id === command.locationId);
+    source.inventoryUpdatedAtMax = record.updatedAtMax;
+    return {location:record,mappingStatus:'mapped',source,itemsStatus:'unloaded'};
+  }
   if (command.operation === 'page') {
     requireData(command.stateFilter === undefined || pageStates.has(command.stateFilter));
     requireData(Array.isArray(data.locations) && data.locations.length <= command.limit);
@@ -202,9 +209,10 @@ function createClient({send, warehouseId='108', now=Date.now, setTimer=setTimeou
   const continuations=new Map();
   const spacing = 5000, ttl = 60000;
   const inventoryCache=new Map();
+  const locationCache=new Map();
   let generation=0, overviewRefresh=null, summaryRead=null;
   // Allow the native 35s inventory and 65s order reads time to deliver their result.
-  const timeouts={summary:40000,page:300000,lookupLocations:300000,detail:40000,sceneSync:300000,order:75000,orderLocations:75000};
+  const timeouts={summary:40000,page:300000,lookupLocations:300000,locationSnapshot:300000,detail:40000,sceneSync:300000,order:75000,orderLocations:75000};
   const timeoutFor=op=>timeouts[op]||20000;
   const prefix = 'inv-'+now().toString(36)+'-'+Math.random().toString(36).slice(2,8)+'-';
   const queue=[];
@@ -262,7 +270,7 @@ function createClient({send, warehouseId='108', now=Date.now, setTimer=setTimeou
     const deadline = now()+timeout*2+20000;
     for (let attempt=0; attempt<2; attempt++) {
       try {
-        const data=command.operation==='page'?await dispatch(command):await scheduled(command,deadline);
+        const data=['page','locationSnapshot'].includes(command.operation)?await dispatch(command):await scheduled(command,deadline);
         return businessReads.has(command.operation)||businessWrites.has(command.operation)?businessResponse(command,data,warehouseId):parse(command,data,warehouseId);
       } catch (error) {
         if (!businessReads.has(command.operation)||warehouseChecks.has(command.operation)||error.status !== 429 || attempt > 0 || nextStart+timeout > deadline) throw error;
@@ -279,7 +287,28 @@ function createClient({send, warehouseId='108', now=Date.now, setTimer=setTimeou
     if (!summaryRead) summaryRead=run(summaryCommand).finally(()=>{summaryRead=null;});
     return summaryRead;
   }
-  function rememberInventory(key,data) {
+  const hasItems=data=>Array.isArray(data?.location?.items);
+  const sameSource=(a,b)=>a?.sourceMode===b?.sourceMode && a?.sourcePartition===b?.sourcePartition;
+  function detailIsCurrent(data) {
+    const current=locationCache.get(data?.location?.id);
+    if(!current)return true;
+    const age=Date.parse(data.source.readAt)-Date.parse(current.source.readAt);
+    return age>0 || age===0 && sameSource(data.source,current.source) && data.location.code===current.location.code;
+  }
+  function rememberLocation(data) {
+    const id=data.location.id,current=locationCache.get(id);
+    if(current){
+      const age=Date.parse(data.source.readAt)-Date.parse(current.source.readAt);
+      if(age<0 || age===0 && sameSource(data.source,current.source) && hasItems(current) && !hasItems(data))return current;
+    }
+    locationCache.delete(id);locationCache.set(id,data);
+    while(locationCache.size>2000)locationCache.delete(locationCache.keys().next().value);
+    return data;
+  }
+  function rememberInventory(key,data,command) {
+    if(command?.operation==='page'){
+      for(const row of data.rows)rememberLocation({location:row,mappingStatus:'mapped',source:data.source,itemsStatus:'unloaded'});
+    }else if(command?.operation==='detail'||command?.operation==='locationSnapshot')rememberLocation(data);
     inventoryCache.set(key,data);
     // The durable store can restore any evicted response without calling WMS.
     if(store && inventoryCache.size>64)inventoryCache.delete(inventoryCache.keys().next().value);
@@ -287,13 +316,14 @@ function createClient({send, warehouseId='108', now=Date.now, setTimer=setTimeou
   }
   async function inventoryRead(command,key) {
     const current=generation;
-    const durable=command.operation!=='page' && store;
+    const durable=!['page','locationSnapshot'].includes(command.operation) && store;
     const record=durable?await durable.read(key):undefined;
     if(current!==generation)throw failure('inventory_source_changed');
-    if(record?.data!==undefined)return rememberInventory(key,record.data);
+    if(record?.data!==undefined && (command.operation!=='detail'||detailIsCurrent(record.data)))return rememberInventory(key,record.data,command);
     const data=command.operation==='summary'?await readSummary():await run(command);
     if(warehouseChecks.has(command.operation))data._inventoryReadAt=new Date(now()).toISOString();
     if(current!==generation)throw failure('inventory_source_changed');
+    if(command.operation==='detail'&&!detailIsCurrent(data))throw failure('inventory_source_changed');
     if(command.operation==='page'){
       const source=pagingSource(data.source.sourceMode,data.source.sourcePartition);
       checkPageSource(command,source);
@@ -301,14 +331,16 @@ function createClient({send, warehouseId='108', now=Date.now, setTimer=setTimeou
     }else if(durable){
       await durable.write(key,data,record.revision);
       if(current!==generation)throw failure('inventory_source_changed');
+      // A newer local page can arrive while IndexedDB commits this response.
+      if(command.operation==='detail'&&!detailIsCurrent(data))throw failure('inventory_source_changed');
     }
-    return rememberInventory(key,data);
+    return rememberInventory(key,data,command);
   }
   function request(command,options) {
     if(!supported)return Promise.reject(failure('unsupported_warehouse',400));
     const key=JSON.stringify(command);
-    const inventory=['summary','detail','page'].includes(command.operation)||warehouseChecks.has(command.operation);
-    if(inventory && inventoryCache.has(key))return Promise.resolve(inventoryCache.get(key));
+    const inventory=['summary','detail','page','locationSnapshot'].includes(command.operation)||warehouseChecks.has(command.operation);
+    if(inventory && inventoryCache.has(key) && (command.operation!=='detail'||detailIsCurrent(inventoryCache.get(key))))return Promise.resolve(inventoryCache.get(key));
     const token=inventory?generation+':'+key:key;
     if(pending.has(token))return pending.get(token);
     if(!inventory && !options?.refresh && !businessWrites.has(command.operation)){
@@ -350,7 +382,23 @@ function createClient({send, warehouseId='108', now=Date.now, setTimer=setTimeou
   }
   function detail(locationId, options) {
     if (!validId(locationId)) return Promise.reject(failure('invalid_location_id',400));
+    if(!supported)return Promise.reject(failure('unsupported_warehouse',400));
+    const cached=cachedLocation(locationId);
+    if(cached && cached.location.recordCount===0){
+      const complete=hasItems(cached)?cached:{...cached,location:{...cached.location,items:[]},itemsStatus:'ready'};
+      rememberLocation(complete);
+      return Promise.resolve(complete);
+    }
     return request({operation:'detail',locationId},options);
+  }
+  function cachedLocation(locationId) {
+    if(!supported||!validId(locationId))return undefined;
+    return locationCache.get(locationId)||inventoryCache.get(JSON.stringify({operation:'detail',locationId}));
+  }
+  function locationSnapshot(locationId) {
+    if(!validId(locationId))return Promise.reject(failure('invalid_location_id',400));
+    const cached=cachedLocation(locationId);
+    return cached?Promise.resolve(cached):request({operation:'locationSnapshot',locationId});
   }
   function business(operation,params={},options={}) {
     if((!businessReads.has(operation)&&!businessWrites.has(operation))||!object(params)||
@@ -420,13 +468,14 @@ function createClient({send, warehouseId='108', now=Date.now, setTimer=setTimeou
       if(store)await store.replace(summaryKey,data);
       generation++;
       inventoryCache.clear();
+      locationCache.clear();
       continuations.clear();
       inventoryCache.set(summaryKey,data);
       return data;
     })().finally(()=>{overviewRefresh=null;});
     return overviewRefresh;
   }
-  return {warehouseId,warehouseCode:warehouseCodes[warehouseId],sceneBindings,summary:options=>request({operation:'summary'},options),page,cachedPage,detail,receive,business,lookupLocations,refreshOverview,startSceneSync,stopSceneSync,sceneSyncStatus,subscribeSceneSync};
+  return {warehouseId,warehouseCode:warehouseCodes[warehouseId],sceneBindings,summary:options=>request({operation:'summary'},options),page,cachedPage,cachedLocation,locationSnapshot,detail,receive,business,lookupLocations,refreshOverview,startSceneSync,stopSceneSync,sceneSyncStatus,subscribeSceneSync};
 }
 if (typeof module !== 'undefined' && module.exports) module.exports = {createClient,parse};
 else {

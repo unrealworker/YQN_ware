@@ -246,8 +246,9 @@ test('an initial hidden scene snapshot preloads the selected rack before any war
  app.window.twinReceive({equipment:[],facilities:[],selection:{kind:'rack',id:'RACK-8001',
   inventory:{mappingStatus:'mapped',locationId:'8001',locationCode:'TEST-R-01'}}});
  await new Promise(resolve=>setImmediate(resolve));
- assert.deepEqual(app.commands.filter(c=>c.action==='inventoryApi').map(c=>c.operation).sort(),['detail','sceneSync']);
+ assert.deepEqual(app.commands.filter(c=>c.action==='inventoryApi').map(c=>c.operation).sort(),['detail','locationSnapshot','sceneSync']);
  assert.equal(app.commands.find(c=>c.operation==='detail').locationId,'8001');
+ assert.equal(app.commands.find(c=>c.operation==='locationSnapshot').locationId,'8001');
  assert.equal(app.window.twinGetPerformance().domWrites,writes);
  assert.equal(app.window.twinGetPerformance().visible,false);
 });

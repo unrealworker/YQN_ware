@@ -72,6 +72,45 @@ struct FWarehouseLocationSnapshotBuilder
     }
 };
 
+TSharedPtr<FJsonObject> FWarehouseLocationSnapshot::ReadRow(const FWarehouseLocationStock& Row, TArray<UTF8CHAR>& Bytes) const
+{
+    if (!Backing) return {};
+    Bytes.SetNumUninitialized(Row.JsonSize);
+    {
+        FScopeLock Lock(&ReadLock);
+        Backing->Seek(Row.JsonStart);
+        Backing->Serialize(Bytes.GetData(),Bytes.Num());
+        if (Backing->IsError()) return {};
+    }
+    const auto String=StringCast<TCHAR>(Bytes.GetData(),Bytes.Num());
+    return WarehouseJson::ParseObject(FString(String.Length(),String.Get()));
+}
+
+TSharedRef<FJsonObject> FWarehouseLocationSnapshot::SourceEnvelope() const
+{
+    auto Data=MakeShared<FJsonObject>();
+    Data->SetStringField(TEXT("warehouse_id"),WarehouseId);
+    Data->SetStringField(TEXT("source_read_at_utc"),SourceReadAtUtc);
+    Data->SetStringField(TEXT("source_mode"),SourceMode);
+    Data->SetStringField(TEXT("freshness_status"),Freshness);
+    if (!SourcePartition.IsEmpty()) Data->SetStringField(TEXT("source_partition"),SourcePartition);
+    if (!CompleteThrough.IsEmpty()) Data->SetStringField(TEXT("complete_through_utc"),CompleteThrough);
+    else Data->SetField(TEXT("complete_through_utc"),MakeShared<FJsonValueNull>());
+    return Data;
+}
+
+TSharedPtr<FJsonObject> FWarehouseLocationSnapshot::Location(const FString& Id) const
+{
+    const auto* Row=FindById(Id);
+    if (!Row) return {};
+    TArray<UTF8CHAR> Bytes;
+    auto Object=ReadRow(*Row,Bytes);
+    if (!Object) return {};
+    auto Data=SourceEnvelope();
+    Data->SetObjectField(TEXT("location"),MoveTemp(Object));
+    return Data;
+}
+
 TSharedPtr<FJsonObject> FWarehouseLocationSnapshot::Page(const FString& Cursor, int32 Limit,
     TOptional<EGHSInventoryState> StateFilter) const
 {
@@ -87,28 +126,12 @@ TSharedPtr<FJsonObject> FWarehouseLocationSnapshot::Page(const FString& Cursor, 
     TArray<UTF8CHAR> Bytes;
     for (int32 I=First; I<End; ++I)
     {
-        const auto& Row=Locations[Order[I]];
-        Bytes.SetNumUninitialized(Row.JsonSize);
-        {
-            FScopeLock Lock(&ReadLock);
-            Backing->Seek(Row.JsonStart);
-            Backing->Serialize(Bytes.GetData(),Bytes.Num());
-            if (Backing->IsError()) return {};
-        }
-        const auto String=StringCast<TCHAR>(Bytes.GetData(),Bytes.Num());
-        auto Object=WarehouseJson::ParseObject(FString(String.Length(),String.Get()));
+        auto Object=ReadRow(Locations[Order[I]],Bytes);
         if (!Object) return {};
         Rows.Add(MakeShared<FJsonValueObject>(MoveTemp(Object)));
     }
-    auto Data=MakeShared<FJsonObject>();
+    auto Data=SourceEnvelope();
     Data->SetArrayField(TEXT("locations"),MoveTemp(Rows));
-    Data->SetStringField(TEXT("warehouse_id"),WarehouseId);
-    Data->SetStringField(TEXT("source_read_at_utc"),SourceReadAtUtc);
-    Data->SetStringField(TEXT("source_mode"),SourceMode);
-    Data->SetStringField(TEXT("freshness_status"),Freshness);
-    if (!SourcePartition.IsEmpty()) Data->SetStringField(TEXT("source_partition"),SourcePartition);
-    if (!CompleteThrough.IsEmpty()) Data->SetStringField(TEXT("complete_through_utc"),CompleteThrough);
-    else Data->SetField(TEXT("complete_through_utc"),MakeShared<FJsonValueNull>());
     if (End<Order.Num()) Data->SetStringField(TEXT("next_after_location_id"),Locations[Order[End-1]].Id);
     else Data->SetField(TEXT("next_after_location_id"),MakeShared<FJsonValueNull>());
     return Data;
