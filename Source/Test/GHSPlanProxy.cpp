@@ -36,6 +36,7 @@ namespace
     {
         FSoftObjectPath Blend, Simple;
         bool RequiresInventory = true;
+        bool AlwaysSimple = false;
     };
     struct FSlot
     {
@@ -64,6 +65,7 @@ namespace
         TArray<FSlot> Slots;
         EPlanMesh Mode = EPlanMesh::Near;
         float Weight = 0.f;
+        bool AlwaysSimple = false;
 
         UStaticMesh* Mesh(EPlanMesh Stage) const
         {
@@ -104,7 +106,10 @@ namespace
         bool Update(FHISM& Component, float Target, float Delta, bool Sync, int32& Switches)
         {
             if (!Matches(Component)) return false;
-            const float Next = FMath::FInterpConstantTo(Weight, Target, Delta, 1.f / .18f);
+            // Single-top-layer racks are a 2D representation at every zoom.
+            // Enter them directly: fading through the old multi-layer mesh
+            // would briefly reintroduce the edges this representation removes.
+            const float Next = AlwaysSimple ? 1.f : FMath::FInterpConstantTo(Weight, Target, Delta, 1.f / .18f);
             const EPlanMesh NextMode = Next <= 0 ? EPlanMesh::Near : Next >= 1 ? EPlanMesh::Simple : EPlanMesh::Blend;
             if (NextMode != Mode)
             {
@@ -173,6 +178,7 @@ struct FGHSPlanProxy::FState
                 || !Row->TryGetStringField(TEXT("simple"), Simple)) return false;
             FMeshPair Pair{AssetPath(Blend), AssetPath(Simple)};
             if (Row->HasField(TEXT("requiresInventory")) && !Row->TryGetBoolField(TEXT("requiresInventory"), Pair.RequiresInventory)) return false;
+            if (Row->HasField(TEXT("alwaysSimple")) && !Row->TryGetBoolField(TEXT("alwaysSimple"), Pair.AlwaysSimple)) return false;
             const FSoftObjectPath SourcePath = AssetPath(Source);
             if (!SourcePath.IsValid() || !Pair.Blend.IsValid() || !Pair.Simple.IsValid()
                 || SourcePath == Pair.Blend || SourcePath == Pair.Simple || Pair.Blend == Pair.Simple) return false;
@@ -243,6 +249,7 @@ struct FGHSPlanProxy::FState
         Binding.Original.Reset(Source);
         Binding.Blend = Blend;
         Binding.Simple = Simple;
+        Binding.AlwaysSimple = Pair->AlwaysSimple;
         for (int32 I = 0; I < Count; ++I)
         {
             FSlot& Slot = Binding.Slots.AddDefaulted_GetRef();
@@ -349,6 +356,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGHSPlanProxyScaleTest, "Test.GHS.PlanProxy.Sca
 bool FGHSPlanProxyScaleTest::RunTest(const FString& Parameters)
 {
     TestTrue(TEXT("Inventory readiness is required by default"), FMeshPair{}.RequiresInventory);
+    TestFalse(TEXT("Existing entries retain distance transitions"), FMeshPair{}.AlwaysSimple);
     TestEqual(TEXT("Close plan uses original"), TargetWeight(9.5f, 9.5f, 13.f), 0.f);
     TestEqual(TEXT("Wide plan uses simple"), TargetWeight(13.f, 9.5f, 13.f), 1.f);
     TestEqual(TEXT("Midpoint is balanced"), TargetWeight(11.25f, 9.5f, 13.f), .5f);
@@ -381,6 +389,31 @@ bool FGHSPlanProxyScaleTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Restore original mesh"), Component->GetStaticMesh() == Source);
     TestTrue(TEXT("Restore original material"), Component->GetMaterial(0) == Slot.Original.Get());
     TestEqual(TEXT("No residual plan fade in perspective"), Binding.Weight, 0.f);
+
+    // The same lifecycle must restore an inventory material override as well
+    // as the original mesh when leaving the all-distance 2D representation.
+    auto* InventoryOverride = UMaterialInstanceDynamic::Create(Slot.Original.Get(), GetTransientPackage());
+    Component->SetMaterial(0, InventoryOverride);
+    Slot.Original.Reset(InventoryOverride);
+    Slot.HadOverride = true;
+    Binding.AlwaysSimple = true;
+    Switches = 0;
+    TestTrue(TEXT("Single top enters at close scale without a transition frame"),
+        Binding.Update(*Component, TargetWeight(2.f, 9.5f, 13.f), 0.f, false, Switches));
+    TestTrue(TEXT("Close single top geometry"), Component->GetStaticMesh() == Simple);
+    TestEqual(TEXT("Single top coverage is fully opaque immediately"), Binding.Weight, 1.f);
+    for (const float Scale : {2.f, 11.25f, 20.f, 2.f})
+    {
+        TestTrue(TEXT("Single top survives zoom and inventory sync"),
+            Binding.Update(*Component, TargetWeight(Scale, 9.5f, 13.f), .016f, true, Switches));
+        TestTrue(TEXT("Zoom never exposes multi-layer source or blend"), Component->GetStaticMesh() == Simple);
+        TestEqual(TEXT("Zoom never dithers single top"), Binding.Weight, 1.f);
+    }
+    TestEqual(TEXT("Single top only swaps once across all zoom levels"), Switches, 1);
+    Binding.Restore(*Component);
+    TestTrue(TEXT("Single top restores original 3D mesh"), Component->GetStaticMesh() == Source);
+    TestTrue(TEXT("Single top restores original inventory material override"), Component->GetMaterial(0) == InventoryOverride);
+    TestEqual(TEXT("Single top leaves no 3D fade"), Binding.Weight, 0.f);
     return true;
 }
 #endif

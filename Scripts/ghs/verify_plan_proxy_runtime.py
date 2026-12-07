@@ -65,9 +65,18 @@ class Verify:
     def matches_stage(self,key):
         for old in self.originals.values():
             source=old['mesh'].get_path_name().split('.')[0]
-            expected=source if key=='near' else self.manifest[source][key]
+            row=self.manifest[source]
+            expected=row['simple'] if row.get('alwaysSimple',False) else source if key=='near' else row[key]
             if old['component'].static_mesh.get_path_name().split('.')[0]!=expected:return False
         return True
+
+    def stage_ready(self,key):
+        fixed=sum(row.get('alwaysSimple',False) for row in self.manifest.values())
+        expected={name:0 for name in ('near','blend','simple')}
+        expected['simple']=fixed
+        expected[key]+=len(self.originals)-fixed
+        state=self.state()
+        return all(state.get(name)==count for name,count in expected.items()) and self.matches_stage(key)
 
     def run(self):
         yield from self.wait(lambda:self.hud.browser_ready)
@@ -78,9 +87,9 @@ class Verify:
         assert sources==set(self.manifest),(sources-set(self.manifest),set(self.manifest)-sources)
         self.hud.command('{"action":"viewMode","value":"2d"}')
         yield from self.wait(lambda:json.loads(self.hud.get_scene_controls_state())['viewMode']=='2d' and not self.pawn.is_pose_transition_active())
-        for label,scale,key in (('near',9.,'near'),('transition',11.25,'blend'),('far',14.,'simple')):
+        for label,scale,key in (('close',2.,'near'),('near',9.,'near'),('transition',11.25,'blend'),('far',14.,'simple'),('high',24.,'simple')):
             self.scale(scale)
-            yield from self.wait(lambda:self.state().get(key,0)==len(self.originals) and self.matches_stage(key))
+            yield from self.wait(lambda:self.stage_ready(key))
             yield from self.pause(.5)
             row=self.state();row['stage']=label
             assert abs(row['cmPerPixel']-scale)<.02,row
@@ -105,8 +114,9 @@ class Verify:
         self.hud.command('{"action":"viewMode","value":"2d"}')
         yield from self.wait(lambda:json.loads(self.hud.get_scene_controls_state())['viewMode']=='2d' and not self.pawn.is_pose_transition_active())
         self.scale(14.)
-        yield from self.wait(lambda:self.state().get('simple',0)==len(self.originals) and self.matches_stage('simple'))
+        yield from self.wait(lambda:self.stage_ready('simple'))
         self.report.update(success=True,final=self.state(),source_types=len(sources),
+            fixed_top_types=sum(row.get('alwaysSimple',False) for row in self.manifest.values()),
             instances=sum(v['count'] for v in self.originals.values()),manual_test_ready=True)
 
     def tick(self,dt):
