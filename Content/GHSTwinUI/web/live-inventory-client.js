@@ -193,7 +193,7 @@ function warehouseStore(warehouseId) {
 
 function createClient({send, warehouseId='108', now=Date.now, setTimer=setTimeout, clearTimer=clearTimeout, store=warehouseStore(warehouseId)}) {
   const supported=Object.hasOwn(warehouseCodes,warehouseId);
-  const sceneBindings=warehouseId==='108';
+  const sceneBindings=supported;
   const cache = new Map(), pending = new Map(), waiting = new Map();
   const continuations=new Map();
   const spacing = 5000, ttl = 60000;
@@ -378,6 +378,8 @@ function createClient({send, warehouseId='108', now=Date.now, setTimer=setTimeou
         throw failure('invalid_scene_sync_response');
       sync.rows=result.row_count;
       sync.mapped=result.mapped_count;
+      sync.rackMapped=count(result.rack_mapped_count)?result.rack_mapped_count:null;
+      sync.rackOccupied=count(result.rack_occupied_count)?result.rack_occupied_count:null;
       sync.rounds++;
       sync.lastCompleteAt=now();
       return result;

@@ -1,0 +1,62 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Async/Future.h"
+
+class FJsonObject;
+struct FStreamableHandle;
+class UInstancedStaticMeshComponent;
+class UStaticMesh;
+class UMaterialInterface;
+struct FWarehouseLocationSnapshot;
+
+/** Projects only the WMS slots verified against a placed MPR rack and its beams. */
+class FMPRRackInventory
+{
+public:
+    FMPRRackInventory();
+    ~FMPRRackInventory();
+    void Queue(TSharedPtr<const FWarehouseLocationSnapshot> Snapshot, TFunction<void(bool)> Completion);
+    void Tick(UWorld* World);
+    void SetVisible(bool Visible);
+    TSharedPtr<FJsonObject> Pick(const FVector& Origin, const FVector& Direction) const;
+    int32 GetMapped() const { return Mapped; }
+    int32 GetOccupied() const { return Occupied; }
+
+private:
+    struct FDefinitions;
+    struct FResolvedRack
+    {
+        int32 Mapped=0;
+        TArray<int32> Slots;
+        TArray<int32> StockRows;
+    };
+    struct FPlacedRack
+    {
+        TWeakObjectPtr<UInstancedStaticMeshComponent> Support;
+        TWeakObjectPtr<UInstancedStaticMeshComponent> Cargo;
+        FTransform Pose;
+        bool Found=false;
+        bool Ambiguous=false;
+        TArray<int32> OccupiedSlots;
+        TArray<int32> StockRows;
+        TSharedPtr<const FWarehouseLocationSnapshot> DisplayedSnapshot;
+    };
+    TFuture<TSharedPtr<FDefinitions>> LoadingDefinitions;
+    TSharedPtr<FDefinitions> Definitions;
+    TSharedPtr<FStreamableHandle> LoadingMesh;
+    TFuture<TArray<FResolvedRack>> Resolving;
+    TArray<FResolvedRack> Resolved;
+    TSharedPtr<const FWarehouseLocationSnapshot> Pending;
+    TFunction<void(bool)> Done;
+    TArray<FPlacedRack> Placed;
+    TArray<TWeakObjectPtr<UInstancedStaticMeshComponent>> Supports;
+    int32 NextLevel=0,NextActor=0,NextComponent=0,NextInstance=0,NextRack=0;
+    int32 Mapped=0,Occupied=0;
+    int32 ApplyFrames=0;
+    double MaxApplyMs=0;
+    bool bVisible=true;
+
+    void BindInstance(UInstancedStaticMeshComponent* Support,int32 Instance);
+    void ApplyRack(int32 Index,UStaticMesh* Mesh,UMaterialInterface* Material);
+};

@@ -495,8 +495,12 @@ function mappedLocationId(envelope){
  if(envelope?.mappingStatus!=='mapped'||!(envelope.locationCode||envelope.location?.code))return null;
  return envelope.locationId||envelope.location?.id;
 }
+function acceptsSceneInventory(envelope){
+ return ghsScene()?envelope?.warehouseId==null||String(envelope.warehouseId)==='108':
+  warehouseId()==='66'&&String(envelope?.warehouseId)==='66';
+}
 function renderSelection(envelope,selection){
- if(!ghsScene())return noBinding;
+ if(!acceptsSceneInventory(envelope))return noBinding;
  const id=mappedLocationId(envelope),code=envelope?.locationCode||envelope?.location?.code;
  if(!liveClient&&root.GHSInventorySummary)return renderDetail({...envelope,sceneBinding:true});
  if(!id){
@@ -619,7 +623,7 @@ function preloadView(page,detail,filters){
   floorStock(code,zones[code]);
   return;
  }
- if(detail.kind!=='inventory-location'&&!(ghsScene()&&['rack','material'].includes(detail.kind)))return;
+ if(detail.kind!=='inventory-location'&&!(acceptsSceneInventory(detail.inventory)&&['rack','material'].includes(detail.kind)))return;
  const id=detail.kind==='inventory-location'?detail.id:mappedLocationId(detail.inventory);
  if(typeof id==='string'&&/^[1-9]\d*$/.test(id))ensureLiveDetail(id);
  else liveState.detail=idle();

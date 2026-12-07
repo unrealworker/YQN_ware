@@ -23,6 +23,7 @@ class UGHSOrderReplaySession;
 class FJsonObject;
 class FGHSInventoryApi;
 class FMPRFloorInventory;
+class FMPRRackInventory;
 
 /** Native IME context remains owned by Slate; composition is never queried prematurely. */
 UCLASS()
@@ -155,6 +156,8 @@ protected:
 private:
     TSharedPtr<FGHSInventoryApi> InventoryApi;
     TSharedPtr<FMPRFloorInventory> MPRFloorInventory;
+    TSharedPtr<FMPRRackInventory> MPRRackInventory;
+    TSharedPtr<FJsonObject> MPRInventorySelection;
     void ReceiveInventoryResponse(const FString& Operation, const TSharedRef<FJsonObject>& Envelope);
     void PushSceneControls(const FString& Notice=TEXT(""),bool bForce=false);
     UGHSOrderReplaySession* ReplaySession() const;

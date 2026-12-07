@@ -75,7 +75,11 @@ test('MPR only accepts its WMS directory, live details and overview metrics, inc
  assert.equal(ui.hasLocation('GHS-F'),false);assert.equal(ui.hasLocation('MPR-A'),true);
  assert.match(ui.renderList({query:'mpr'}),/MPR-A/);
  assert.match(ui.renderSelection({mappingStatus:'mapped',locationId:'70',locationCode:'GHS-F'}),/尚无场景库位绑定/);
- ui.renderLocation('90','MPR-A');await finish();assert.match(ui.renderLocation('90','MPR-A'),/MPR_NJ_US/);
+ const rack={warehouseId:'66',mappingStatus:'mapped',locationId:'90',locationCode:'MPR-A'};
+ assert.match(ui.renderSelection(rack,{kind:'material',cadId:'sample'}),/正在读取/);
+ await finish();
+ assert.match(ui.renderSelection(rack,{kind:'material',cadId:'sample'}),/MPR_NJ_US/);
+ assert.match(ui.renderLocation('90','MPR-A'),/MPR_NJ_US/);
  const chart={ring:()=>'',legend:()=>''};
  assert.match(ui.renderOverview(ui.summaryState(),chart),/>502</);
  const directory={data:{total:2,warehouses:[{warehouse_id:'108',warehouse_code:'GHS_CA_US'},{warehouse_id:'66',warehouse_code:'MPR_NJ_US'}]}};

@@ -1,6 +1,7 @@
 #include "GHSTwinHUDWidget.h"
 #include "GHSInventoryApi.h"
 #include "MPRFloorInventory.h"
+#include "MPRRackInventory.h"
 #include "GHSWarehouseRegistry.h"
 #include "GHSGlobeNavigation.h"
 #include "Kismet/GameplayStatics.h"
@@ -251,7 +252,11 @@ void UGHSTwinHUDWidget::NativeConstruct()
     if (ReplayOverlay) ReplayOverlay->Bind(this);
     bDiagnostics=FParse::Param(FCommandLine::Get(),TEXT("TwinDiagnostics"));
     if(bRoofInspectionOnly) return;
-    if (ActiveWarehouseId == TEXT("66")) MPRFloorInventory = MakeShared<FMPRFloorInventory>();
+    if (ActiveWarehouseId == TEXT("66"))
+    {
+        MPRFloorInventory = MakeShared<FMPRFloorInventory>();
+        MPRRackInventory = MakeShared<FMPRRackInventory>();
+    }
     InventoryApi=MakeShared<FGHSInventoryApi>([Weak=TWeakObjectPtr<UGHSTwinHUDWidget>(this)]
         (const FString& Operation, const TSharedRef<FJsonObject>& Envelope)
     {
@@ -261,7 +266,17 @@ void UGHSTwinHUDWidget::NativeConstruct()
         auto* Hud = Weak.Get();
         if (!Hud) return false;
         if (Hud->MPRFloorInventory)
-            return Hud->MPRFloorInventory->Queue(*Snapshot, MoveTemp(OnApplied));
+        {
+            return Hud->MPRFloorInventory->Queue(*Snapshot, [Weak, Snapshot, OnApplied=MoveTemp(OnApplied)](int32 FloorZones) mutable
+            {
+                auto* View=Weak.Get();
+                if (!View || !View->MPRRackInventory) return;
+                View->MPRRackInventory->Queue(Snapshot, [FloorZones, OnApplied=MoveTemp(OnApplied)](bool bSuccess)
+                {
+                    OnApplied(bSuccess ? FloorZones : INDEX_NONE);
+                });
+            });
+        }
         if (!Hud->UsesGHSScene()) return false;
         auto* PC = Cast<AGHSWarehousePlayerController>(Hud->GetOwningPlayer());
         return PC && PC->StorageCapacity && PC->StorageCapacity->QueueInventorySnapshot(MoveTemp(Snapshot), MoveTemp(OnApplied));
@@ -270,10 +285,18 @@ void UGHSTwinHUDWidget::NativeConstruct()
     NextRefresh=GetWorld()->GetTimeSeconds()+2;
     UE_LOG(LogTemp,Display,TEXT("GHS_TWIN_UI_STARTED %s"),*GetWorld()->GetMapName());
 }
-void UGHSTwinHUDWidget::NativeDestruct() { CloseDevicePreview(); RemoveReplayExitLayer(); InventoryApi.Reset(); MPRFloorInventory.Reset(); SceneData.Refresh(nullptr); PreviousPositions.Empty(); LabelAges.Empty(); Labels.Empty(); VisibleLabels.Empty(); PreviousVisibleLabels.Empty(); Super::NativeDestruct(); }
+void UGHSTwinHUDWidget::NativeDestruct() { CloseDevicePreview(); RemoveReplayExitLayer(); InventoryApi.Reset(); MPRFloorInventory.Reset(); MPRRackInventory.Reset(); MPRInventorySelection.Reset(); SceneData.Refresh(nullptr); PreviousPositions.Empty(); LabelAges.Empty(); Labels.Empty(); VisibleLabels.Empty(); PreviousVisibleLabels.Empty(); Super::NativeDestruct(); }
 
 void UGHSTwinHUDWidget::ReceiveInventoryResponse(const FString& Operation, const TSharedRef<FJsonObject>& Envelope)
 {
+    bool bSuccess=false;
+    const TSharedPtr<FJsonObject>* Data=nullptr;
+    if (MPRRackInventory && Operation==TEXT("sceneSync") && Envelope->TryGetBoolField(TEXT("ok"), bSuccess) && bSuccess &&
+        Envelope->TryGetObjectField(TEXT("data"), Data) && Data && Data->IsValid())
+    {
+        (*Data)->SetNumberField(TEXT("rack_mapped_count"),MPRRackInventory->GetMapped());
+        (*Data)->SetNumberField(TEXT("rack_occupied_count"),MPRRackInventory->GetOccupied());
+    }
     if (Panel)
     {
         FString Json;
@@ -290,6 +313,7 @@ FString UGHSTwinHUDWidget::GetSnapshot() const
         Data->SetStringField(TEXT("warehouseId"),ActiveWarehouseId);Data->SetStringField(TEXT("warehouse"),WarehouseBrand);
         Data->SetStringField(TEXT("mapName"),GetWorld()?GetWorld()->GetMapName():FString());
         Data->SetArrayField(TEXT("equipment"),{});Data->SetArrayField(TEXT("facilities"),{});
+        if (MPRInventorySelection) Data->SetObjectField(TEXT("selection"), MPRInventorySelection);
         FString Json;FJsonSerializer::Serialize(Data,TJsonWriterFactory<>::Create(&Json));return Json;
     }
     auto Snapshot=MakeShared<FJsonObject>();Snapshot->SetStringField(TEXT("mode"),TEXT("roof-inspection"));
@@ -313,7 +337,7 @@ FString UGHSTwinHUDWidget::GetSceneControlsState() const
     if(!bRoofInspectionOnly)
     {
         Json->SetStringField(TEXT("warehouseId"),ActiveWarehouseId);
-        Json->SetBoolField(TEXT("sceneBindings"),UsesGHSScene());
+        Json->SetBoolField(TEXT("sceneBindings"),UsesGHSScene() || MPRRackInventory.IsValid());
         Json->SetBoolField(TEXT("inventoryMode"),true);
     }
     Json->SetBoolField(TEXT("roofClosed"),R && R->IsRoofClosed());Json->SetBoolField(TEXT("roofOpening"),R && R->IsOpening());
@@ -335,6 +359,11 @@ void UGHSTwinHUDWidget::PushSceneControls(const FString& Notice,bool bForce)
 }
 void UGHSTwinHUDWidget::ApplySceneLayers()
 {
+    if (MPRRackInventory)
+    {
+        MPRRackInventory->SetVisible(bRacks);
+        if (!bRacks && MPRInventorySelection) ClearSelection();
+    }
     if(!UsesGHSScene()) return;
     SceneData.ApplyLayers(bEquipment,bRacks);
     if(auto* PC=Cast<AGHSWarehousePlayerController>(GetOwningPlayer());PC && PC->StorageCapacity) PC->StorageCapacity->SetStorageVisible(bRacks);
@@ -358,7 +387,8 @@ void UGHSTwinHUDWidget::PushSnapshot(bool bExplicitSelection,bool bForce)
     FString Json;
     if(!UsesGHSScene())
     {
-        if(bForce) Panel->Evaluate(TEXT("window.twinReceive && window.twinReceive(")+GetSnapshot()+TEXT(");"));
+        if(bForce || bExplicitSelection)
+            Panel->Evaluate(FString(bExplicitSelection?TEXT("window.twinSelect && window.twinSelect("):TEXT("window.twinReceive && window.twinReceive("))+GetSnapshot()+TEXT(");"));
         return;
     }
     if(SceneData.BuildSnapshotIfChanged(SelectedId,Json,bForce || bExplicitSelection))
@@ -760,7 +790,7 @@ bool UGHSTwinHUDWidget::SelectObject(const FString& Id,bool bFocus)
     PushSnapshot(true);
     return true;
 }
-void UGHSTwinHUDWidget::ClearSelection() { PendingInteriorAction.Empty(); PendingInteriorId.Empty(); SelectedId.Empty(); ActiveRegionId.Empty(); POICadence.Invalidate(); bSelectedScreenBoundsValid=false; PushSnapshot(); if(Panel) Panel->Evaluate(TEXT("window.twinClearSelection && window.twinClearSelection();")); }
+void UGHSTwinHUDWidget::ClearSelection() { PendingInteriorAction.Empty(); PendingInteriorId.Empty(); SelectedId.Empty(); MPRInventorySelection.Reset(); ActiveRegionId.Empty(); POICadence.Invalidate(); bSelectedScreenBoundsValid=false; PushSnapshot(); if(Panel) Panel->Evaluate(TEXT("window.twinClearSelection && window.twinClearSelection();")); }
 UGHSWarehouseRoofComponent* UGHSTwinHUDWidget::Roof() const
 {
     const auto* PC=Cast<AGHSWarehousePlayerController>(GetOwningPlayer());
@@ -970,6 +1000,21 @@ bool UGHSTwinHUDWidget::HandleSceneClick(FVector2D Position)
         // Bounds-based equipment picking must never run through an opaque or dissolving roof.
         return true;
     }
+    if (MPRRackInventory)
+    {
+        FVector Origin,Direction;
+        if (GetOwningPlayer()->DeprojectScreenPositionToWorld(Position.X,Position.Y,Origin,Direction))
+        {
+            if (auto Selection=MPRRackInventory->Pick(Origin,Direction))
+            {
+                SelectedId=Selection->GetStringField(TEXT("id"));
+                MPRInventorySelection=MoveTemp(Selection);
+                PushSnapshot(true);
+            }
+            else if (MPRInventorySelection) ClearSelection();
+        }
+        return true;
+    }
     if(!UsesGHSScene()) return true;
     for(int32 I=VisibleLabels.Num()-1; I>=0; --I) if(Inside(LogicalPosition,Labels[VisibleLabels[I]].Position,Labels[VisibleLabels[I]].Size))
     {
@@ -991,6 +1036,7 @@ void UGHSTwinHUDWidget::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
     TRACE_CPUPROFILER_EVENT_SCOPE(GHSTwinHUD_Tick);
     Super::NativeTick(Geometry,DeltaSeconds);
     if (MPRFloorInventory) MPRFloorInventory->Tick(GetWorld());
+    if (MPRRackInventory) MPRRackInventory->Tick(GetWorld());
     // Wall time must continue while scene simulation is paused, and must never
     // inherit the viewer's or deployment server's local time zone.
     WarehouseClock.Refresh(FDateTime::UtcNow(),WarehouseTimeZone);

@@ -518,6 +518,11 @@ void FGHSInventoryApi::Sync(const FString& Id, bool Refresh)
         {
             if (const auto Api = Weak.Pin())
             {
+                if (Mapped == INDEX_NONE)
+                {
+                    Api->FinishSync(503, TEXT("scene_inventory_not_applied"));
+                    return;
+                }
                 Api->AppliedSnapshot=Next;
                 Api->AppliedMappedCount=Mapped;
                 Api->FinishSync(200, FString(), Mapped,0,FromCache);

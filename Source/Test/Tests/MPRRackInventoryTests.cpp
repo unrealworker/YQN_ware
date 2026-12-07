@@ -1,0 +1,125 @@
+#if WITH_DEV_AUTOMATION_TESTS
+#include "../MPRRackInventory.h"
+#include "../WarehouseLocationSnapshot.h"
+#include "GHSAutomationTestFlags.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Dom/JsonObject.h"
+#include "Engine/Engine.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+#include "Serialization/JsonSerializer.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMPRRackSlotOccupancy, "MPR.Inventory.RackSlotOccupancy",
+    GHSAutomationTests::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMPRRackSlotOccupancy::RunTest(const FString&)
+{
+    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if (!World || !GEngine) return false;
+    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+    ON_SCOPE_EXIT { GEngine->DestroyWorldContext(World); World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+
+    // One known CAD frame and two neighboring physical slots in the 66 mapping.
+    const FTransform Pose(FRotator(0,-90,0),FVector(1929.316,-5502.569,0));
+    auto* Owner=World->SpawnActor<AActor>();
+    auto* Support=NewObject<UInstancedStaticMeshComponent>(Owner);
+    auto* Frame=LoadObject<UStaticMesh>(nullptr,TEXT("/Game/MPRWarehouse/InteriorCAD20261112/Meshes/SM_MPR_CADRack_F7_W144_Standard.SM_MPR_CADRack_F7_W144_Standard"));
+    if (!TestNotNull(TEXT("Mapped frame asset is available"),Frame)) return false;
+    Support->SetStaticMesh(Frame);
+    Owner->AddInstanceComponent(Support);
+    Support->RegisterComponent();
+    Support->AddInstance(Pose,true);
+    FMPRRackInventory Inventory;
+    FlushAsyncLoading();
+
+    auto CargoCount=[&]
+    {
+        int32 Count=0;
+        TInlineComponentArray<UInstancedStaticMeshComponent*> Components(Owner);
+        for (const auto* C : Components)
+            if (C->ComponentHasTag(TEXT("MPRInventoryRackCargo"))) Count+=C->GetInstanceCount();
+        return Count;
+    };
+    auto ApplyRows=[&](const FString& Rows)
+    {
+        const FString Json=TEXT("{\"warehouse_id\":\"66\",\"source_read_at_utc\":\"2026-12-06T12:00:00Z\",\"locations\":[")+Rows+TEXT("],\"next_after_location_id\":null}");
+        FTCHARToUTF8 Utf8(*Json);
+        auto Read=WarehouseLocationSnapshot::Parse(MakeArrayView(reinterpret_cast<const uint8*>(Utf8.Get()),Utf8.Length()),TEXT("66"));
+        if (!Read.Snapshot) return false;
+        TOptional<bool> Completed;
+        Inventory.Queue(Read.Snapshot,[&](bool Success) { Completed=Success; });
+        const double Deadline=FPlatformTime::Seconds()+5;
+        while (!Completed.IsSet() && FPlatformTime::Seconds()<Deadline)
+        {
+            Inventory.Tick(World);
+            if (!Completed.IsSet()) FPlatformProcess::SleepNoStats(.001f);
+        }
+        return Completed.Get(false);
+    };
+    auto Apply=[&](int32 FirstQuantity, int32 SecondQuantity)
+    {
+        return ApplyRows(FString::Printf(TEXT("{\"location_id\":\"149792\",\"location_code\":\"MPR-R38-01-01\",\"warehouse_area_id\":\"425\",\"inventory\":{\"quantity\":%d,\"inventory_record_count\":1}},")
+            TEXT("{\"location_id\":\"149797\",\"location_code\":\"MPR-R38-02-01\",\"warehouse_area_id\":\"425\",\"inventory\":{\"quantity\":%d,\"inventory_record_count\":1}}"),FirstQuantity,SecondQuantity));
+    };
+    auto PickFirst=[&] { return Inventory.Pick(Pose.TransformPosition(FVector(116.84,-400,35.56)),Pose.TransformVector(FVector::YAxisVector)); };
+
+    TestEqual(TEXT("Frame starts empty"),CargoCount(),0);
+    if (!TestTrue(TEXT("Map the complete snapshot"),Apply(42,0))) return false;
+    TestEqual(TEXT("Both WMS identities mapped"),Inventory.GetMapped(),2);
+    TestEqual(TEXT("Only one occupied slot"),Inventory.GetOccupied(),1);
+    TestEqual(TEXT("One visible load"),CargoCount(),1);
+    auto Hit=PickFirst();
+    if (!TestTrue(TEXT("Rotated rack cargo is selectable"),Hit.IsValid())) return false;
+    TestEqual(TEXT("Selection uses correct WMS location ID"),Hit->GetObjectField(TEXT("inventory"))->GetStringField(TEXT("locationId")),FString(TEXT("149792")));
+    Inventory.SetVisible(false);
+    TestFalse(TEXT("Hidden cargo cannot be selected"),PickFirst().IsValid());
+    Inventory.SetVisible(true);
+    if (!TestTrue(TEXT("Refresh moves stock to other slot"),Apply(0,5))) return false;
+    TestEqual(TEXT("Refresh leaves one instance"),CargoCount(),1);
+    TestFalse(TEXT("Cleared slot no longer selectable"),PickFirst().IsValid());
+    if (!TestTrue(TEXT("All-empty refresh succeeds"),Apply(0,0))) return false;
+    TestEqual(TEXT("Refresh removes last cargo"),CargoCount(),0);
+
+    FString Text;
+    TSharedPtr<FJsonObject> Bins;
+    if (!FFileHelper::LoadFileToString(Text,*(FPaths::ProjectContentDir()/TEXT("GHSTwinUI/data/mpr-bin-inventory.json"))) ||
+        !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text),Bins)) return false;
+    const auto BinRack=Bins->GetArrayField(TEXT("racks"))[0]->AsObject();
+    const auto& Location=BinRack->GetArrayField(TEXT("position"));
+    const FTransform BinPose(FRotator(0,BinRack->GetNumberField(TEXT("yaw")),0),
+        FVector(Location[0]->AsNumber(),Location[1]->AsNumber(),Location[2]->AsNumber()));
+    const FString Name=BinRack->GetStringField(TEXT("mesh"));
+    auto* BinFrame=LoadObject<UStaticMesh>(nullptr,*(TEXT("/Game/MPRWarehouse/InteriorCAD20261112/Meshes/")+Name+TEXT(".")+Name));
+    if (!TestNotNull(TEXT("20-level frame asset is available"),BinFrame)) return false;
+    auto* BinSupport=NewObject<UInstancedStaticMeshComponent>(Owner);
+    BinSupport->SetStaticMesh(BinFrame);
+    Owner->AddInstanceComponent(BinSupport);
+    BinSupport->RegisterComponent();
+    BinSupport->AddInstance(BinPose,true);
+    const auto& Sides=BinRack->GetArrayField(TEXT("rows"));
+    const int32 First=int32(BinRack->GetNumberField(TEXT("first")));
+    const FString LeftCode=FString::Printf(TEXT("MPR-%s-%02d-01"),*Sides[0]->AsString(),First);
+    const FString RightCode=FString::Printf(TEXT("MPR-%s-%02d-20"),*Sides[1]->AsString(),First+8);
+    const FString Area=BinRack->GetStringField(TEXT("area"));
+    auto Row=[&](const TCHAR* Id,const FString& Code) { return FString::Printf(
+        TEXT("{\"location_id\":\"%s\",\"location_code\":\"%s\",\"warehouse_area_id\":\"%s\",\"inventory\":{\"quantity\":3,\"inventory_record_count\":1}}"),Id,*Code,*Area); };
+    if (!TestTrue(TEXT("Both small bins map"),ApplyRows(Row(TEXT("900001"),LeftCode)+TEXT(",")+Row(TEXT("900002"),RightCode)))) return false;
+    TestEqual(TEXT("Only two bins occupied"),CargoCount(),2);
+    const auto& Heights=Bins->GetArrayField(TEXT("levels"));
+    auto PickBin=[&](int Side,int Level,double X,const FString& Code)
+    {
+        const FVector Start=BinPose.TransformPosition(FVector(X,Side*200.,Heights[Level-1]->AsNumber()));
+        const auto Selected=Inventory.Pick(Start,BinPose.TransformVector(FVector(0,-Side,0)));
+        return Selected && Selected->GetNumberField(TEXT("level"))==Level &&
+            Selected->GetObjectField(TEXT("inventory"))->GetStringField(TEXT("locationCode"))==Code;
+    };
+    TestTrue(TEXT("First column on low-X aisle side is level 1"),PickBin(-1,1,4*40.64,LeftCode));
+    TestTrue(TEXT("Opposite side and last column resolve level 20"),PickBin(1,20,-4*40.64,RightCode));
+    return true;
+}
+#endif

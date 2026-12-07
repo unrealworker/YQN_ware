@@ -271,16 +271,16 @@ test('MPR scene shows sync progress with the roof closed and retains the last ma
  assert.equal(requests().length,1);
  assert.equal(requests()[0].warehouseId,'66');
  app.window.twinInventoryResponse({requestId:requests()[0].requestId,ok:true,status:200,
-  data:{warehouse_id:'66',row_count:744535,mapped_count:44}});
+  data:{warehouse_id:'66',row_count:744535,mapped_count:44,rack_mapped_count:1200,rack_occupied_count:603}});
  await new Promise(resolve=>setImmediate(resolve));
  const status=()=>app.elements['scene-inventory-progress'].textContent;
- assert.equal(status(),'已读取 744,535 个库位，已匹配 44 个地堆区');
+ assert.equal(status(),'已读取 744,535 个库位，已匹配 44 个地堆区、1,200 个货架库位（有货 603 个）');
  app.window.twinNavigate('overview');app.click({action:'inventory-summary-refresh'});
  await replyToSummary(app,'66');app.window.twinNavigate('scene');
  assert.match(app.html(),/正在同步 · 上次已读取/);
  app.window.twinInventoryResponse({requestId:requests()[1].requestId,ok:false,status:429});
  await new Promise(resolve=>setImmediate(resolve));
- assert.equal(status(),'刷新受限 · 上次已读取 744,535 个库位，已匹配 44 个地堆区');
+ assert.equal(status(),'刷新受限 · 上次已读取 744,535 个库位，已匹配 44 个地堆区、1,200 个货架库位（有货 603 个）');
 });
 
 test('MPR keeps a first-load timeout visible until an explicit overview refresh',async()=>{
