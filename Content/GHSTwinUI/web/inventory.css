@@ -120,6 +120,7 @@ html[data-layout~="tiny"] .inv-overview-totals>.inv-metric:nth-child(2) { paddin
 .inv-overview .inv-request-badge .icon { width:16px; height:16px; color:#2569f0; }
 @media (prefers-reduced-motion: no-preference) {
   .inv-overview-loading .inv-request-badge .icon,
+  .inv-overview [data-action="inventory-summary-refresh"]:disabled .icon,
   .loc-list[data-read-state="loading"] .inv-heading .icon {
     transform-origin: center;
     animation: inventory-read-spin 1.2s linear infinite;
