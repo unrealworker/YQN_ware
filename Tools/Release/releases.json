@@ -4,7 +4,7 @@
   "platform": "Win64",
   "configuration": "Shipping",
   "activeBaseline": "1.0.0",
-  "deployedVersion": "1.0.0",
+  "deployedVersion": "1.2.0",
   "releases": [
     {
       "version": "1.0.0",
@@ -62,6 +62,41 @@
         "pixelStreamingChecks": 11,
         "installerChecks": 22,
         "releasePreflightTests": 10
+      }
+    },
+    {
+      "version": "1.2.0",
+      "kind": "cumulative-patch",
+      "status": "deployed",
+      "baseVersion": "1.0.0",
+      "sourceCommit": "ea4610c583ab84b8599d4c4ecbac5053c279333b",
+      "notes": "更新双仓工作台、场景设备交互与二维视图，接入双仓全量库位分帧同步并改进 MPR 初次超时重试。",
+      "artifact": "Deployment/Patches/YQN-Warehouse-1.0.0-to-1.2.0-Win64-Patch.zip",
+      "sha256": "c9265de5153846631e3758d75d49d57ac46e0c6a7b4604bb8bec878cebdca478",
+      "bytes": 114108468,
+      "payloadBytes": 474920407,
+      "verification": {
+        "verifiedAt": "2026-12-07T03:00:54.879779+00:00",
+        "runtimeReport": "Saved/Packaging/Versioning/1.2.0/RuntimeVerification.json",
+        "runtimeReportSHA256": "f73584820078c9832dd1c30368ed67b386adcddce49b3daa53e63b43c1d7607e",
+        "verifiedUpgradeFrom": [
+          "1.0.0",
+          "1.1.0"
+        ],
+        "installedFileHashes": 473,
+        "baselineFileHashesRestored": 166,
+        "releasePreflightTests": 10,
+        "installerChecks": 22,
+        "mprSceneSync": {
+          "observed": "同步失败 · 尚未取得场景库存",
+          "fullSyncConfirmed": false
+        }
+      },
+      "deployment": {
+        "deployedAt": "2026-12-07T10:49:16.5024259+08:00",
+        "method": "像素流服务控制台",
+        "report": "Saved/Packaging/Versioning/1.2.0/ConsoleVerification/deployment.json",
+        "reportSHA256": "1df3ba4e7b680807001851694ee30b448f8cfbbd81055ee2e92c7d0b9413a318"
       }
     }
   ]
