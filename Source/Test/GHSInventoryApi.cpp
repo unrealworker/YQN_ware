@@ -4,6 +4,8 @@
 
 #include "Dom/JsonObject.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/Paths.h"
+#include "Misc/SecureHash.h"
 #include "GenericPlatform/GenericPlatformHttp.h"
 #include "WarehouseJsonHttpClient.h"
 #include "Serialization/JsonSerializer.h"
@@ -404,6 +406,8 @@ FGHSInventoryApi::FGHSInventoryApi(FOnResponse InOnResponse, FString InWarehouse
         Origin.RemoveFromEnd(TEXT("/"));
     }
     GatewayBearerToken=FPlatformMisc::GetEnvironmentVariable(TEXT("GHS_GATEWAY_BEARER_TOKEN"));
+    SnapshotDirectory=FPaths::ProjectSavedDir()/TEXT("WarehouseInventory/v1")/
+        FMD5::HashAnsiString(*(Origin+TEXT("|")+GatewayBearerToken))/WarehouseId;
 }
 
 FGHSInventoryApi::~FGHSInventoryApi()
@@ -411,7 +415,7 @@ FGHSInventoryApi::~FGHSInventoryApi()
     if (SnapshotRequest) SnapshotRequest->CancelRequest();
 }
 
-void FGHSInventoryApi::FinishSync(int32 Status, const FString& Error, int32 Mapped, double RetryAfter)
+void FGHSInventoryApi::FinishSync(int32 Status, const FString& Error, int32 Mapped, double RetryAfter, bool FromCache)
 {
     TSharedPtr<FJsonObject> Data;
     if (Error.IsEmpty() && Snapshot)
@@ -420,6 +424,7 @@ void FGHSInventoryApi::FinishSync(int32 Status, const FString& Error, int32 Mapp
         Data->SetStringField(TEXT("warehouse_id"), WarehouseId);
         Data->SetNumberField(TEXT("row_count"), Snapshot->Locations.Num());
         Data->SetNumberField(TEXT("mapped_count"), Mapped);
+        Data->SetBoolField(TEXT("from_cache"),FromCache);
         UE_LOG(LogTemp, Display, TEXT("WAREHOUSE_LOCATION_SYNC warehouse=%s rows=%d mapped=%d"), *WarehouseId, Snapshot->Locations.Num(), Mapped);
     }
     else UE_LOG(LogTemp, Warning, TEXT("WAREHOUSE_LOCATION_SYNC warehouse=%s status=%d error=%s"), *WarehouseId, Status, *Error);
@@ -428,61 +433,101 @@ void FGHSInventoryApi::FinishSync(int32 Status, const FString& Error, int32 Mapp
         OnResponse(TEXT("sceneSync"), Envelope(RequestId, Status, Error, Data, RetryAfter));
 }
 
-void FGHSInventoryApi::Sync(const FString& Id)
+void FGHSInventoryApi::EnsureSnapshot(bool Refresh, FOnSnapshot Callback)
+{
+    if (Snapshot && !Refresh)
+    {
+        Callback({Snapshot,FString(),200},true);
+        return;
+    }
+    RefreshRequested|=Refresh;
+    SnapshotWaiters.Add(MoveTemp(Callback));
+    if (SnapshotWaiters.Num()>1) return;
+    if (Refresh)
+    {
+        FetchSnapshot();
+        return;
+    }
+    Async(EAsyncExecution::ThreadPool,[Weak=AsWeak(),Directory=SnapshotDirectory,Warehouse=WarehouseId]
+    {
+        auto Cached=WarehouseLocationSnapshot::LoadCached(Directory,Warehouse);
+        AsyncTask(ENamedThreads::GameThread,[Weak,Cached=MoveTemp(Cached)]() mutable
+        {
+            if (const auto Self=Weak.Pin())
+            {
+                if (Cached.Snapshot && Self->RefreshRequested)
+                {
+                    Self->Snapshot=Cached.Snapshot;
+                    Self->FetchSnapshot();
+                }
+                else if (Cached.Snapshot) Self->SnapshotReady(MoveTemp(Cached),true);
+                else Self->FetchSnapshot();
+            }
+        });
+    });
+}
+
+void FGHSInventoryApi::FetchSnapshot()
+{
+    SnapshotRequest=WarehouseLocationSnapshot::Fetch(Origin,WarehouseId,GatewayBearerToken,
+        [Weak=AsWeak()](FWarehouseLocationSnapshotResult Result)
+        {
+            if (const auto Self=Weak.Pin()) Self->SnapshotReady(MoveTemp(Result),false);
+        },SnapshotDirectory);
+}
+
+void FGHSInventoryApi::SnapshotReady(FWarehouseLocationSnapshotResult Result, bool FromCache)
+{
+    SnapshotRequest.Reset();
+    RefreshRequested=false;
+    if (Snapshot && Result.Snapshot)
+    {
+        FDateTime Previous,Next;
+        if (FDateTime::ParseIso8601(*Snapshot->SourceReadAtUtc,Previous) &&
+            FDateTime::ParseIso8601(*Result.Snapshot->SourceReadAtUtc,Next) && Next<Previous)
+        {
+            Result.Snapshot.Reset();
+            Result.Error=TEXT("inventory_source_older_than_cache");
+        }
+    }
+    if (Result.Snapshot) Snapshot=Result.Snapshot;
+    const auto Waiters=MoveTemp(SnapshotWaiters);
+    for (const auto& Callback : Waiters) Callback(Result,FromCache);
+}
+
+void FGHSInventoryApi::Sync(const FString& Id, bool Refresh)
 {
     const bool bRunning = !SyncWaiters.IsEmpty();
     SyncWaiters.AddUnique(Id);
     if (bRunning) return;
-    SnapshotRequest = WarehouseLocationSnapshot::Fetch(Origin, WarehouseId, GatewayBearerToken,
-        [Weak = AsWeak()](FWarehouseLocationSnapshotResult Result)
+    EnsureSnapshot(Refresh,[Weak = AsWeak()](const FWarehouseLocationSnapshotResult& Result,bool FromCache)
     {
         const auto Self = Weak.Pin();
         if (!Self) return;
         if (!Result.Snapshot)
         {
-            Self->SnapshotRequest.Reset();
             Self->FinishSync(Result.Status, Result.Error, 0, Result.RetryAfterSeconds);
             return;
         }
-        auto Complete = [Weak, Next = Result.Snapshot](int32 Mapped)
+        if (Result.Snapshot==Self->AppliedSnapshot.Pin())
+        {
+            Self->FinishSync(200,FString(),Self->AppliedMappedCount,0,FromCache);
+            return;
+        }
+        auto Complete = [Weak, Next = Result.Snapshot,FromCache](int32 Mapped)
         {
             if (const auto Api = Weak.Pin())
             {
-                Api->Snapshot = Next;
-                Api->SnapshotRequest.Reset();
-                Api->FinishSync(200, FString(), Mapped);
+                Api->AppliedSnapshot=Next;
+                Api->AppliedMappedCount=Mapped;
+                Api->FinishSync(200, FString(), Mapped,0,FromCache);
             }
         };
         if (!Self->ApplySnapshot || !Self->ApplySnapshot(Result.Snapshot, Complete))
         {
-            Self->SnapshotRequest.Reset();
             Self->FinishSync(503, TEXT("scene_inventory_not_applied"));
         }
     });
-}
-
-void FGHSInventoryApi::RememberLocations(const FString& Operation,const FJsonObject& Data)
-{
-    if (Snapshot) return;
-    FString Stamp;
-    FDateTime ReadAt;
-    if (!Data.TryGetStringField(TEXT("source_read_at_utc"),Stamp) || !FDateTime::ParseIso8601(*Stamp,ReadAt)) return;
-    auto Add=[this,ReadAt](const FJsonObject& Row)
-    {
-        FString Id,Code;
-        if (!Row.TryGetStringField(TEXT("location_id"),Id) || !ValidLocationId(Id)) return;
-        Row.TryGetStringField(TEXT("location_code"),Code);
-        auto& Entry=LocationCodes.FindOrAdd(Id);
-        if (ReadAt>=Entry.ReadAt)
-        {
-            Entry.Text=MoveTemp(Code);
-            Entry.ReadAt=ReadAt;
-        }
-    };
-    if (Operation==TEXT("detail"))
-        Add(*Data.GetObjectField(TEXT("inventory")));
-    else
-        for (const auto& Row:Data.GetArrayField(TEXT("locations"))) Add(*Row->AsObject());
 }
 
 namespace
@@ -528,21 +573,8 @@ TSharedRef<FJsonObject> RankLocations(const FString& WarehouseId, const FString&
 }
 
 }
-TSharedRef<FJsonObject> FGHSInventoryApi::LookupLocations(const FString& Query) const
-{
-    return RankLocations(WarehouseId, Query, [this](auto Visit)
-    {
-        for (const auto& Pair : LocationCodes) Visit(Pair.Key, Pair.Value.Text);
-    });
-}
-
 void FGHSInventoryApi::Search(const FString& Id, const FString& Query)
 {
-    if (!Snapshot)
-    {
-        OnResponse(TEXT("lookupLocations"), Envelope(Id, 200, FString(), LookupLocations(Query)));
-        return;
-    }
     Async(EAsyncExecution::ThreadPool, [Weak = AsWeak(), Data = Snapshot, Query, Id]()
     {
         auto Matches = RankLocations(Data->WarehouseId, Query, [&Data](auto Visit)
@@ -576,7 +608,9 @@ void FGHSInventoryApi::Request(const FJsonObject& Command)
     }
     if (Operation==TEXT("sceneSync"))
     {
-        Sync(Id);
+        bool Refresh=false;
+        Command.TryGetBoolField(TEXT("refresh"),Refresh);
+        Sync(Id,Refresh);
         return;
     }
     if (Operation==TEXT("lookupLocations"))
@@ -586,13 +620,40 @@ void FGHSInventoryApi::Request(const FJsonObject& Command)
         Search.TrimStartAndEndInline();
         if (!bText || Search.IsEmpty())
             OnResponse(Operation,Envelope(Id,400,TEXT("invalid_query")));
-        else this->Search(Id, Search);
+        else EnsureSnapshot(false,[this,Id,Search](const FWarehouseLocationSnapshotResult& Result,bool)
+        {
+            if (Result.Snapshot) this->Search(Id,Search);
+            else OnResponse(TEXT("lookupLocations"),Envelope(Id,Result.Status,Result.Error));
+        });
         return;
     }
     const FString Path = RelativePath(Command, Query);
     if (Path.IsEmpty())
     {
         OnResponse(Query.Operation, Envelope(Id, 400, TEXT("invalid_request")));
+        return;
+    }
+    if (Operation==TEXT("page"))
+    {
+        EnsureSnapshot(false,[this,Weak=AsWeak(),Id,Query](const FWarehouseLocationSnapshotResult& Result,bool)
+        {
+            if (!Result.Snapshot)
+            {
+                OnResponse(TEXT("page"),Envelope(Id,Result.Status,Result.Error,nullptr,Result.RetryAfterSeconds));
+                return;
+            }
+            Async(EAsyncExecution::ThreadPool,[Weak,Data=Result.Snapshot,Id,Query]
+            {
+                FWarehouseJsonHttpResult Response;
+                Response.Status=200;
+                Response.Data=Data->Page(Query.Cursor,Query.Limit);
+                auto ResultEnvelope=ReadResponse(Id,Query,Response);
+                AsyncTask(ENamedThreads::GameThread,[Weak,Id,ResultEnvelope]
+                {
+                    if (const auto Self=Weak.Pin()) Self->OnResponse(TEXT("page"),ResultEnvelope);
+                });
+            });
+        });
         return;
     }
     if ((Query.Operation==TEXT("quality") && !ManifestChunks.Contains(Query.DatasetId)) ||
@@ -750,17 +811,12 @@ bool FGHSBusinessApiTest::RunTest(const FString&)
     Wire.Status=200;
     Wire.Data=WarehouseJson::ParseObject(TEXT("{\"warehouse_id\":\"107\",\"job_id\":\"job-123\",\"state\":\"running\"}"));
     TestFalse(TEXT("Foreign job never accepted"),ReadResponse(TEXT("qa"),Route(TEXT("job"),Params).Value,Wire)->GetBoolField(TEXT("ok")));
-    TSharedPtr<FJsonObject> Lookup;
-    auto Service=MakeShared<FGHSInventoryApi>([&Lookup](const FString&,const TSharedRef<FJsonObject>& Envelope){Lookup=Envelope;});
-    auto Page=WarehouseJson::ParseObject(TEXT("{\"source_read_at_utc\":\"2026-11-30T12:00:00Z\",\"locations\":[{\"location_id\":\"999999999\",\"location_code\":\"CODE-TEST-X\"},{\"location_id\":\"999999998\",\"location_code\":\"CODE-TEST\"}]}"));
-    Service->RememberLocations(TEXT("page"),*Page);
-    FJsonObject Search;
-    Search.SetStringField(TEXT("operation"),TEXT("lookupLocations"));
-    Search.SetStringField(TEXT("query"),TEXT("code-test"));
-    Search.SetStringField(TEXT("requestId"),TEXT("local"));
-    Service->Request(Search);
-    if (!TestTrue(TEXT("Lookup completes synchronously without HTTP"),Lookup && Lookup->GetBoolField(TEXT("ok")))) return false;
-    const auto& Rows=Lookup->GetObjectField(TEXT("data"))->GetArrayField(TEXT("locations"));
+    const TMap<FString,FString> TestLocations={{TEXT("999999999"),TEXT("CODE-TEST-X")},{TEXT("999999998"),TEXT("CODE-TEST")}};
+    const auto Lookup=RankLocations(TEXT("108"),TEXT("code-test"),[&](auto Visit)
+    {
+        for (const auto& Pair : TestLocations) Visit(Pair.Key,Pair.Value);
+    });
+    const auto& Rows=Lookup->GetArrayField(TEXT("locations"));
     if (!TestEqual(TEXT("Prefix includes both identities"),Rows.Num(),2)) return false;
     TestEqual(TEXT("Exact case-insensitive code ranks first"),Rows[0]->AsObject()->GetStringField(TEXT("location_id")),FString(TEXT("999999998")));
     return true;

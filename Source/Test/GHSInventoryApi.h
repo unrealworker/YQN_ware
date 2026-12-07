@@ -6,6 +6,7 @@
 
 class FJsonObject;
 struct FWarehouseLocationSnapshot;
+struct FWarehouseLocationSnapshotResult;
 class FWarehouseJsonHttpClient;
 
 /** Routes GHS business requests from the embedded panel through the deployment gateway. */
@@ -18,24 +19,29 @@ public:
     ~FGHSInventoryApi();
     explicit FGHSInventoryApi(FOnResponse InOnResponse, FString InWarehouseId = TEXT("108"), FApplySnapshot InApply = {});
     void Request(const FJsonObject& Command);
-    void RememberLocations(const FString& Operation,const FJsonObject& Data);
 
 private:
     const FString WarehouseId;
     FString Origin;
     FString GatewayBearerToken;
+    FString SnapshotDirectory;
     TSet<FString> WarehouseJobs;
     TMap<FString,TSet<FString>> ManifestChunks;
-    struct FCode { FString Text; FDateTime ReadAt; };
-    TMap<FString,FCode> LocationCodes;
     TSharedPtr<const FWarehouseLocationSnapshot> Snapshot;
     FApplySnapshot ApplySnapshot;
     FHttpRequestPtr SnapshotRequest;
+    using FOnSnapshot = TFunction<void(const FWarehouseLocationSnapshotResult&, bool)>;
+    TArray<FOnSnapshot> SnapshotWaiters;
+    bool RefreshRequested=false;
+    TWeakPtr<const FWarehouseLocationSnapshot> AppliedSnapshot;
+    int32 AppliedMappedCount = 0;
     TArray<FString> SyncWaiters;
-    void Sync(const FString& Id);
-    void FinishSync(int32 Status, const FString& Error, int32 Mapped = 0, double RetryAfter = 0);
+    void EnsureSnapshot(bool Refresh, FOnSnapshot Callback);
+    void FetchSnapshot();
+    void SnapshotReady(FWarehouseLocationSnapshotResult Result, bool FromCache);
+    void Sync(const FString& Id, bool Refresh);
+    void FinishSync(int32 Status, const FString& Error, int32 Mapped = 0, double RetryAfter = 0, bool FromCache = false);
     void Search(const FString& Id, const FString& Query);
-    TSharedRef<FJsonObject> LookupLocations(const FString& Query) const;
     FOnResponse OnResponse;
     TSharedRef<FWarehouseJsonHttpClient> Http;
 };

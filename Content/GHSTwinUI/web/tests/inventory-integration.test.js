@@ -252,9 +252,19 @@ test('an initial hidden scene snapshot preloads the selected rack before any war
  assert.equal(app.window.twinGetPerformance().visible,false);
 });
 
+async function replyToSummary(app,warehouseId){
+ const tick=()=>new Promise(resolve=>setImmediate(resolve));
+ await tick();app.advance(5000);await tick();
+ const cmd=app.commands.filter(c=>c.operation==='summary').at(-1);
+ assert.ok(cmd,'summary request exists');
+ app.window.twinInventoryResponse({requestId:cmd.requestId,status:200,ok:true,data:{...overviewResponse,warehouse_id:warehouseId}});
+ await tick();
+}
+
 test('MPR scene shows sync progress with the roof closed and retains the last matched count on rate limit',async()=>{
- const app=boot({productionEntry:true,search:'?liveInventory=1&warehouseId=66'});
+ const app=boot({productionEntry:true,search:'?liveInventory=1&warehouseId=66',clockEpoch:Date.UTC(2026,11,4)});
  app.window.twinReceive({equipment:[],facilities:[]});
+ await replyToSummary(app,'66');
  app.window.twinNavigate('scene');
  const requests=()=>app.commands.filter(c=>c.operation==='sceneSync');
  assert.match(app.html(),/正在同步场景库存/);
@@ -265,25 +275,30 @@ test('MPR scene shows sync progress with the roof closed and retains the last ma
  await new Promise(resolve=>setImmediate(resolve));
  const status=()=>app.elements['scene-inventory-progress'].textContent;
  assert.equal(status(),'已读取 744,535 个库位，已匹配 44 个地堆区');
- app.window.GHSLiveInventory.refreshSceneSync();
- assert.match(status(),/正在同步 · 上次已读取/);
+ app.window.twinNavigate('overview');app.click({action:'inventory-summary-refresh'});
+ await replyToSummary(app,'66');app.window.twinNavigate('scene');
+ assert.match(app.html(),/正在同步 · 上次已读取/);
  app.window.twinInventoryResponse({requestId:requests()[1].requestId,ok:false,status:429});
  await new Promise(resolve=>setImmediate(resolve));
  assert.equal(status(),'刷新受限 · 上次已读取 744,535 个库位，已匹配 44 个地堆区');
 });
 
-test('MPR reports a first-load gateway timeout while waiting for the recovery request',async()=>{
+test('MPR keeps a first-load timeout visible until an explicit overview refresh',async()=>{
  const app=boot({productionEntry:true,search:'?liveInventory=1&warehouseId=66',clockEpoch:Date.UTC(2026,11,4)});
  app.window.twinReceive({equipment:[],facilities:[]});
+ await replyToSummary(app,'66');
  app.window.twinNavigate('scene');
  const reads=()=>app.commands.filter(c=>c.operation==='sceneSync');
  app.window.twinInventoryResponse({requestId:reads()[0].requestId,ok:false,status:504});
  await new Promise(resolve=>setImmediate(resolve));
  const status=()=>app.elements['scene-inventory-progress'].textContent;
- assert.equal(status(),'库位接口超时 · 将自动重试');
- app.advance(30000);
+ assert.equal(status(),'库位接口超时 · 尚未取得场景库存');
+ app.advance(11*60000);
+ assert.equal(reads().length,1);
+ app.window.twinNavigate('overview');app.click({action:'inventory-summary-refresh'});
+ await replyToSummary(app,'66');app.window.twinNavigate('scene');
  assert.equal(reads().length,2);
- assert.equal(status(),'正在同步场景库存');
+ assert.match(app.html(),/正在同步场景库存/);
  app.window.twinInventoryResponse({requestId:reads()[1].requestId,ok:true,status:200,
   data:{warehouse_id:'66',row_count:744535,mapped_count:44}});
  await new Promise(resolve=>setImmediate(resolve));
@@ -313,13 +328,15 @@ test('GHS sync starts with the panel collapsed and shows the actual count only w
  const displayed=()=>app.elements['scene-inventory-progress'].textContent;
  assert.equal(displayed(),'已读取 91,106 个库位');assert.equal(app.window.twinGetPerformance().domWrites,writes);
  app.window.twinReceive({equipment:[],facilities:[]});assert.equal(reads().length,1);
- app.window.twinNavigate('overview');app.click({action:'inventory-summary-refresh'});assert.equal(reads().length,2);
- app.window.twinNavigate('inventory');app.click({action:'inventory-live-refresh'});assert.equal(reads().length,2);
- reply(reads()[1],{warehouse_id:'108',row_count:91106,mapped_count:31000});await new Promise(resolve=>setImmediate(resolve));
- app.click({action:'inventory-live-refresh'});assert.equal(reads().length,3);
+ app.window.twinNavigate('overview');app.click({action:'inventory-summary-refresh'});
+ await replyToSummary(app,'108');assert.equal(reads().length,2);
+ assert.equal(reads()[1].refresh,true);
+ app.window.twinNavigate('inventory');
+ assert.doesNotMatch(app.html(),/data-action="inventory-summary-refresh"|data-action="inventory-live-refresh"/);
  app.window.twinNavigate('scene');
- app.window.twinInventoryResponse({requestId:reads()[2].requestId,ok:false,status:503});await new Promise(resolve=>setImmediate(resolve));
+ app.window.twinInventoryResponse({requestId:reads()[1].requestId,ok:false,status:503});await new Promise(resolve=>setImmediate(resolve));
  assert.match(displayed(),/同步失败 · 上次已读取 91,106 个库位/);
  app.windowListeners.pagehide();assert.equal(app.window.GHSLiveInventory.sceneSyncStatus().running,false);
- app.windowListeners.pageshow();assert.equal(reads().length,4);
+ app.windowListeners.pageshow();app.advance(11*60000);
+ assert.equal(reads().length,2);
 });

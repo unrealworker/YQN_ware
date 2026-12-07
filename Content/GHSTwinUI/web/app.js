@@ -93,7 +93,7 @@ async function queryWarehouse(key){
 async function readWarehouseCheck(op){
  const seq=checkSerial;
  let result;
- try{const data=await window.GHSLiveInventory.business(op,{}, {refresh:true});result={data,readAt:new Date().toISOString()};}
+ try{const data=await window.GHSLiveInventory.business(op);result={data,readAt:data.source_read_at_utc||data._inventoryReadAt};}
  catch(error){result={error:(error.status?'HTTP '+error.status+' · ':'')+(error.code||error.message||'读取失败')};}
  if(seq!==checkSerial)return;
  if(checkResult?.parts)checkResult.parts[op]=result;else checkResult=result;
@@ -113,7 +113,7 @@ function retryWarehouseCheck(op){
 function liveOverview(){
  const state=Inventory?.summaryState();
  if(liveConnected&&state?.status==='idle')Promise.resolve().then(()=>{
-  if(panelVisible&&!S.detail&&S.page==='overview'&&Inventory.summaryState().status==='idle')Inventory.refreshSummary();
+  if(panelVisible&&!S.detail&&S.page==='overview'&&Inventory.summaryState().status==='idle')Inventory.loadSummary();
  });
  if(currentCheck)return Inventory.renderWarehouseInfo(currentCheck,checkResult,state?.data?.source);
  return Inventory.renderOverview(state,{ring,legend});
@@ -191,7 +191,7 @@ function sceneInventoryText(){
   let reason='同步失败';
   if(sync.lastError.status===429)reason='刷新受限';
   if(sync.lastError.status===504)reason='库位接口超时';
-  if(sync.retryAt!=null && !sync.rounds)return reason+' · 将自动重试';
+
   if(sync.rounds)return reason+' · 上次'+progress;
   return reason+' · 尚未取得场景库存';
  }
@@ -540,7 +540,7 @@ window.twinSceneControls=function(value){
 function selectDevice(id){if(!replay.isActive())open({kind:'device',id});command({action:'select',id},true);}
 document.addEventListener('click',event=>{const el=event.target.closest('[data-action]');if(!el||el.disabled||transitionPhase!=='idle'&&page.contains(el))return;const a=el.dataset.action;if(liveWarehouse&&['ack','alert','material','demo-bin','order'].includes(a))return;
 if(a==='view-mode'){requestViewMode(el.value.toLowerCase());return;}
-switch(a){case'alert-service':queryWarehouse('healthLive');break;case'warehouse-business':business?.action(el.dataset);break;case'warehouse-check-retry':retryWarehouseCheck(el.dataset.id);break;case'warehouse-check-back':leaveWarehouseCheck();break;case'warehouse-check':queryWarehouse(el.dataset.id);break;case'trace-source':if(ghsScene&&!replay.isActive()){traceSource=el.dataset.value==='api'?'api':'local';render();}break;case'inventory-clear-query':{const input=page.querySelector('[data-search=inventory]');if(input){input.value='';applySearchInput(input);}break;}case'inventory-location':open({kind:'inventory-location',id:el.dataset.id,code:el.dataset.code});break;case'inventory-summary-refresh':if(liveConnected){Inventory.refreshSummary();window.GHSLiveInventory.refreshSceneSync();}break;case'inventory-live-refresh':if(liveConnected){Inventory.refreshList(el.dataset.scope);window.GHSLiveInventory.refreshSceneSync();}break;case'inventory-floor-retry':Inventory.retryFloorZone(S.detail);break;case'inventory-live-retry-detail':Inventory.loadLocation(el.dataset.id,true);render();break;case'inventory-state':S.filters.inventory.state=el.dataset.value;S.filters.inventory.page=1;render();break;case'inventory-retry':Inventory.loadIndex(true);render();break;case'inventory-retry-location':Inventory.loadLocation(el.dataset.id,true);render();break;case'nav':if(replay.isActive()){pendingNativeNavigation={page:el.dataset.page,direction:el.dataset.direction};command({action:'navigate',page:el.dataset.page},true);break;}if(el.dataset.direction)S.filters.orders.direction=el.dataset.direction;navigate(el.dataset.page);command({action:'navigate',page:el.dataset.page},true);break;case'back':back();break;case'overview':command({action:'overview'});break;case'zoomIn':case'zoomOut':command({action:a});break;case'device':selectDevice(el.dataset.id);break;case'focus':command({action:'focus',id:el.dataset.id});break;case'material':open({kind:'material-demo',id:'SKU2038'});break;case'order':open({kind:'order',id:el.dataset.id});break;case'alert':open({kind:'alert',id:el.dataset.id});break;case'demo-bin':S.filters.inventoryDemo.bin=Number(el.dataset.id);render();break;case'page':{
+switch(a){case'alert-service':queryWarehouse('healthLive');break;case'warehouse-business':business?.action(el.dataset);break;case'warehouse-check-retry':retryWarehouseCheck(el.dataset.id);break;case'warehouse-check-back':leaveWarehouseCheck();break;case'warehouse-check':queryWarehouse(el.dataset.id);break;case'trace-source':if(ghsScene&&!replay.isActive()){traceSource=el.dataset.value==='api'?'api':'local';render();}break;case'inventory-clear-query':{const input=page.querySelector('[data-search=inventory]');if(input){input.value='';applySearchInput(input);}break;}case'inventory-location':open({kind:'inventory-location',id:el.dataset.id,code:el.dataset.code});break;case'inventory-summary-refresh':if(liveConnected && S.page==='overview' && !S.detail)Inventory.refreshSummary();break;case'inventory-list-retry':if(liveConnected)Inventory.retryList(el.dataset.scope);break;case'inventory-floor-retry':Inventory.retryFloorZone(S.detail);break;case'inventory-live-retry-detail':Inventory.loadLocation(el.dataset.id,true);render();break;case'inventory-state':S.filters.inventory.state=el.dataset.value;S.filters.inventory.page=1;render();break;case'inventory-retry':Inventory.loadIndex(true);render();break;case'inventory-retry-location':Inventory.loadLocation(el.dataset.id,true);render();break;case'nav':if(replay.isActive()){pendingNativeNavigation={page:el.dataset.page,direction:el.dataset.direction};command({action:'navigate',page:el.dataset.page},true);break;}if(el.dataset.direction)S.filters.orders.direction=el.dataset.direction;navigate(el.dataset.page);command({action:'navigate',page:el.dataset.page},true);break;case'back':back();break;case'overview':command({action:'overview'});break;case'zoomIn':case'zoomOut':command({action:a});break;case'device':selectDevice(el.dataset.id);break;case'focus':command({action:'focus',id:el.dataset.id});break;case'material':open({kind:'material-demo',id:'SKU2038'});break;case'order':open({kind:'order',id:el.dataset.id});break;case'alert':open({kind:'alert',id:el.dataset.id});break;case'demo-bin':S.filters.inventoryDemo.bin=Number(el.dataset.id);render();break;case'page':{
  const scope=el.dataset.scope;
  S.filters[scope].page=Number(el.dataset.value);
  if(liveWarehouse && scope==='devices')render();
@@ -600,7 +600,16 @@ function connectLiveInventory(){
  if(!liveWarehouse||liveConnected||!Inventory||!window.GHSLiveInventory)return;
  liveConnected=true;
  Inventory.setLiveClient(window.GHSLiveInventory);
- window.GHSLiveInventory.subscribeSceneSync(updateSceneInventoryText);
+ let completedRounds=0;
+ window.GHSLiveInventory.subscribeSceneSync(status=>{
+  updateSceneInventoryText();
+  if(status.rounds===completedRounds)return;
+  completedRounds=status.rounds;
+  if(Inventory.isFloorSelection(S.detail)||(!S.detail&&S.page==='inventory'&&S.filters.inventory.query)){
+   Inventory.preloadView(S.page,S.detail,S.filters.inventory);
+   if(panelVisible)render();
+  }
+ });
  window.GHSLiveInventory.startSceneSync();
 }
 function preloadHiddenPage(){
@@ -630,17 +639,7 @@ function receiveSnapshot(value){
   render();
 }
 window.twinReceive=receiveSnapshot;
-function refreshCurrentInventory(){
- if(!liveConnected||document.hidden)return;
- if(S.detail){
-  if(Inventory.isFloorSelection(S.detail))Inventory.revalidateVisible('floor');
-  else if(S.detail.kind==='inventory-location'||S.detail.inventory?.mappingStatus==='mapped')
-   Inventory.revalidateVisible('detail');
- }else if(S.page==='overview')Inventory.revalidateVisible('overview');
- else if(S.page==='inventory')Inventory.revalidateVisible('list');
-}
 if(liveWarehouse){
- setInterval(refreshCurrentInventory,60000);
  window.addEventListener('pagehide',()=>window.GHSLiveInventory?.stopSceneSync());
  window.addEventListener('pageshow',()=>{if(liveConnected)window.GHSLiveInventory.startSceneSync();});
 }

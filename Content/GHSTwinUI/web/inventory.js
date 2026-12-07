@@ -67,7 +67,7 @@ function renderOverview(state,{ring}){
   const body=failed?errorCard+warehouseCard+invCard('库位库存','',viewLocations,'inv-location-link'):overviewLoading(viewLocations)+warehouseCard;
   return '<div class="inv-board inv-overview inv-overview-'+(failed?'failed':'loading')+'">'+header+body+'</div>';
  }
- const caption='接口读取　'+beijing(source?.readAt);
+ const caption=(state?.error?'刷新失败，上次读取　':'接口读取　')+beijing(source?.readAt);
  const origin=source?.sourceMode&&source.warehouseId?String(source.sourceMode).toUpperCase()+' · 仓库 '+source.warehouseId:null;
  const total=s?.locationCount;
  const parts=locationParts(s);
@@ -76,7 +76,9 @@ function renderOverview(state,{ring}){
  const breakdown='<table class="inv-breakdown"><thead><tr><th>库位状态</th><th>数量</th><th>占比</th></tr></thead><tbody>'+parts.map(p=>'<tr><th><i style="background:'+p.color+'"></i>'+p.label+'</th><td>'+num(p.value)+'</td><td>'+percentage(p.value,total)+'</td></tr>').join('')+'</tbody></table>';
  const occupancy=invCard('库位占用','<div class="inv-occupancy">'+ring(parts,num(total),'库位总数')+breakdown+'</div>',viewLocations);
  const dataTime=invCard('库存数据时间','<div class="inv-overview-time">'+kv('读取来源',origin)+watermarkRow(source?.completeThrough)+'</div>','','inv-time-card');
- return '<div class="inv-board inv-overview">'+invHead('仓库运营总览',overviewAction('刷新库存','inventory-summary-refresh','','refresh'),caption)+counts+occupancy+
+ const refresh=state?.pending?overviewAction('正在刷新','inventory-summary-refresh','disabled','loading'):
+  overviewAction('刷新库存','inventory-summary-refresh','','refresh');
+ return '<div class="inv-board inv-overview">'+invHead('仓库运营总览',refresh,caption)+counts+occupancy+
   dataTime+warehouseCard+'</div>';
 }
 const whPlaceholder=(width,height=12)=>'<i class="wh-skeleton" aria-hidden="true" style="width:'+width+'px;height:'+height+'px"></i>';
@@ -313,7 +315,7 @@ const idle=()=>({status:'idle',data:null,error:null});
 const maxBrowsedCodes=2000;
 const visibleRows=20,listBatchSize=100;
 const newLiveState=()=>({summary:idle(),page:idle(),detail:idle(),floorZone:idle(),detailTransport:null,
- pages:[{first:1,cursor:'0'}],visiblePage:1,codes:new Map(),lookup:null});
+ pages:[{first:1,cursor:'0'}],codes:new Map(),lookup:null});
 let liveClient=null,liveState=newLiveState();
 function setLiveClient(client){
  if(client?.warehouseId&&urlWarehouse!=null&&client.warehouseId!==urlWarehouse)client=null;
@@ -329,18 +331,10 @@ function rememberPageCodes(state,rows){
  while(state.codes.size>maxBrowsedCodes)state.codes.delete(state.codes.keys().next().value);
 }
 // Only the latest selection/page may update its view, even when the previous request finishes last.
-function requestState(slot,key,fetch,refresh=false,background=false){
+function requestState(slot,key,fetch,retry=false){
  const state=liveState,previous=state[slot];
- if(previous.key===key && (previous.pending||!refresh)){
-  // A manual refresh can reuse a background read that is already in flight.
-  if(previous.pending && refresh && !background && previous.status==='ready'){
-   previous.status='loading';
-   previous.data=null;
-  }
-  return previous;
- }
- const keepVisible=background && previous.key===key && previous.status==='ready';
- const request={status:keepVisible?'ready':'loading',key,data:keepVisible?previous.data:null,error:null,pending:true};
+ if(previous.key===key && (previous.pending||!retry))return previous;
+ const request={status:'loading',key,data:null,error:null,pending:true};
  state[slot]=request;
  async function start(){
   // Keep at most one detail in the transport queue; intermediate selections never consume a rate-limit slot.
@@ -354,7 +348,6 @@ function requestState(slot,key,fetch,refresh=false,background=false){
  Promise.resolve().then(start).then(data=>{
   if(liveState[slot]!==request)return;
   if(slot==='page')rememberPageCodes(state,data.rows);
-  if(slot==='detail')request.readAt=Date.now();
   Object.assign(request,{status:'ready',data,pending:false});changed();
  },error=>{
   if(liveState[slot]!==request)return;
@@ -362,21 +355,33 @@ function requestState(slot,key,fetch,refresh=false,background=false){
  });
  return request;
 }
-function ensureSummary(refresh=false,background=false){
+function loadSummary(retry=false){
  const client=liveClient;
- if(client)return requestState('summary','warehouse',()=>client.summary({refresh}),refresh,background);
+ if(client)return requestState('summary','warehouse',()=>client.summary(),retry);
 }
-function refreshSummary(){const result=ensureSummary(true);changed();return result;}
-function livePage(entry,refresh=false,background=false,turnPage=false){
+async function refreshSummary(){
+ const client=liveClient,state=liveState,previous=state.summary;
+ if(!client||previous.pending)return;
+ const request={key:'warehouse',data:previous.data,status:previous.data?'ready':'loading',pending:true,error:null};
+ state.summary=request;
+ changed();
+ try{
+  const data=await client.refreshOverview();
+  if(liveState!==state)return;
+  if(state.lookup?.timer!=null)root.clearTimeout(state.lookup.timer);
+  liveState=newLiveState();
+  liveState.summary={key:'warehouse',data,status:'ready',pending:false,error:null};
+ }catch(error){
+  if(liveState!==state)return;
+  Object.assign(request,{status:request.data?'ready':'error',pending:false,error});
+ }
+ changed();
+}
+function livePage(entry,retry=false){
  const client=liveClient;
  const cursor=entry.cursor;
- if(entry.reread&&entry!==liveState.page.key)refresh=true;
- if(refresh&&!background){
-  // A manual read starts a new continuation chain after this batch.
-  entry.replaceContinuation=true;
- }
- const options={refresh,sourceMode:entry.sourceMode,sourcePartition:entry.sourcePartition};
- if(!refresh&&(entry!==liveState.page.key||turnPage)){
+ const options={sourceMode:entry.sourceMode,sourcePartition:entry.sourcePartition};
+ if(entry!==liveState.page.key){
   const data=client.cachedPage?.(cursor,listBatchSize,options);
   if(data){
    if(liveState.page.key!==entry||liveState.page.data!==data){
@@ -385,33 +390,28 @@ function livePage(entry,refresh=false,background=false,turnPage=false){
    }
    return liveState.page;
   }
-  // A turn within this same batch must still respect the transport cache expiry.
-  if(turnPage&&client.cachedPage&&entry===liveState.page.key&&liveState.page.status==='ready'&&!liveState.page.pending)refresh=true;
  }
- return requestState('page',entry,()=>client.page(cursor,listBatchSize,options),refresh,background);
+ return requestState('page',entry,()=>client.page(cursor,listBatchSize,options),retry);
 }
-function refreshList(scope){
+function retryList(scope){
  if(!liveClient)return;
- if(scope!=='page')ensureSummary(true);
- if(scope!=='summary')livePage(liveState.page.key||liveState.pages[0],true);
+ if(scope!=='page'&&liveState.summary.status==='error')loadSummary(true);
+ if(scope!=='summary'&&liveState.page.status==='error')livePage(liveState.page.key||liveState.pages[0],true);
  changed();
 }
-function ensureLiveDetail(id,refresh=false,background=false){
+function ensureLiveDetail(id,retry=false){
  const client=liveClient;
- return requestState('detail',id,()=>client.detail(id,{refresh}),refresh,background);
+ return requestState('detail',id,()=>client.detail(id),retry);
 }
-function findLiveFloorZone(code,refresh=false,background=true){
- const client=liveClient,state=liveState,detail=state.detail;
- return requestState('floorZone',code,async()=>{
+function findLiveFloorZone(code,retry=false){
+ const client=liveClient;
+ const generation=client.sceneSyncStatus?.()?.rounds??0;
+ return requestState('floorZone',generation+':'+code,async()=>{
   const rows=await client.lookupLocations(code);
   const reserved=new Set(Object.values(root.GHSFloorZones.zones).map(zone=>zone.locationId));
   const exact=rows.filter(row=>row.code===code&&!reserved.has(row.id));
-  const id=exact.length===1?exact[0].id:null;
-  // Revalidate the identity before refreshing an existing detail. A newly matched ID loads on render.
-  if(refresh&&background&&id&&state===liveState&&state.floorZone.key===code&&state.detail===detail&&detail.key===id&&
-     (detail.status==='error'||Date.now()-detail.readAt>=60000))ensureLiveDetail(id,true,true);
-  return id;
- },refresh,background);
+  return exact.length===1?exact[0].id:null;
+ },retry);
 }
 function floorStock(code,zone,refresh=false){
  if(root.GHSFloorZones.schemaVersion!==1||!code||!Number.isInteger(zone?.palletCount)||zone.palletCount<1){
@@ -421,7 +421,7 @@ function floorStock(code,zone,refresh=false){
  let id=zone.locationId;
  if(!id){
   if(!liveClient.lookupLocations)return {state:'error',error:'该地堆区未绑定库存库位。'};
-  const match=findLiveFloorZone(code,refresh,!refresh);
+  const match=findLiveFloorZone(code,refresh);
   if(refresh)match.refreshDetail=true;
   if(match.status!=='ready'||!match.data){
    liveState.detail=idle();
@@ -446,16 +446,6 @@ function retryFloorZone(detail){
  if(!liveClient||!isFloorSelection(detail))return;
  const {instances,zones}=root.GHSFloorZones,code=instances[detail.cadId].zoneCode;
  floorStock(code,zones[code],true);changed();
-}
-function revalidateVisible(view){
- if(!liveClient||liveState.summary.pending||liveState.page.pending||liveState.detail.pending)return;
- const recoveringSummary=(view==='overview'||view==='list')&&liveState.summary.status==='error';
- const recoveringPage=view==='list'&&liveState.page.status==='error';
- if(view==='overview'||view==='list')ensureSummary(true,true);
- if(view==='list'&&liveState.page.key)livePage(liveState.page.key,true,true);
- if(view==='floor'&&liveState.floorZone.key)findLiveFloorZone(liveState.floorZone.key,true);
- else if((view==='detail'||view==='floor')&&liveState.detail.key)ensureLiveDetail(liveState.detail.key,true,true);
- if(recoveringSummary||recoveringPage)changed();
 }
 function errorText(description,error={}){
  if(error.status===404)return '接口未找到该库位。';
@@ -523,7 +513,7 @@ function listFailure(scope,request,showRetry){
  const isPage=scope==='page';
  const title=isPage?'库位列表读取失败':'库存汇总读取失败';
  const description=isPage?'暂时无法显示当前页的库位。':'库存数量与库位占用暂不可用。';
- const retry=showRetry?'<button class="loc-retry" data-action="inventory-live-refresh" data-scope="'+scope+'">重新读取</button>':'';
+ const retry=showRetry?'<button class="loc-retry" data-action="inventory-list-retry" data-scope="'+scope+'">重新读取</button>':'';
  return '<div class="loc-failure" role="status" title="'+esc(errorText(isPage?'库位列表':'库存汇总',request.error))+'"><span class="loc-failure-icon">'+
   (isPage?overviewGlyph('alert'):locationGlyph('database'))+'</span><div><strong>'+title+'</strong><p>'+description+'</p></div>'+retry+'</div>';
 }
@@ -600,21 +590,19 @@ function indexListBatch(entry,data){
  const last=entry.first+count-1,prior=pages[last],next=data.nextCursor,source=data.source;
  for(let page=entry.first;page<=last;page++)pages[page-1]=entry;
  if(!next)pages.length=last;
- else if(entry.replaceContinuation||prior?.first!==last+1||prior.cursor!==next||
+ else if(prior?.first!==last+1||prior.cursor!==next||
    prior.sourceMode!==source?.sourceMode||prior.sourcePartition!==source?.sourcePartition){
   pages.length=last;
-  pages.push({first:last+1,cursor:next,sourceMode:source?.sourceMode,sourcePartition:source?.sourcePartition,reread:!!entry.replaceContinuation});
+  pages.push({first:last+1,cursor:next,sourceMode:source?.sourceMode,sourcePartition:source?.sourcePartition});
  }
- entry.replaceContinuation=false;
- entry.reread=false;
  return last;
 }
 function loadListView(filters){
  const pages=liveState.pages;
  let page=Math.min(pages.length,Math.max(1,Math.floor(Number(filters.page))||1));
- const entry=pages[page-1],request=livePage(entry,false,false,page!==liveState.visiblePage),summary=ensureSummary();
+ const entry=pages[page-1],request=livePage(entry),summary=loadSummary();
  if(request.status==='ready')page=Math.min(page,indexListBatch(entry,request.data));
- liveState.visiblePage=filters.page=page;
+ filters.page=page;
  const query=String(filters.query||'').trim().toLowerCase();
  scheduleLookup(query);
  return {pages,page,entry,request,summary,query};
@@ -622,7 +610,7 @@ function loadListView(filters){
 function preloadView(page,detail,filters){
  if(!liveClient)return;
  if(!detail){
-  if(page==='overview')ensureSummary();
+  if(page==='overview')loadSummary();
   else if(page==='inventory')loadListView(filters);
   return;
  }
@@ -641,8 +629,8 @@ function renderLiveList(filters={}){
  const state=filters.state||'all';
  const waiting=request.status==='loading'||summary.status==='loading';
  const failed=request.status==='error'&&summary.status==='error';
- const action=waiting?overviewAction('正在读取','inventory-live-refresh','disabled','loading'):
-  overviewAction(failed?'重新读取':'刷新库存','inventory-live-refresh','',failed?'retry':'refresh');
+ const action=waiting?'<span class="inv-request-badge" role="status">'+overviewGlyph('loading')+'正在读取</span>':
+  failed?overviewAction('重新读取','inventory-list-retry','','retry'):'';
  let html='<div class="inv-board loc-list" data-read-state="'+(waiting?'loading':failed?'error':'ready')+'">'+invHead('库存与货位',action);
  const offset=(page-entry.first)*visibleRows;
  const rows=request.data?.rows.slice(offset,offset+visibleRows)||[];
@@ -664,7 +652,7 @@ function renderLiveList(filters={}){
  return html+'</section><section class="inv-hero loc-summary" data-read-state="'+summary.status+'"><h2>整仓库存</h2>'+liveSummaryMarkup(summary,!failed)+'</section></div>';
 }
 const api={renderOverview,renderWarehouseInfo,filterPage,renderDetail,renderList,renderLocation,renderFloorZone,isFloorSelection,loadIndex,loadLocation,receive,hasLocation,subscribe:fn=>listeners.add(fn),revision:()=>revision,
- setLiveClient,preloadView,refreshSummary,summaryState:()=>liveState.summary,refreshList,renderSelection,retryFloorZone,revalidateVisible,errorText};
+ setLiveClient,preloadView,loadSummary,refreshSummary,summaryState:()=>liveState.summary,retryList,renderSelection,retryFloorZone,errorText};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 else{root.TwinInventory=api;root.GHSInventoryPayload=receive;}
 })(typeof window!=='undefined'?window:globalThis);

@@ -81,7 +81,7 @@ for(const [warehouseId,code] of [['108','GHS-TMP-GA-01-03'],['66','MPR-TMP-03']]
   assert.doesNotMatch(app.html(),/loc-placeholder|无库存记录/);
   clickButton(app,'inventory-live-retry-detail',id);
   loading(app,id,code);
-  await tick();assert.equal(reads.length,2);assert.equal(reads[1].id,id);assert.equal(reads[1].options.refresh,true);
+  await tick();assert.equal(reads.length,2);assert.equal(reads[1].id,id);assert.ok(!reads[1].options?.refresh);
   reads[1].resolve(record(id,code,warehouseId,true));await tick();
   assert.match(app.html(),/空货位详情/);assert.doesNotMatch(app.html(),/loc-placeholder|场景匹配/);
   clickButton(app,'back');

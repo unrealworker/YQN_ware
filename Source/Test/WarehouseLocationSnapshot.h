@@ -11,6 +11,8 @@ struct FWarehouseLocationStock
     FString AreaId;
     EGHSInventoryState State = EGHSInventoryState::Unknown;
     TOptional<int64> Quantity;
+    int32 JsonStart = 0;
+    int32 JsonSize = 0;
 };
 
 /** Published only after validating the entire warehouse response. */
@@ -18,7 +20,9 @@ struct FWarehouseLocationSnapshot
 {
     FString WarehouseId;
     FString SourceReadAtUtc;
+    FString SourceMode, SourcePartition, Freshness, CompleteThrough;
     TArray<FWarehouseLocationStock> Locations;
+    TSharedPtr<FJsonObject> Page(const FString& Cursor, int32 Limit) const;
     const FWarehouseLocationStock* FindByCode(const FString& Code) const;
     const FWarehouseLocationStock* FindById(const FString& Id) const;
 
@@ -28,6 +32,9 @@ struct FWarehouseLocationSnapshot
 
 private:
     friend struct FWarehouseLocationSnapshotBuilder;
+    TArray<int32> PageOrder;
+    TSharedPtr<FArchive> Backing;
+    mutable FCriticalSection ReadLock;
     // Views point into immutable row strings and never own a second copy.
     TMap<FStringView, int32> ById;
     TMap<FStringView, int32> ByCode;
@@ -44,7 +51,9 @@ struct FWarehouseLocationSnapshotResult
 namespace WarehouseLocationSnapshot
 {
     FWarehouseLocationSnapshotResult Parse(TConstArrayView<uint8> Utf8, const FString& WarehouseId);
+    /** Worker thread only. Reads the newest complete response in this warehouse's directory. */
+    FWarehouseLocationSnapshotResult LoadCached(const FString& Directory, const FString& WarehouseId);
     /** Start on the game thread. Completion is delivered once on that thread, also on cancellation. */
     FHttpRequestPtr Fetch(const FString& Origin, const FString& WarehouseId, const FString& BearerToken,
-        TFunction<void(FWarehouseLocationSnapshotResult)> OnComplete);
+        TFunction<void(FWarehouseLocationSnapshotResult)> OnComplete, const FString& CacheDirectory);
 }

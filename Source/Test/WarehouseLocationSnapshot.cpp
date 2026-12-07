@@ -5,6 +5,12 @@
 #include "HttpModule.h"
 #include "Interfaces/IHttpResponse.h"
 #include "Misc/DateTime.h"
+#include "Misc/Paths.h"
+#include "HAL/FileManager.h"
+#include "Dom/JsonObject.h"
+#include "Algo/BinarySearch.h"
+#include "Algo/IsSorted.h"
+#include "Algo/AllOf.h"
 #include <cstring>
 #include <string_view>
 THIRD_PARTY_INCLUDES_START
@@ -26,6 +32,25 @@ const FWarehouseLocationStock* FWarehouseLocationSnapshot::FindById(const FStrin
 
 struct FWarehouseLocationSnapshotBuilder
 {
+    static void IndexPages(FWarehouseLocationSnapshot& Data)
+    {
+        Data.PageOrder.Reserve(Data.Locations.Num());
+        for (int32 I=0; I<Data.Locations.Num(); ++I) Data.PageOrder.Add(I);
+        auto Less=[&](int32 A,int32 B)
+        {
+            const FString& X=Data.Locations[A].Id;
+            const FString& Y=Data.Locations[B].Id;
+            return X.Len()==Y.Len() ? X<Y : X.Len()<Y.Len();
+        };
+        if (!Algo::IsSorted(Data.PageOrder, Less)) Data.PageOrder.Sort(Less);
+    }
+    static bool Open(FWarehouseLocationSnapshotResult& Result, const FString& Path)
+    {
+        TSharedPtr<FArchive> Reader=MakeShareable(IFileManager::Get().CreateFileReader(*Path));
+        if (!Reader) return false;
+        ConstCastSharedPtr<FWarehouseLocationSnapshot>(Result.Snapshot)->Backing=MoveTemp(Reader);
+        return true;
+    }
     static bool Append(FWarehouseLocationSnapshot& Data, FWarehouseLocationStock&& Row)
     {
         if (const FWarehouseLocationStock* Existing = Data.FindById(Row.Id))
@@ -42,6 +67,44 @@ struct FWarehouseLocationSnapshotBuilder
         return true;
     }
 };
+
+TSharedPtr<FJsonObject> FWarehouseLocationSnapshot::Page(const FString& Cursor, int32 Limit) const
+{
+    if (!Backing || Limit<1 || Limit>500) return {};
+    const int32 First=Algo::UpperBoundBy(PageOrder,Cursor,
+        [this](int32 Index)->const FString& { return Locations[Index].Id; },
+        [](const FString& X,const FString& Y){return X.Len()==Y.Len() ? X<Y : X.Len()<Y.Len();});
+    const int32 End=FMath::Min(First+Limit,PageOrder.Num());
+    TArray<TSharedPtr<FJsonValue>> Rows;
+    TArray<UTF8CHAR> Bytes;
+    for (int32 I=First; I<End; ++I)
+    {
+        const auto& Row=Locations[PageOrder[I]];
+        Bytes.SetNumUninitialized(Row.JsonSize);
+        {
+            FScopeLock Lock(&ReadLock);
+            Backing->Seek(Row.JsonStart);
+            Backing->Serialize(Bytes.GetData(),Bytes.Num());
+            if (Backing->IsError()) return {};
+        }
+        const auto String=StringCast<TCHAR>(Bytes.GetData(),Bytes.Num());
+        auto Object=WarehouseJson::ParseObject(FString(String.Length(),String.Get()));
+        if (!Object) return {};
+        Rows.Add(MakeShared<FJsonValueObject>(MoveTemp(Object)));
+    }
+    auto Data=MakeShared<FJsonObject>();
+    Data->SetArrayField(TEXT("locations"),MoveTemp(Rows));
+    Data->SetStringField(TEXT("warehouse_id"),WarehouseId);
+    Data->SetStringField(TEXT("source_read_at_utc"),SourceReadAtUtc);
+    Data->SetStringField(TEXT("source_mode"),SourceMode);
+    Data->SetStringField(TEXT("freshness_status"),Freshness);
+    if (!SourcePartition.IsEmpty()) Data->SetStringField(TEXT("source_partition"),SourcePartition);
+    if (!CompleteThrough.IsEmpty()) Data->SetStringField(TEXT("complete_through_utc"),CompleteThrough);
+    else Data->SetField(TEXT("complete_through_utc"),MakeShared<FJsonValueNull>());
+    if (End<PageOrder.Num()) Data->SetStringField(TEXT("next_after_location_id"),Locations[PageOrder[End-1]].Id);
+    else Data->SetField(TEXT("next_after_location_id"),MakeShared<FJsonValueNull>());
+    return Data;
+}
 
 namespace
 {
@@ -116,6 +179,43 @@ private:
     int32 Index = 0;
 };
 
+// Buffered read for reopening a previous session's snapshot without allocating the entire file.
+class FArchiveReader
+{
+public:
+    using Ch=char;
+    explicit FArchiveReader(FArchive& In) : Input(In), Size(In.TotalSize()) { Refill(); }
+    char Peek() const { return Cursor<Count ? Buffer[Cursor] : 0; }
+    char Take()
+    {
+        if (Cursor>=Count) return 0;
+        char Value=Buffer[Cursor++];
+        if (Cursor==Count) Refill();
+        return Value;
+    }
+    size_t Tell() const { return Start+Cursor; }
+    Ch* PutBegin() { return nullptr; }
+    size_t PutEnd(Ch*) { return 0; }
+    void Put(Ch) {}
+private:
+    void Refill()
+    {
+        Start+=Count;
+        Cursor=0;
+        Count=static_cast<int32>(FMath::Min<int64>(Size-Start,BlockSize));
+        if (Count)
+        {
+            Buffer.SetNumUninitialized(Count,EAllowShrinking::No);
+            Input.Serialize(Buffer.GetData(),Count);
+            if (Input.IsError()) Count=0;
+        }
+    }
+    FArchive& Input;
+    int64 Size, Start=0;
+    int32 Cursor=0,Count=0;
+    TArray<char> Buffer;
+};
+
 bool ValidId(FStringView Id)
 {
     if (Id.IsEmpty() || Id.Len() > 19 || Id[0] == '0' ||
@@ -125,22 +225,32 @@ bool ValidId(FStringView Id)
 }
 
 // SAX extracts only identity and stock. Unused location attributes never become allocated DOM nodes.
-struct FLocationHandler : rapidjson::BaseReaderHandler<rapidjson::UTF8<>, FLocationHandler>
+template<class StreamType>
+struct FLocationHandler : rapidjson::BaseReaderHandler<rapidjson::UTF8<>, FLocationHandler<StreamType>>
 {
     enum class EContext : uint8 { Root, Locations, Row, Stock, Ignore };
-    enum class EField : uint8 { Other, Warehouse, ReadAt, Locations, Next, Id, Code, Area, Stock, Count, Quantity };
+    enum class EField : uint8 { Other, Warehouse, ReadAt, Mode, Partition, Freshness, Complete, Locations, Next, Id, Code, Area, Stock, Count, Quantity,
+        SkuCount, Available, Allocated, Frozen, WaitIn, WaitOut, UpdatedAt, RowWarehouse };
     FWarehouseLocationSnapshot& Out;
+    const StreamType& Stream;
+    FString ExpectedWarehouse;
+    bool Strict;
     TArray<EContext, TInlineAllocator<8>> Stack;
     EField Field = EField::Other;
     FWarehouseLocationStock Row;
     TOptional<int64> RecordCount;
+    int64 SkuCount = 0;
+    uint8 StockFields = 0;
+    bool HasNonzeroAmount = false;
+    bool HasCompleteThrough = false;
     bool bQuantity = false;
     bool bStock = false;
     bool bRows = false;
     bool bLastPage = false;
     FString Error;
 
-    explicit FLocationHandler(FWarehouseLocationSnapshot& Snapshot) : Out(Snapshot) {}
+    FLocationHandler(FWarehouseLocationSnapshot& Snapshot, const StreamType& Input, const FString& Warehouse,bool ValidatePages)
+        : Out(Snapshot), Stream(Input), ExpectedWarehouse(Warehouse), Strict(ValidatePages) {}
     bool Fail(const TCHAR* Why) { Error = Why; return false; }
     bool Key(const char* Bytes, rapidjson::SizeType Length, bool)
     {
@@ -151,6 +261,10 @@ struct FLocationHandler : rapidjson::BaseReaderHandler<rapidjson::UTF8<>, FLocat
         case EContext::Root:
             if (KeyName == "warehouse_id") Field = EField::Warehouse;
             else if (KeyName == "source_read_at_utc") Field = EField::ReadAt;
+            else if (KeyName == "source_mode") Field = EField::Mode;
+            else if (KeyName == "source_partition") Field = EField::Partition;
+            else if (KeyName == "freshness_status") Field = EField::Freshness;
+            else if (KeyName == "complete_through_utc") Field = EField::Complete;
             else if (KeyName == "locations") Field = EField::Locations;
             else if (KeyName == "next_after_location_id") Field = EField::Next;
             break;
@@ -163,9 +277,23 @@ struct FLocationHandler : rapidjson::BaseReaderHandler<rapidjson::UTF8<>, FLocat
         case EContext::Stock:
             if (KeyName == "quantity") Field = EField::Quantity;
             else if (KeyName == "inventory_record_count") Field = EField::Count;
+            else if (Strict)
+            {
+                if (KeyName=="sku_count") Field=EField::SkuCount;
+                else if (KeyName=="available_quantity") Field=EField::Available;
+                else if (KeyName=="allocation_quantity") Field=EField::Allocated;
+                else if (KeyName=="freeze_quantity") Field=EField::Frozen;
+                else if (KeyName=="wait_move_in_quantity") Field=EField::WaitIn;
+                else if (KeyName=="wait_move_out_quantity") Field=EField::WaitOut;
+                else if (KeyName=="inventory_updated_at_utc8") Field=EField::UpdatedAt;
+                if (Field>=EField::SkuCount && Field<=EField::UpdatedAt)
+                    StockFields|=1u<<(static_cast<uint8>(Field)-static_cast<uint8>(EField::SkuCount));
+            }
             break;
         default: break;
         }
+        if (Strict && KeyName=="warehouse_id" && (Stack.Last()==EContext::Row || Stack.Last()==EContext::Stock))
+            Field=EField::RowWarehouse;
         return true;
     }
     bool Container(bool bObject)
@@ -185,8 +313,12 @@ struct FLocationHandler : rapidjson::BaseReaderHandler<rapidjson::UTF8<>, FLocat
         else if (Stack.Last() == EContext::Locations && bObject)
         {
             Row = {};
+            Row.JsonStart = static_cast<int32>(Stream.Tell())-1;
             RecordCount.Reset();
             bQuantity = bStock = false;
+            StockFields=0;
+            SkuCount=0;
+            HasNonzeroAmount=false;
             Next = EContext::Row;
         }
         else if (Field == EField::Stock && bObject && !bStock)
@@ -208,8 +340,11 @@ struct FLocationHandler : rapidjson::BaseReaderHandler<rapidjson::UTF8<>, FLocat
         const EContext End = Stack.Pop(EAllowShrinking::No);
         Field = EField::Other;
         if (End != EContext::Row) return true;
+        Row.JsonSize = static_cast<int32>(Stream.Tell())-Row.JsonStart;
         if (!ValidId(Row.Id) || Row.Code.IsEmpty() || !RecordCount.IsSet() || !bQuantity ||
             (RecordCount.GetValue() == 0 && Row.Quantity.Get(0) != 0)) return Fail(TEXT("invalid_snapshot_row"));
+        if (Strict && (StockFields!=0x7f || SkuCount>RecordCount.GetValue() ||
+            (RecordCount.GetValue()==0 && HasNonzeroAmount))) return Fail(TEXT("invalid_snapshot_inventory"));
         if (Row.Quantity.IsSet() && Row.Quantity.GetValue() > 0) Row.State = EGHSInventoryState::Occupied;
         else if (Row.Quantity.IsSet() ? Row.Quantity.GetValue() == 0 : RecordCount.GetValue() == 0)
             Row.State = EGHSInventoryState::Empty;
@@ -227,6 +362,13 @@ struct FLocationHandler : rapidjson::BaseReaderHandler<rapidjson::UTF8<>, FLocat
         {
         case EField::Warehouse: Target = &Out.WarehouseId; break;
         case EField::ReadAt: Target = &Out.SourceReadAtUtc; break;
+        case EField::Mode: Target = &Out.SourceMode; break;
+        case EField::Partition: Target = &Out.SourcePartition; break;
+        case EField::Freshness: Target = &Out.Freshness; break;
+        case EField::Complete: Target = &Out.CompleteThrough; HasCompleteThrough=true; break;
+        case EField::UpdatedAt: return true;
+        case EField::RowWarehouse:
+            return std::string_view(Bytes,Length)==TCHAR_TO_UTF8(*ExpectedWarehouse) || Fail(TEXT("invalid_warehouse_response"));
         case EField::Id: Target = &Row.Id; break;
         case EField::Code: Target = &Row.Code; break;
         case EField::Area: Target = &Row.AreaId; break;
@@ -242,11 +384,16 @@ struct FLocationHandler : rapidjson::BaseReaderHandler<rapidjson::UTF8<>, FLocat
     {
         if (Field == EField::Next && !bLastPage) { bLastPage = true; return true; }
         if (Field == EField::Quantity && !bQuantity) { bQuantity = true; return true; }
-        if (Field == EField::Area) return true;
+        if (Field==EField::Complete) { HasCompleteThrough=true; return true; }
+        if (Field==EField::Area || Field==EField::Partition || Field==EField::RowWarehouse ||
+            (Field>=EField::Available && Field<=EField::UpdatedAt)) return true;
         return Ignored();
     }
     bool Int64(int64 Value)
     {
+        if (Strict && Field!=EField::Other && (Value < -9007199254740991ll || Value > 9007199254740991ll)) return false;
+        if (Field==EField::SkuCount && Value>=0) { SkuCount=Value; return true; }
+        if (Field>=EField::Available && Field<=EField::WaitOut) { HasNonzeroAmount |= Value!=0; return true; }
         if (Field == EField::Count && Value >= 0 && !RecordCount.IsSet()) { RecordCount = Value; return true; }
         if (Field == EField::Quantity && !bQuantity) { bQuantity = true; Row.Quantity = Value; return true; }
         return Ignored();
@@ -264,7 +411,7 @@ struct FLocationHandler : rapidjson::BaseReaderHandler<rapidjson::UTF8<>, FLocat
 };
 
 template<typename StreamType>
-FWarehouseLocationSnapshotResult ParseStream(StreamType& Stream, size_t Size, const FString& ExpectedId)
+FWarehouseLocationSnapshotResult ParseStream(StreamType& Stream, size_t Size, const FString& ExpectedId, bool ValidatePages=false)
 {
     FWarehouseLocationSnapshotResult Result;
     Result.Status = 200;
@@ -275,14 +422,24 @@ FWarehouseLocationSnapshotResult ParseStream(StreamType& Stream, size_t Size, co
                 AsyncTask(ENamedThreads::AnyBackgroundThreadNormalTask, [Data] { delete Data; });
             else delete Data;
         });
-    FLocationHandler Handler(*Snapshot);
+    FLocationHandler<StreamType> Handler(*Snapshot,Stream,ExpectedId,ValidatePages);
     rapidjson::Reader Reader;
     FDateTime ReadAt;
     if (!Reader.Parse<rapidjson::kParseValidateEncodingFlag>(Stream, Handler) || Stream.Tell() != Size)
         Result.Error = Handler.Error.IsEmpty() ? TEXT("invalid_snapshot_json") : Handler.Error;
     else if (!Handler.bRows || !Handler.bLastPage || Snapshot->WarehouseId != ExpectedId ||
         !FDateTime::ParseIso8601(*Snapshot->SourceReadAtUtc, ReadAt)) Result.Error = TEXT("invalid_snapshot_envelope");
-    else Result.Snapshot = MoveTemp(Snapshot);
+    else if (ValidatePages && ((Snapshot->SourceMode!=TEXT("adb") && Snapshot->SourceMode!=TEXT("odps")) ||
+        (Snapshot->SourceMode==TEXT("odps") && (Snapshot->SourcePartition.Len()!=8 ||
+        !Algo::AllOf(Snapshot->SourcePartition, [](TCHAR C){return C>='0' && C<='9';}))) ||
+        Snapshot->Freshness.IsEmpty() || !Handler.HasCompleteThrough ||
+        (!Snapshot->CompleteThrough.IsEmpty() && !FDateTime::ParseIso8601(*Snapshot->CompleteThrough,ReadAt))))
+        Result.Error=TEXT("invalid_snapshot_page_source");
+    else
+    {
+        FWarehouseLocationSnapshotBuilder::IndexPages(*Snapshot);
+        Result.Snapshot = MoveTemp(Snapshot);
+    }
     return Result;
 }
 }
@@ -294,8 +451,74 @@ FWarehouseLocationSnapshotResult WarehouseLocationSnapshot::Parse(TConstArrayVie
     return ParseStream(Stream, Utf8.Num(), WarehouseId);
 }
 
+FWarehouseLocationSnapshotResult WarehouseLocationSnapshot::LoadCached(const FString& Directory, const FString& WarehouseId)
+{
+    auto& Files=IFileManager::Get();
+    TArray<FString> Names;
+    Files.FindFiles(Names,*(Directory/TEXT("*.snapshot")),true,false);
+    Names.Sort(TGreater<FString>());
+    for (const FString& Name : Names)
+    {
+        const FString Path=Directory/Name;
+        TUniquePtr<FArchive> File(Files.CreateFileReader(*Path));
+        if (!File || File->TotalSize()<=0 || File->TotalSize()>MaxBytes) continue;
+        FArchiveReader Stream(*File);
+        auto Result=ParseStream(Stream,File->TotalSize(),WarehouseId,true);
+        if (Result.Snapshot && FWarehouseLocationSnapshotBuilder::Open(Result,Path))
+        {
+            UE_LOG(LogTemp,Display,TEXT("Warehouse inventory cache hit warehouse=%s rows=%d"),*WarehouseId,Result.Snapshot->Locations.Num());
+            return Result;
+        }
+    }
+    return {nullptr,TEXT("inventory_cache_miss")};
+}
+
+namespace
+{
+FWarehouseLocationSnapshotResult PublishSnapshot(FResponseBody& Body, const FString& Directory, const FString& WarehouseId)
+{
+    auto& Files=IFileManager::Get();
+    const FString Suffix=FGuid::NewGuid().ToString();
+    const FString Temporary=Directory/(Suffix+TEXT(".tmp"));
+    Files.MakeDirectory(*Directory,true);
+    TUniquePtr<FArchive> Writer(Files.CreateFileWriter(*Temporary));
+    if (!Writer) return {nullptr,TEXT("inventory_cache_write_failed")};
+    for (auto& Block : Body.Blocks) Writer->Serialize(Block.GetData(),Block.Num());
+    const bool Written=Writer->Close() && !Writer->IsError();
+    Writer.Reset();
+    FWarehouseLocationSnapshotResult Result;
+    if (Written)
+    {
+        FResponseReader Stream(Body);
+        Result=ParseStream(Stream,Body.Size,WarehouseId,true);
+    }
+    if (!Written || !Result.Snapshot)
+    {
+        Files.Delete(*Temporary,false,true,true);
+        if (!Written) Result.Error=TEXT("inventory_cache_write_failed");
+        return Result;
+    }
+    FDateTime ReadAt;
+    FDateTime::ParseIso8601(*Result.Snapshot->SourceReadAtUtc,ReadAt);
+    const FString Filename=FString::Printf(TEXT("%019lld-%s.snapshot"),ReadAt.GetTicks(),*Suffix);
+    const FString Path=Directory/Filename;
+    if (!Files.Move(*Path,*Temporary,false,false,false,true) || !FWarehouseLocationSnapshotBuilder::Open(Result,Path))
+    {
+        Files.Delete(*Temporary,false,true,true);
+        return {nullptr,TEXT("inventory_cache_write_failed")};
+    }
+    // Retain one prior valid generation. An active reader may still hold its file.
+    TArray<FString> Names;
+    Files.FindFiles(Names,*(Directory/TEXT("*.snapshot")),true,false);
+    Names.Sort(TGreater<FString>());
+    for (int32 I=2; I<Names.Num(); ++I)
+        Files.Delete(*(Directory/Names[I]),false,false,true);
+    return Result;
+}
+}
+
 FHttpRequestPtr WarehouseLocationSnapshot::Fetch(const FString& Origin, const FString& WarehouseId,
-    const FString& BearerToken, TFunction<void(FWarehouseLocationSnapshotResult)> OnComplete)
+    const FString& BearerToken, TFunction<void(FWarehouseLocationSnapshotResult)> OnComplete, const FString& CacheDirectory)
 {
     check(IsInGameThread());
     if (!Origin.StartsWith(TEXT("https://")) || !ValidId(WarehouseId) ||
@@ -322,14 +545,14 @@ FHttpRequestPtr WarehouseLocationSnapshot::Fetch(const FString& Origin, const FS
     }
     const auto Claimed = MakeShared<TAtomic<bool>>(false);
     const double Start = FPlatformTime::Seconds();
-    auto Finish = [Claimed, Body, WarehouseId, Start, OnComplete = MoveTemp(OnComplete)](
+    auto Finish = [Claimed, Body, WarehouseId, CacheDirectory, Start, OnComplete = MoveTemp(OnComplete)](
         FHttpRequestPtr Request, FHttpResponsePtr Response, bool bConnected)
     {
         if (Claimed->Exchange(true)) return;
         const int32 Status = Response ? Response->GetResponseCode() : 0;
         const EHttpFailureReason Failure = Request ? Request->GetFailureReason() : EHttpFailureReason::Other;
         const double RetryAfter = Response ? WarehouseJson::RetryDelay(Response->GetHeader(TEXT("Retry-After"))) : 0;
-        Async(EAsyncExecution::ThreadPool, [Body, WarehouseId, Start, OnComplete, Status, Failure, bConnected, RetryAfter]
+        Async(EAsyncExecution::ThreadPool, [Body, WarehouseId, CacheDirectory, Start, OnComplete, Status, Failure, bConnected, RetryAfter]
         {
             const double ParseStart = FPlatformTime::Seconds();
             const int64 Size = Body->Size;
@@ -341,8 +564,7 @@ FHttpRequestPtr WarehouseLocationSnapshot::Fetch(const FString& Origin, const FS
             else if (!bConnected || Status == 0) Result.Error = TEXT("connection_failed");
             else
             {
-                FResponseReader Stream(*Body);
-                Result = ParseStream(Stream, size_t(Size), WarehouseId);
+                Result = PublishSnapshot(*Body, CacheDirectory, WarehouseId);
             }
             Body->Blocks.Empty(); // Release remaining chunks on parse or transport failure.
             Result.Status = Status;

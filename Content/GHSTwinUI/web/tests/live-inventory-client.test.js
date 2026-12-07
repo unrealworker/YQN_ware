@@ -67,10 +67,10 @@ test('page validates cursor progression, row counts and inclusion of inventory',
   assert.equal(parse(command,{...page,locations:[],next_after_location_id:null}).rows.length,0);
 });
 
-function harness(warehouseId) {
+function harness(warehouseId,store) {
   let clock = 0, serial = 0;
   const timers = new Map(), sent = [];
-  const client = createClient({send:msg=>sent.push(msg),now:()=>clock,warehouseId,
+  const client = createClient({send:msg=>sent.push(msg),now:()=>clock,warehouseId,store,
     setTimer:(fn,ms)=>{const id=++serial;timers.set(id,{at:clock+ms,fn});return id;},
     clearTimer:id=>timers.delete(id)});
   async function advance(ms){
@@ -114,37 +114,30 @@ test('MPR pins WMS, scene sync and code lookups to warehouse 66 and rejects fore
  await assert.rejects(client.business('integrity',{warehouseId:'108'}),/invalid_business_request/);
  const invalid=harness('777');await assert.rejects(invalid.client.summary(),/unsupported_warehouse/);assert.equal(invalid.sent.length,0);
 });
-test('coalesces equal requests, honors explicit refresh and expires cached data',async()=>{
+test('a successful read is reused across time and ordinary retry options',async()=>{
   const {client,sent,advance,reply}=harness();
   const a=client.summary(), b=client.summary({refresh:true});
   assert.equal(a,b);
-  assert.equal(sent.length,1);
   reply(summary);
-  assert.equal(await a,await client.summary());
-  const refreshed=client.summary({refresh:true});
-  await advance(5000);
-  assert.equal(sent.length,2);
-  reply(summary);await refreshed;
-  await advance(60001);
-  const expired=client.summary();assert.equal(sent.length,3);reply(summary);await expired;
+  const saved=await a;
+  await advance(86400000);
+  assert.equal(await client.summary({refresh:true}),saved);
+  assert.equal(sent.length,1);
   await assert.rejects(client.page('0',-1),/invalid_location_pagination/);
   await assert.rejects(client.detail('9223372036854775808'),/invalid_location_id/);
 });
 
-test('uses shared rate limit for pages and detail and waits for Retry-After before a single retry',async()=>{
+test('rate limits do not schedule inventory network retries',async()=>{
   const {client,sent,advance,reply}=harness();
   const first=client.summary();
-  client.receive({requestId:sent[0].requestId,status:429,ok:false,retryAfter:8,data:{detail:{code:'query_capacity_exceeded'}}});
-  await advance(7999);assert.equal(sent.length,1);
-  await advance(1);assert.equal(sent.length,2);
-  const detail=client.detail(row.location_id);
-  client.receive({requestId:sent[1].requestId,status:429,ok:false,retryAfter:7,data:{detail:{code:'query_capacity_exceeded'}}});
-  await assert.rejects(first,e=>e.status===429&&e.retryAfter===7&&e.code==='query_capacity_exceeded');
-  await advance(6999);assert.equal(sent.length,2);
-  await advance(1);assert.equal(sent[2].operation,'detail');reply(response());await detail;
+  client.receive({requestId:sent[0].requestId,status:429,ok:false,retryAfter:8});
+  await assert.rejects(first,e=>e.status===429&&e.retryAfter===8);
+  await advance(80000);assert.equal(sent.length,1);
+  const another=client.summary();
+  reply(summary);await another;assert.equal(sent.length,2);
 });
 
-test('pagination can synchronously reuse only fresh pages of the exact size and source',async()=>{
+test('native pages stay cached at the exact requested size and source',async()=>{
  const {client,advance,reply,sent}=harness();
  const data={...common,locations:[{...row,inventory:stats}],next_after_location_id:null};
  const read=client.page();reply(data);const loaded=await read;
@@ -152,12 +145,9 @@ test('pagination can synchronously reuse only fresh pages of the exact size and 
  assert.equal(client.cachedPage('0',21),undefined);
  assert.equal(client.cachedPage('0',20,{sourceMode:'odps',sourcePartition:'20261202'}),undefined);
  assert.equal(harness('66').client.cachedPage(),undefined);
- await advance(60000);assert.equal(client.cachedPage(),undefined);
- const again=client.page();reply(data);await again;
- const refresh=client.page('0',20,{refresh:true});
- assert.equal(client.cachedPage(),undefined);
- await advance(5000);client.receive({requestId:sent.at(-1).requestId,status:503,ok:false});
- await assert.rejects(refresh);assert.equal(client.cachedPage(),undefined);
+ await advance(86400000);assert.equal(client.cachedPage(),loaded);
+ assert.equal(await client.page('0',20,{refresh:true}),loaded);
+ assert.equal(sent.length,1);
 });
 
 test('inventory displays verified batches in twenty-row pages and rebuilds the continuation after refresh',async()=>{
@@ -188,11 +178,15 @@ test('inventory displays verified batches in twenty-row pages and rebuilds the c
   assert.match(draw(8),/loc-loading-rows/);await advance(5000);assert.equal(sent[2].cursor,'123');
   client.receive({requestId:sent[2].requestId,ok:false,status:503});await tick();
   assert.match(draw(8),/库位列表读取失败/);assert.doesNotMatch(draw(8),/本页没有符合条件/);
-  assert.equal(codes(draw(4))[0],'BIN-61');inventory.refreshList('page');
-  assert.match(draw(4),/第 4 页/);await advance(5000);assert.equal(sent[3].cursor,'0');
-  reply(batch(1,100,'100','NEW'));await tick();assert.equal(codes(draw(4))[0],'NEW-61');
-  // Even an unchanged boundary must not resurrect the unexpired pre-refresh continuation.
-  assert.match(draw(6),/loc-loading-rows/);await advance(5000);assert.equal(sent[4].cursor,'100');
+  assert.equal(codes(draw(4))[0],'BIN-61');
+  const pending=inventory.refreshSummary();await advance(5000);
+  assert.equal(sent.at(-1).operation,'summary');reply(summary);await tick();
+  assert.equal(sent.at(-1).operation,'sceneSync');
+  reply({warehouse_id:'108',row_count:101,mapped_count:30});await pending;
+  draw(1);await tick();assert.equal(sent.at(-1).cursor,'0');
+  reply(batch(1,100,'100','NEW'));await tick();
+  for(let n=1;n<=5;n++)assert.equal(codes(draw(n))[0],'NEW-'+(n*20-19));
+  assert.match(draw(6),/loc-loading-rows/);await tick();assert.equal(sent.at(-1).cursor,'100');
   reply(batch(101,1,null,'NEW'));await tick();assert.deepEqual(codes(draw(6)),['NEW-101']);
   assert.match(draw(6),/data-value="7" disabled>下一页/);
  }finally{inventory.setLiveClient(null);}
@@ -276,116 +270,91 @@ test('inventory and business reads share their request order and minimum spacing
  await advance(5000);assert.equal(sent[2].operation,'job');reply({warehouse_id:'108',job_id:'J',state:'running'});await third;
 });
 
-test('ODPS list cursor and cache stay tied to their source even when two partitions return the same ID',async()=>{
- const {client,sent,advance,reply}=harness('66');
- const first='20261201',second='20261202';
- const pageData=(partition,id,next)=>({...common,warehouse_id:'66',source_mode:'odps',source_partition:partition,
+test('native cursor reads enforce the requested source partition',async()=>{
+ const {client,reply}=harness('66');
+ const page=(partition,id,next)=>({...common,warehouse_id:'66',source_mode:'odps',source_partition:partition,
   locations:[{...row,location_id:id,inventory:stats}],next_after_location_id:next});
- const pinned=sourcePartition=>({sourceMode:'odps',sourcePartition});
- const oldHead=client.page();reply(pageData(first,'10','10'));await oldHead;
- const oldMore=client.page('10');await advance(5000);
- const oldRequest=sent.at(-1);assert.equal(oldRequest.sourcePartition,first);
- const newHead=client.page('0',20,{refresh:true});await advance(5000);
- assert.equal(sent.at(-1).sourcePartition,undefined);reply(pageData(second,'10','10'));await newHead;
- reply(pageData(first,'15',null),oldRequest);await oldMore;
- await assert.rejects(client.page('10'),/unknown_location_cursor/);
- const cached=await client.page('10',20,pinned(first));assert.equal(cached.rows[0].id,'15');
- assert.equal(client.cachedPage('10',20,pinned(first)),cached);
- assert.equal(client.cachedPage('10',20,pinned(second)),undefined);
- assert.equal(client.cachedPage('10'),undefined);
- const newMore=client.page('10',20,pinned(second));await advance(5000);
- assert.equal(sent.at(-1).sourcePartition,second);assert.equal(sent.at(-1).warehouseId,'66');
- reply(pageData(first,'20',null));await assert.rejects(newMore,/inventory_source_changed/);
- const retry=client.page('10',20,pinned(second));await advance(5000);reply(pageData(second,'22',null));
- assert.equal((await retry).rows[0].id,'22');
+ const head=client.page();reply(page('20261201','10','10'));await head;
+ const wrong=client.page('10');reply(page('20261202','20',null));
+ await assert.rejects(wrong,/inventory_source_changed/);
+ const next=client.page('10');reply(page('20261201','15',null));await next;
+ assert.equal(client.cachedPage('10').rows[0].id,'15');
 });
 
-test('one native scene read per warehouse load, manual refresh or ten-minute interval after completion',async()=>{
+test('only the overview can refresh a successful scene snapshot',async()=>{
  const {client,sent,advance,reply}=harness();
  const snapshot={warehouse_id:'108',row_count:91106,mapped_count:31000};
- client.startSceneSync();client.startSceneSync();client.refreshSceneSync();
- assert.equal(sent.length,1);
- const overview=client.summary();reply(summary);await overview;
- assert.deepEqual(sent.map(c=>c.operation),['sceneSync','summary']);
- await advance(110000);assert.equal(sent.length,2);
- reply(snapshot,sent[0]);await advance(0);
- assert.equal(client.sceneSyncStatus().rows,91106);
- assert.equal(client.sceneSyncStatus().mapped,31000);
- await advance(599999);assert.equal(sent.length,2);
- await advance(1);assert.equal(sent.length,3);assert.equal(sent[2].operation,'sceneSync');
+ client.startSceneSync();client.startSceneSync();
+ assert.equal(sent.length,1);assert.equal(sent[0].refresh,false);
  reply(snapshot);await advance(0);
- await advance(1000);client.refreshSceneSync();assert.equal(sent.length,4);
- client.stopSceneSync();reply(snapshot);await advance(1200000);assert.equal(sent.length,4);
- client.startSceneSync();assert.equal(sent.length,5);client.stopSceneSync();
+ client.stopSceneSync();client.startSceneSync();await advance(86400000);
+ assert.equal(sent.length,1);
+ const first=client.refreshOverview();assert.equal(client.refreshOverview(),first);
+ reply(summary);await advance(0);assert.deepEqual(sent.map(c=>c.operation),['sceneSync','summary','sceneSync']);
+ assert.equal(sent[2].refresh,true);
+ reply(snapshot);await first;
+ assert.equal(client.sceneSyncStatus().rounds,2);
 });
 
-test('a failed full scene read retains the last snapshot and does not switch to paged or per-location reads',async()=>{
+test('failure keeps the last successful overview and scene available',async()=>{
+ const {client,sent,advance,reply}=harness('66');
+ const overview={...summary,warehouse_id:'66'};
+ client.startSceneSync();reply({warehouse_id:'66',row_count:120,mapped_count:44});await advance(0);
+ const first=client.summary();reply(overview);await first;
+ const update=client.refreshOverview();await advance(5000);
+ reply({...overview,inventory:{...overview.inventory,quantity:5}});await advance(0);
+ client.receive({requestId:sent.at(-1).requestId,status:504,ok:false});
+ await assert.rejects(update,e=>e.status===504);
+ await advance(86400000);assert.equal(sent.length,4);
+ assert.equal((await client.summary()).summary.quantity,8);
+ assert.equal(client.sceneSyncStatus().rows,120);
+ assert.equal(client.sceneSyncStatus().lastError.status,504);
+});
+
+test('persistent details and overview survive a new client and are invalidated on overview success',async()=>{
+ const records=new Map();let revision=0;
+ const store={
+  read:async key=>({data:records.get(key),revision}),
+  write:async(key,data,expected)=>{if(expected===revision)records.set(key,data);},
+  replace:async(key,data)=>{revision++;records.clear();records.set(key,data);}
+ };
+ const a=harness('108',store);
+ const first=a.client.summary();await a.advance(0);a.reply(summary);await first;
+ const detail=a.client.detail(row.location_id);await a.advance(5000);a.reply(response());await detail;
+ const b=harness('108',store);
+ assert.equal((await b.client.summary()).summary.quantity,8);
+ assert.equal((await b.client.detail(row.location_id,{refresh:true})).location.items[0].sku,'0007');
+ assert.equal(b.sent.length,0);
+ const update=b.client.refreshOverview();b.reply(summary);await b.advance(0);
+ b.reply({warehouse_id:'108',row_count:100,mapped_count:10});await update;
+ const c=harness('108',store);
+ assert.equal((await c.client.summary()).summary.quantity,8);
+ const updated=c.client.detail(row.location_id);
+ await c.advance(0);assert.equal(c.sent.length,1);c.reply(response());await updated;
+});
+
+test('clicking refresh during scene startup reuses a network read but replaces a disk read',async()=>{
+ for(const from_cache of [false,true]){
+  const {client,sent,advance,reply}=harness();
+  client.startSceneSync();
+  const update=client.refreshOverview();
+  reply(summary,sent[1]);
+  const snapshot={warehouse_id:'108',row_count:20,mapped_count:4,from_cache};
+  reply(snapshot,sent[0]);await advance(0);
+  assert.equal(sent.length,from_cache?3:2);
+  if(from_cache){assert.equal(sent[2].refresh,true);reply({...snapshot,from_cache:false},sent[2]);}
+  await update;
+ }
+});
+
+test('a detail arriving after refresh cannot restore an earlier stock record',async()=>{
  const {client,sent,advance,reply}=harness();
- const status=()=>client.sceneSyncStatus();
- client.startSceneSync();reply({warehouse_id:'108',row_count:800,mapped_count:200});await advance(0);
- client.refreshSceneSync();reply({warehouse_id:'66',row_count:100,mapped_count:0});await advance(0);
- assert.equal(status().lastError.code,'invalid_scene_sync_response');assert.equal(status().rows,800);
- client.refreshSceneSync();client.receive({requestId:sent.at(-1).requestId,status:503,ok:false,error:'unavailable'});
- await advance(599999);assert.equal(sent.length,3);assert.equal(status().rounds,1);assert.equal(status().lastError.status,503);
- await advance(1);assert.equal(sent.length,4);await advance(300000);
- assert.equal(status().lastError.code,'inventory_timeout');assert.equal(status().rows,800);
- assert.deepEqual(sent.map(c=>c.operation),Array(4).fill('sceneSync'));client.stopSceneSync();
-});
-
-test('MPR automatically retries a first gateway timeout once and resumes its ten-minute schedule',async()=>{
-  const {client,sent,advance,reply}=harness('66');
-  const status=()=>client.sceneSyncStatus();
-  const fail=code=>client.receive({requestId:sent.at(-1).requestId,ok:false,status:code});
-  client.startSceneSync();
-  fail(504);await advance(0);
-  assert.equal(status().retryAt,30000);
-  await advance(29999);assert.equal(sent.length,1);
-  await advance(1);assert.equal(sent.length,2);assert.equal(status().retryAt,null);
-  client.refreshSceneSync();assert.equal(sent.length,2);
-  fail(503);await advance(0);
-  assert.equal(status().retryAt,null);
-  await advance(599999);assert.equal(sent.length,2);
-  await advance(1);assert.equal(sent.length,3);
-  reply({warehouse_id:'66',row_count:744535,mapped_count:44});await advance(0);
-  assert.equal(status().mapped,44);
-  client.refreshSceneSync();fail(504);await advance(30000);
-  assert.equal(sent.length,4);assert.equal(status().rows,744535);
-  assert.ok(sent.every(c=>c.operation==='sceneSync'));
-  client.stopSceneSync();
-});
-
-test('MPR manual refresh reuses rate-limit cooldown and cancels pending timeout retries',async()=>{
-  for (const [code,seconds,delay] of [[429,0,60000],[429,90,90000],[503,101,101000],[504,180,180000]]){
-    const {client,sent,advance,reply}=harness('66');
-    client.startSceneSync();
-    client.receive({requestId:sent[0].requestId,ok:false,status:code,retryAfter:seconds});
-    await advance(0);
-    assert.equal(client.sceneSyncStatus().retryAt,delay);
-    client.refreshSceneSync();await advance(delay-1);client.refreshSceneSync();
-    assert.equal(sent.length,1);
-    await advance(1);client.refreshSceneSync();assert.equal(sent.length,2);
-    reply({warehouse_id:'66',row_count:5,mapped_count:1});await advance(60000);
-    assert.equal(sent.length,2);client.stopSceneSync();
-  }
-  const {client,sent,advance}=harness('66');
-  client.startSceneSync();
-  client.receive({requestId:sent[0].requestId,ok:false,status:503});
-  await advance(50);
-  client.refreshSceneSync();assert.equal(sent.length,2);
-  await advance(30000);assert.equal(sent.length,2);
-  client.stopSceneSync();
-});
-
-test('MPR cancels a scheduled retry on exit and honors server Retry-After on re-entry',async()=>{
-  const {client,sent,advance}=harness('66');
-  client.startSceneSync();
-  client.receive({requestId:sent[0].requestId,ok:false,status:429,retryAfter:120});
-  await advance(0);client.stopSceneSync();
-  assert.equal(client.sceneSyncStatus().retryAt,null);
-  await advance(90000);assert.equal(sent.length,1);
-  client.startSceneSync();client.refreshSceneSync();
-  assert.equal(client.sceneSyncStatus().retryAt,120000);
-  await advance(29999);assert.equal(sent.length,1);
-  await advance(1);assert.equal(sent.length,2);
-  client.stopSceneSync();
+ const old=client.detail(row.location_id);
+ const update=client.refreshOverview();await advance(5000);
+ reply(summary,sent[1]);await advance(0);
+ reply({warehouse_id:'108',row_count:2,mapped_count:1},sent[2]);await update;
+ reply(response(),sent[0]);
+ await assert.rejects(old,/inventory_source_changed/);
+ const current=client.detail(row.location_id);await advance(5000);
+ assert.equal(sent.length,4);reply(response());await current;
 });

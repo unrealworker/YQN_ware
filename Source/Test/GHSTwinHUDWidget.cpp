@@ -274,8 +274,6 @@ void UGHSTwinHUDWidget::NativeDestruct() { CloseDevicePreview(); RemoveReplayExi
 
 void UGHSTwinHUDWidget::ReceiveInventoryResponse(const FString& Operation, const TSharedRef<FJsonObject>& Envelope)
 {
-    if (InventoryApi && Envelope->GetBoolField(TEXT("ok")) && (Operation == TEXT("page") || Operation == TEXT("detail")))
-        InventoryApi->RememberLocations(Operation, *Envelope->GetObjectField(TEXT("data")));
     if (Panel)
     {
         FString Json;

@@ -22,19 +22,18 @@ function pending(){
  const promise = new Promise((yes,no)=>{resolve=yes;reject=no;});
  return {promise,resolve,reject};
 }
-test('manual refresh shows loading while reusing a pending background summary read',async()=>{
- const next=pending();
- let calls=0;
- const inventory=view({summary:()=>++calls===1?Promise.resolve(summary):next.promise});
- inventory.refreshSummary();await finish();
- inventory.revalidateVisible('overview');await finish();
- assert.equal(inventory.summaryState().status,'ready');
- inventory.refreshSummary();await finish();
- assert.equal(inventory.summaryState().status,'loading');
- assert.equal(inventory.summaryState().data,null);
- assert.equal(calls,2);
- next.resolve(summary);await finish();
- assert.equal(inventory.summaryState().status,'ready');
+test('overview reads once, coalesces manual refreshes and preserves the prior successful snapshot on failure',async()=>{
+ const next=pending();let reads=0,refreshes=0;
+ const ui=view({summary:async()=>{reads++;return summary;},refreshOverview:()=>{refreshes++;return next.promise;}});
+ ui.preloadView('overview');await finish();
+ ui.loadSummary();ui.preloadView('overview');await finish();
+ const chart={ring:()=>''};
+ ui.refreshSummary();ui.refreshSummary();
+ let html=ui.renderOverview(ui.summaryState(),chart);
+ assert.match(html,/正在刷新/);assert.match(html,/>502</);assert.deepEqual([reads,refreshes],[1,1]);
+ next.reject({status:504});await finish();
+ html=ui.renderOverview(ui.summaryState(),chart);
+ assert.match(html,/刷新失败，上次读取/);assert.match(html,/>502</);assert.match(html,/刷新库存/);
 });
 test('overview derives stock shares from the active warehouse and shows a count inside the ring',()=>{
  const ui=view(null), calls=[];
@@ -123,20 +122,24 @@ test('revisiting a fresh page immediately restores its rows and a late page resp
  assert.doesNotMatch(live.renderList({page:1}),/LATE-OTHER-PAGE/);
  assert.deepEqual(reads,['0','91']);
 });
-test('revisiting a location page uses the partition from its cursor, even when the warehouse summary has advanced',async()=>{
- let partition='20261201';
- const calls=[];
- const inventory=view({summary:async()=>({...summary,source:{...source,sourceMode:'odps',sourcePartition:'20261202'}}),
+test('a successful overview refresh restarts the page chain, details and searches in the new snapshot',async()=>{
+ let epoch=1;const calls=[];
+ const inventory=view({summary:async()=>summary,refreshOverview:async()=>{epoch++;return summary;},
+  detail:async id=>{calls.push(['detail',epoch,id]);return detail(id,'A',epoch===1?731:409);},
   page:async(cursor,limit,options)=>{
    calls.push([cursor,options.sourcePartition]);
-   return {rows:[],nextCursor:cursor==='0'?'80':null,source:{...source,sourceMode:'odps',sourcePartition:options.sourcePartition||partition}};
+   return {rows:[],nextCursor:cursor==='0'?'80':null,source:{...source,sourceMode:'odps',sourcePartition:'2026120'+epoch}};
   }});
  inventory.renderList({page:1});await finish();inventory.renderList({page:1});
- inventory.renderList({page:2});await finish();inventory.renderList({page:2});
- partition='20261202';inventory.refreshList('page');await finish();
- inventory.renderList({page:1});await finish();inventory.renderList({page:1});
  inventory.renderList({page:2});await finish();
- assert.deepEqual(calls,[['0',undefined],['80','20261201'],['80','20261201'],['0',undefined],['80','20261202']]);
+ inventory.renderLocation('1','A');await finish();
+ assert.match(inventory.renderLocation('1','A'),/>731</);
+ await inventory.refreshSummary();
+ inventory.renderList({page:2});await finish();
+ inventory.renderLocation('1','A');await finish();
+ assert.doesNotMatch(inventory.renderLocation('1','A'),/>731</);
+ assert.match(inventory.renderLocation('1','A'),/>409</);
+ assert.deepEqual(calls,[['0',undefined],['80','20261201'],['detail',1,'1'],['0',undefined],['detail',2,'1']]);
 });
 for(const warehouseId of ['108','66']){
  test('live list renders independent loading and failure cards and retries only the selected request in '+warehouseId,async()=>{
@@ -150,7 +153,7 @@ for(const warehouseId of ['108','66']){
   },{location:{search:'?liveInventory=1&warehouseId='+warehouseId}});
   const draw=()=>inventory.renderList({page:1});
   const loading=draw();
-  assert.match(loading,/disabled[^>]*>.*?正在读取<\/button>/);
+  assert.match(loading,/正在读取<\/span>/);
   assert.match(loading,/loc-loading-rows/);assert.match(loading,/loc-loading-summary/);
   assert.doesNotMatch(loading,/loc-read"|LIVE-|>502</);
   await finish();
@@ -159,14 +162,14 @@ for(const warehouseId of ['108','66']){
   assert.match(failed,/库位列表读取失败/);assert.match(failed,/库存汇总读取失败/);
   assert.equal((failed.match(/>重新读取<\/button>/g)||[]).length,1);
   assert.doesNotMatch(failed,/loc-loading-rows|loc-read"|LIVE-|>502</);
-  inventory.refreshList('summary');await finish();
+  inventory.retryList('summary');await finish();
   const partial=draw();
   assert.deepEqual([pages,summaries],[1,2]);
-  assert.match(partial,/data-scope="page">重新读取/);assert.match(partial,/>502</);assert.match(partial,/>刷新库存<\/button>/);
+  assert.match(partial,/data-scope="page">重新读取/);assert.match(partial,/>502</);assert.doesNotMatch(partial,/刷新库存/);
   assert.doesNotMatch(partial,/库存汇总读取失败|本页没有符合条件/);
-  inventory.refreshList('page');await finish();
+  inventory.retryList('page');await finish();
   assert.deepEqual([pages,summaries],[2,2]);assert.match(draw(),new RegExp('LIVE-'+warehouseId));
-  inventory.refreshList();await finish();assert.deepEqual([pages,summaries],[3,3]);
+  inventory.retryList();await finish();assert.deepEqual([pages,summaries],[2,2]);
  });
 }
 test('a failed warehouse summary keeps the current page usable and can be retried independently',async()=>{
@@ -177,7 +180,7 @@ test('a failed warehouse summary keeps the current page usable and can be retrie
  const partial=inventory.renderList({});
  assert.match(partial,/LIVE-ROW/);assert.match(partial,/data-scope="summary">重新读取/);
  assert.doesNotMatch(partial,/库位列表读取失败|>502</);
- inventory.refreshList('summary');await finish();
+ inventory.retryList('summary');await finish();
  assert.match(inventory.renderList({}),/>502</);assert.equal(count,2);
 });
 test('live searches use only browsed API identities and bound CAD zones without snapshot script loads',async()=>{
@@ -210,19 +213,18 @@ test('late CAD detail cannot replace a newer selection; mismatched identity and 
  const mismatch=inventory.renderSelection(selection('2','OLD-B'));
  assert.match(mismatch,/不一致/);assert.doesNotMatch(mismatch,/>82</);
 });
-test('a failed refresh removes previously shown quantities and stays an error until retry',async()=>{
+test('a failed first detail can be retried and a successful detail stays visible when reopened',async()=>{
  let attempts=0;
  const inventory=view({detail:async()=>{
-  if(++attempts===1)return detail('1','A',731);
-  throw Object.assign(new Error('limited'),{status:429,retryAfter:6});
+  if(++attempts===1)throw Object.assign(new Error('limited'),{status:429,retryAfter:6});
+  return detail('1','A',731);
  }});
  inventory.renderLocation('1','A');await finish();
+ assert.match(inventory.renderLocation('1','A'),/6 秒后/);
+ inventory.loadLocation('1',true);await finish();
  assert.match(inventory.renderLocation('1','A'),/>731</);
- inventory.loadLocation('1',true);
- assert.doesNotMatch(inventory.renderLocation('1','A'),/>731</);
- await finish();
- const result=inventory.renderLocation('1','A');
- assert.match(result,/6 秒后/);assert.doesNotMatch(result,/>731</);assert.equal(attempts,2);
+ inventory.preloadView('inventory',{kind:'inventory-location',id:'1'});
+ assert.equal(attempts,2);
 });
 test('floor selections check both area ID and code before rendering area totals',async()=>{
  const floor={schemaVersion:1,snapshotId:'cad',instances:{p:{zoneCode:'ZONE',sequence:'02'}},zones:{ZONE:{locationId:'91',palletCount:4}}};
@@ -238,35 +240,29 @@ test('floor selections check both area ID and code before rendering area totals'
  assert.match(result,/更新时间<\/span><strong>—/);
  assert.match(result,/库存总量（件）/);assert.match(result,/>527</);
 });
-test('background refresh keeps the current detail visible, coalesces ticks and clears failed quantities',async()=>{
- const update=pending(),calls=[];
- const inventory=view({detail:(id,options)=>{
-  calls.push([id,options.refresh]);
-  return options.refresh?update.promise:Promise.resolve(detail(id,'A',599));
- }});
+test('preloading a selected detail reuses a completed read',async()=>{
+ let calls=0;
+ const inventory=view({detail:async id=>{calls++;return detail(id,'A',599);}});
  inventory.renderLocation('91','A');await finish();
- inventory.revalidateVisible('detail');inventory.revalidateVisible('detail');
+ inventory.preloadView('inventory',{kind:'inventory-location',id:'91'});
  assert.match(inventory.renderLocation('91','A'),/>599</);
- await finish();assert.deepEqual(calls,[['91',false],['91',true]]);
- update.reject(new Error('unavailable'));await finish();
- assert.match(inventory.renderLocation('91','A'),/读取失败/);
- assert.doesNotMatch(inventory.renderLocation('91','A'),/>599</);
+ await finish();assert.equal(calls,1);
 });
 test('a CAD floor area without an initial ID can resolve after a live directory sync',async()=>{
  const zoneCode='GHS-G01-29',selected={kind:'material',cadId:'p'};
  const floor={schemaVersion:1,instances:{p:{zoneCode,sequence:'01'}},zones:{[zoneCode]:{locationId:null,palletCount:6}}};
  let matches=[{id:'11',code:zoneCode+'0'}];
- const calls=[];
- const inventory=view({lookupLocations:async code=>{assert.equal(code,zoneCode);return matches;},
+ const calls=[];let rounds=0;
+ const inventory=view({sceneSyncStatus:()=>({rounds}),lookupLocations:async code=>{assert.equal(code,zoneCode);return matches;},
   detail:async id=>{calls.push(id);return detail(id,zoneCode,678,'513');}},{GHSFloorZones:floor});
  inventory.renderFloorZone(selected);await finish();
  assert.match(inventory.renderFloorZone(selected),/没有唯一匹配/);
  matches=[{id:'12',code:zoneCode},{id:'13',code:zoneCode}];
- inventory.revalidateVisible('floor');await finish();
+ rounds++;inventory.renderFloorZone(selected);await finish();
  assert.match(inventory.renderFloorZone(selected),/没有唯一匹配/);
  assert.deepEqual(calls,[]);
  matches=[{id:'12',code:zoneCode}];
- inventory.revalidateVisible('floor');await finish();
+ rounds++;inventory.renderFloorZone(selected);await finish();
  inventory.renderFloorZone(selected);await finish();
  assert.match(inventory.renderFloorZone(selected),/库存总量（件）/);
  assert.match(inventory.renderFloorZone(selected),/>678</);
@@ -286,42 +282,34 @@ test('rapid detail selection coalesces waiting requests to the final location',a
  assert.match(result,/>827</);assert.doesNotMatch(result,/>365</);
 });
 
-test('an unbound floor area excludes IDs reserved for other areas and rechecks changes before fetching any stock',async()=>{
+test('an unbound floor area rechecks its identity only when the directory generation changes',async()=>{
  const floor={schemaVersion:1,instances:{p:{zoneCode:'B',sequence:'01'}},zones:{A:{locationId:'41',palletCount:5},B:{locationId:null,palletCount:4}}};
  const selected={kind:'material',cadId:'p'},reads=[],lookups=[];
- let matches=['41'],query=null,now=0;
+ let matches=['41'],rounds=0;
  const inventory=view({
-  lookupLocations:async code=>{lookups.push(code);return (query?await query.promise:matches).map(id=>({id,code}));},
+  sceneSyncStatus:()=>({rounds}),
+  lookupLocations:async code=>{lookups.push(code);return matches.map(id=>({id,code}));},
   detail:async id=>{reads.push(id);return detail(id,'B',731,'513');}
- },{GHSFloorZones:floor},class extends Date{static now(){return now;}});
+ },{GHSFloorZones:floor});
  const draw=()=>inventory.renderFloorZone(selected);
  draw();await finish();assert.match(draw(),/没有唯一匹配/);assert.deepEqual(reads,[]);
- matches=['41','42'];inventory.revalidateVisible('floor');await finish();
- draw();await finish();assert.match(draw(),/data-read-state="ready"/);assert.match(draw(),/>731</);assert.deepEqual(reads,['42']);
- query=pending();inventory.revalidateVisible('floor');inventory.revalidateVisible('floor');
- assert.match(draw(),/>731</);await finish();assert.deepEqual(lookups,['B','B','B']);
- query.resolve(['42']);await finish();assert.match(draw(),/>731</);assert.deepEqual(reads,['42']);
- query=null;now+=60000;inventory.revalidateVisible('floor');await finish();
- assert.match(draw(),/>731</);assert.deepEqual(reads,['42','42']);
- now+=60000;matches=['42','43'];inventory.revalidateVisible('floor');await finish();
- assert.match(draw(),/没有唯一匹配/);assert.doesNotMatch(draw(),/>731<|全区有货/);assert.deepEqual(reads,['42','42']);
+ matches=['41','42'];rounds++;draw();await finish();
+ draw();await finish();assert.match(draw(),/>731</);assert.deepEqual(reads,['42']);
+ inventory.preloadView('inventory',selected);draw();await finish();assert.deepEqual(lookups,['B','B']);
+ matches=['42','43'];rounds++;draw();await finish();
+ assert.match(draw(),/没有唯一匹配/);assert.doesNotMatch(draw(),/>731<|全区有货/);
 });
-test('background list revalidates the current cursor and summary; overview only requests a summary',async()=>{
- const calls=[],pageUpdate=pending(),summaryUpdate=pending();
+test('list and overview navigation reuse the warehouse summary',async()=>{
+ const calls=[];
  const inventory=view({
-  summary:({refresh})=>{calls.push('summary');return refresh?summaryUpdate.promise:Promise.resolve(summary);},
-  page:(cursor,limit,{refresh})=>{
-   calls.push(cursor);return refresh?pageUpdate.promise:Promise.resolve({rows:[],nextCursor:cursor==='0'?'91':null,source});
-  },
+  summary:async()=>{calls.push('summary');return summary;},
+  page:async cursor=>{calls.push(cursor);return {rows:[],nextCursor:cursor==='0'?'91':null,source};}
  });
  inventory.renderList({page:1});await finish();inventory.renderList({page:1});
- inventory.renderList({page:2});await finish();calls.length=0;
- inventory.revalidateVisible('list');inventory.revalidateVisible('list');await finish();
- assert.deepEqual(calls,['summary','91']);assert.match(inventory.renderList({page:2}),/502/);
- summaryUpdate.resolve(summary);pageUpdate.resolve({rows:[],nextCursor:null,source});await finish();
- calls.length=0;inventory.revalidateVisible('overview');await finish();assert.deepEqual(calls,['summary']);
+ inventory.renderList({page:2});await finish();assert.match(inventory.renderList({page:2}),/502/);
+ inventory.preloadView('overview');inventory.preloadView('inventory',null,{page:2});await finish();
+ assert.deepEqual(calls,['0','summary','91']);
 });
-
 test('native lookup debounces new queries, ignores late matches, and verifies identity again on detail',async()=>{
  const timers=new Map(),queried=[],jobs=new Map();let timer=0;
  const inventory=view({summary:async()=>summary,page:async()=>({rows:[],nextCursor:null,source}),

@@ -14,6 +14,7 @@ const larger = (a,b) => a.length === b.length ? a > b : a.length > b.length;
 const count = n => Number.isSafeInteger(n) && n >= 0;
 const object = o => o !== null && typeof o === 'object' && !Array.isArray(o);
 const businessReads = new Set(['healthLive','healthReady','warehouses','warehouse','integrity','order','orderLocations','datasets','businessOrders','orderActions','businessLocations','manifest','quality','chunk','job']);
+const warehouseChecks = new Set(['warehouse','warehouses','integrity','healthLive','healthReady']);
 const businessWrites = new Set(['createJob','cancelJob']);
 
 const warehouseCodes={'108':'GHS_CA_US','66':'MPR_NJ_US'};
@@ -147,14 +148,59 @@ function checkPageSource(command,source) {
     throw failure('inventory_source_changed');
 }
 
-function createClient({send, warehouseId='108', now=Date.now, setTimer=setTimeout, clearTimer=clearTimeout}) {
+// The native snapshot owns location pages and searches. Store the independent
+// overview, individual SKU details and warehouse checks in a per-warehouse DB.
+function warehouseStore(warehouseId) {
+  if (!root.indexedDB) return null;
+  let opened;
+  function database() {
+    if (!opened) opened=new Promise((resolve,reject)=>{
+      const request=root.indexedDB.open('warehouse-inventory-v1-'+warehouseId,1);
+      request.onupgradeneeded=()=>request.result.createObjectStore('responses');
+      request.onsuccess=()=>resolve(request.result);
+      request.onerror=()=>reject(request.error);
+    });
+    return opened;
+  }
+  async function access(mode,operation) {
+    const db=await database();
+    return new Promise((resolve,reject)=>{
+      const transaction=db.transaction('responses',mode);
+      const result=operation(transaction.objectStore('responses'));
+      transaction.oncomplete=()=>resolve(result());
+      transaction.onabort=()=>reject(transaction.error||failure('inventory_cache_unavailable'));
+    });
+  }
+  return {
+    read(key){return access('readonly',store=>{
+      const record=store.get(key),revision=store.get('revision');
+      return ()=>({data:record.result,revision:revision.result||0});
+    });},
+    write(key,data,expectedRevision){return access('readwrite',store=>{
+      const revision=store.get('revision');
+      revision.onsuccess=()=>{if((revision.result||0)===expectedRevision)store.put(data,key);};
+      return ()=>undefined;
+    });},
+    replace(summaryKey,data){return access('readwrite',store=>{
+      const revision=store.get('revision');
+      revision.onsuccess=()=>{
+        store.clear();store.put((revision.result||0)+1,'revision');store.put(data,summaryKey);
+      };
+      return ()=>undefined;
+    });}
+  };
+}
+
+function createClient({send, warehouseId='108', now=Date.now, setTimer=setTimeout, clearTimer=clearTimeout, store=warehouseStore(warehouseId)}) {
   const supported=Object.hasOwn(warehouseCodes,warehouseId);
   const sceneBindings=warehouseId==='108';
   const cache = new Map(), pending = new Map(), waiting = new Map();
   const continuations=new Map();
   const spacing = 5000, ttl = 60000;
+  const inventoryCache=new Map();
+  let generation=0, overviewRefresh=null, summaryRead=null;
   // Allow the native 35s inventory and 65s order reads time to deliver their result.
-  const timeouts={summary:40000,page:40000,detail:40000,sceneSync:300000,order:75000,orderLocations:75000};
+  const timeouts={summary:40000,page:300000,lookupLocations:300000,detail:40000,sceneSync:300000,order:75000,orderLocations:75000};
   const timeoutFor=op=>timeouts[op]||20000;
   const prefix = 'inv-'+now().toString(36)+'-'+Math.random().toString(36).slice(2,8)+'-';
   const queue=[];
@@ -212,10 +258,10 @@ function createClient({send, warehouseId='108', now=Date.now, setTimer=setTimeou
     const deadline = now()+timeout*2+20000;
     for (let attempt=0; attempt<2; attempt++) {
       try {
-        const data=await scheduled(command,deadline);
+        const data=command.operation==='page'?await dispatch(command):await scheduled(command,deadline);
         return businessReads.has(command.operation)||businessWrites.has(command.operation)?businessResponse(command,data,warehouseId):parse(command,data,warehouseId);
       } catch (error) {
-        if (businessWrites.has(command.operation)||error.status !== 429 || attempt > 0 || nextStart+timeout > deadline) throw error;
+        if (!businessReads.has(command.operation)||warehouseChecks.has(command.operation)||error.status !== 429 || attempt > 0 || nextStart+timeout > deadline) throw error;
       }
     }
   }
@@ -223,37 +269,59 @@ function createClient({send, warehouseId='108', now=Date.now, setTimer=setTimeou
     const hit=cache.get(key);
     return hit && hit.until>now() ? hit.data : undefined;
   }
-  function request(command, options) {
-    if(!supported)return Promise.reject(failure('unsupported_warehouse',400));
-    const key = JSON.stringify(command);
-    if (pending.has(key)) return pending.get(key);
-    const write=businessWrites.has(command.operation);
-    if (!write && !options?.refresh) {
-      const data=freshData(key);
-      if (data!==undefined) return Promise.resolve(data);
+  const summaryCommand={operation:'summary'};
+  const summaryKey=JSON.stringify(summaryCommand);
+  function readSummary() {
+    if (!summaryRead) summaryRead=run(summaryCommand).finally(()=>{summaryRead=null;});
+    return summaryRead;
+  }
+  function rememberInventory(key,data) {
+    inventoryCache.set(key,data);
+    // The durable store can restore any evicted response without calling WMS.
+    if(store && inventoryCache.size>64)inventoryCache.delete(inventoryCache.keys().next().value);
+    return data;
+  }
+  async function inventoryRead(command,key) {
+    const current=generation;
+    const durable=command.operation!=='page' && store;
+    const record=durable?await durable.read(key):undefined;
+    if(current!==generation)throw failure('inventory_source_changed');
+    if(record?.data!==undefined)return rememberInventory(key,record.data);
+    const data=command.operation==='summary'?await readSummary():await run(command);
+    if(warehouseChecks.has(command.operation))data._inventoryReadAt=new Date(now()).toISOString();
+    if(current!==generation)throw failure('inventory_source_changed');
+    if(command.operation==='page'){
+      const source=pagingSource(data.source.sourceMode,data.source.sourcePartition);
+      checkPageSource(command,source);
+      if(data.nextCursor)continuations.set(data.nextCursor,source);
+    }else if(durable){
+      await durable.write(key,data,record.revision);
+      if(current!==generation)throw failure('inventory_source_changed');
     }
-    if (command.operation==='page' && options?.refresh) cache.delete(key);
-    if (pending.size >= 12) return Promise.reject(failure('inventory_queue_full',429));
-    const promise = run(command).then(data => {
-      if(command.operation==='page'){
-        const source=pagingSource(data.source.sourceMode,data.source.sourcePartition);
-        checkPageSource(command,source);
-        if(data.nextCursor){
-          const prior=continuations.get(data.nextCursor);
-          const ambiguous=prior!==undefined && (!prior||prior.sourceMode!==source.sourceMode||prior.sourcePartition!==source.sourcePartition);
-          continuations.delete(data.nextCursor);continuations.set(data.nextCursor,ambiguous?null:source);
-          if(continuations.size>64)continuations.delete(continuations.keys().next().value);
-        }
-      }
-      if(!write && command.operation!=='chunk'){
-        cache.delete(key);
-        cache.set(key,{until:now()+ttl,data});
-        if (cache.size > 64) cache.delete(cache.keys().next().value);
+    return rememberInventory(key,data);
+  }
+  function request(command,options) {
+    if(!supported)return Promise.reject(failure('unsupported_warehouse',400));
+    const key=JSON.stringify(command);
+    const inventory=['summary','detail','page'].includes(command.operation)||warehouseChecks.has(command.operation);
+    if(inventory && inventoryCache.has(key))return Promise.resolve(inventoryCache.get(key));
+    const token=inventory?generation+':'+key:key;
+    if(pending.has(token))return pending.get(token);
+    if(!inventory && !options?.refresh && !businessWrites.has(command.operation)){
+      const data=freshData(key);
+      if(data!==undefined)return Promise.resolve(data);
+    }
+    if(pending.size>=12)return Promise.reject(failure('inventory_queue_full',429));
+    const read=inventory?inventoryRead(command,key):run(command).then(data=>{
+      if(!businessWrites.has(command.operation) && command.operation!=='chunk'){
+        cache.delete(key);cache.set(key,{until:now()+ttl,data});
+        if(cache.size>64)cache.delete(cache.keys().next().value);
       }
       return data;
-    }).finally(() => pending.delete(key));
-    pending.set(key,promise);
-    return promise;
+    });
+    const result=read.finally(()=>pending.delete(token));
+    pending.set(token,result);
+    return result;
   }
   function pageCommand(cursor,limit,options) {
     if (!validId(cursor,true) || !Number.isInteger(limit) || limit<1 || limit>500) throw failure('invalid_location_pagination',400);
@@ -271,7 +339,7 @@ function createClient({send, warehouseId='108', now=Date.now, setTimer=setTimeou
     catch(error) { return Promise.reject(error); }
   }
   function cachedPage(cursor='0',limit=20,options) {
-    try { return freshData(JSON.stringify(pageCommand(cursor,limit,options))); }
+    try { return inventoryCache.get(JSON.stringify(pageCommand(cursor,limit,options))); }
     catch { return undefined; }
   }
   function detail(locationId, options) {
@@ -298,74 +366,59 @@ function createClient({send, warehouseId='108', now=Date.now, setTimer=setTimeou
   const sceneSyncStatus=()=>({...sync,lastError:sync.lastError&&{...sync.lastError}});
   function notifyScene(){for(const callback of sceneListeners)callback(sceneSyncStatus());}
   function subscribeSceneSync(callback){sceneListeners.add(callback);return ()=>sceneListeners.delete(callback);}
-  let sceneTimer=null;
-  const sceneInterval=10*60*1000;
-  let recoveryUsed=false,sceneNotBefore=0;
-  function cancelSceneTimer(){
-    if(sceneTimer!==null)clearTimer(sceneTimer);
-    sceneTimer=null;
-    sync.retryAt=null;
-  }
-  function scheduleSceneSync(at,recovery){
-    cancelSceneTimer();
-    if(recovery)sync.retryAt=at;
-    // Browsers accept at most a signed 32-bit delay for one timer.
-    function wake(){
-      const remaining=at-now();
-      if(remaining>0)sceneTimer=setTimer(wake,Math.min(remaining,2147483647));
-      else {sceneTimer=null;refreshSceneSync();}
-    }
-    wake();
-  }
-  async function refreshSceneSync(){
-    if(!sync.running||sync.inFlight)return;
-    if(now()<sceneNotBefore){
-      if(sceneTimer===null)scheduleSceneSync(sceneNotBefore,true);
-      notifyScene();
-      return;
-    }
-    cancelSceneTimer();
+  let sceneRead=null,sceneNotBefore=0;
+  function readScene(refresh=false){
+    if(sceneRead)return sceneRead;
+    if(now()<sceneNotBefore)return Promise.reject(failure('inventory_rate_limited',429,(sceneNotBefore-now())/1000));
     sync.inFlight=true;
     sync.lastError=null;
-    let recoveryDelay=0;
     notifyScene();
-    try{
-      const result=await dispatch({operation:'sceneSync'});
+    sceneRead=dispatch({operation:'sceneSync',refresh}).then(result=>{
       if(result?.warehouse_id!==warehouseId||!count(result.row_count)||!count(result.mapped_count))
         throw failure('invalid_scene_sync_response');
       sync.rows=result.row_count;
       sync.mapped=result.mapped_count;
       sync.rounds++;
       sync.lastCompleteAt=now();
-    }catch(error){
+      return result;
+    }).catch(error=>{
       sync.lastError={code:error.code||'scene_sync_failed',status:error.status||0};
-      if(warehouseId==='66' && [429,503,504].includes(error.status)){
-        const serverDelay=error.retryAfter*1000;
-        const rateLimited=error.status===429;
-        sceneNotBefore=now()+(serverDelay||(rateLimited?60000:0));
-        if(sync.rounds===0 && !recoveryUsed){
-          recoveryUsed=true;
-          recoveryDelay=rateLimited?(serverDelay||60000):30000;
-        }
-      }
-    }finally{
-      sync.inFlight=false;
-      if(sync.running)scheduleSceneSync(Math.max(sceneNotBefore,now()+(recoveryDelay||sceneInterval)),recoveryDelay>0);
-      notifyScene();
-    }
+      if(error.retryAfter || error.status===429)sceneNotBefore=now()+(error.retryAfter||60)*1000;
+      throw error;
+    }).finally(()=>{
+      sync.inFlight=false;sceneRead=null;notifyScene();
+    });
+    return sceneRead;
   }
   function startSceneSync(){
     if(sync.running||!supported)return;
     sync.running=true;
-    recoveryUsed=false;
-    refreshSceneSync();
+    if(!sync.rounds)readScene().catch(()=>{});
   }
   function stopSceneSync(){
     sync.running=false;
-    cancelSceneTimer();
     notifyScene();
   }
-  return {warehouseId,warehouseCode:warehouseCodes[warehouseId],sceneBindings,summary:options=>request({operation:'summary'},options),page,cachedPage,detail,receive,business,lookupLocations,refreshSceneSync,startSceneSync,stopSceneSync,sceneSyncStatus,subscribeSceneSync};
+  function refreshOverview(){
+    if(!supported)return Promise.reject(failure('unsupported_warehouse',400));
+    if(overviewRefresh)return overviewRefresh;
+    // Preserve both caches if the overview endpoint fails. A cold scene read
+    // already downloading from WMS also counts as this click's full refresh.
+    const existingScene=sceneRead?.catch(()=>null);
+    overviewRefresh=(async()=>{
+      const data=await readSummary();
+      const existing=await existingScene;
+      if(!existing || existing.from_cache!==false)await readScene(true);
+      if(store)await store.replace(summaryKey,data);
+      generation++;
+      inventoryCache.clear();
+      continuations.clear();
+      inventoryCache.set(summaryKey,data);
+      return data;
+    })().finally(()=>{overviewRefresh=null;});
+    return overviewRefresh;
+  }
+  return {warehouseId,warehouseCode:warehouseCodes[warehouseId],sceneBindings,summary:options=>request({operation:'summary'},options),page,cachedPage,detail,receive,business,lookupLocations,refreshOverview,startSceneSync,stopSceneSync,sceneSyncStatus,subscribeSceneSync};
 }
 if (typeof module !== 'undefined' && module.exports) module.exports = {createClient,parse};
 else {
