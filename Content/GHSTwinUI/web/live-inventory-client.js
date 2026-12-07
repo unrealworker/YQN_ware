@@ -11,6 +11,8 @@ const validId = (value, allowZero=false) => typeof value === 'string' &&
   ((allowZero && value === '0') || /^[1-9]\d{0,18}$/.test(value)) &&
   (value.length < maxId.length || value <= maxId);
 const larger = (a,b) => a.length === b.length ? a > b : a.length > b.length;
+const pageStates = new Set(['all','occupied','empty','unknown']);
+const continuationKey = (state,cursor) => JSON.stringify([state || 'all',cursor]);
 const count = n => Number.isSafeInteger(n) && n >= 0;
 const object = o => o !== null && typeof o === 'object' && !Array.isArray(o);
 const businessReads = new Set(['healthLive','healthReady','warehouses','warehouse','integrity','order','orderLocations','datasets','businessOrders','orderActions','businessLocations','manifest','quality','chunk','job']);
@@ -109,11 +111,13 @@ function parse(command, data,warehouseId='108') {
     freshnessStatus:data.freshness_status, completeThrough:data.complete_through_utc, inventoryUpdatedAtMax:null
   };
   if (command.operation === 'page') {
+    requireData(command.stateFilter === undefined || pageStates.has(command.stateFilter));
     requireData(Array.isArray(data.locations) && data.locations.length <= command.limit);
     const rows = data.locations.map(row => location(row,false,warehouseId));
     let previous = command.cursor;
     for (const row of rows) {
       requireData(larger(row.id,previous));
+      requireData(!command.stateFilter || command.stateFilter === 'all' || row.state === command.stateFilter);
       previous = row.id;
     }
     const nextCursor = data.next_after_location_id;
@@ -293,7 +297,7 @@ function createClient({send, warehouseId='108', now=Date.now, setTimer=setTimeou
     if(command.operation==='page'){
       const source=pagingSource(data.source.sourceMode,data.source.sourcePartition);
       checkPageSource(command,source);
-      if(data.nextCursor)continuations.set(data.nextCursor,source);
+      if(data.nextCursor)continuations.set(continuationKey(command.stateFilter,data.nextCursor),source);
     }else if(durable){
       await durable.write(key,data,record.revision);
       if(current!==generation)throw failure('inventory_source_changed');
@@ -325,14 +329,16 @@ function createClient({send, warehouseId='108', now=Date.now, setTimer=setTimeou
   }
   function pageCommand(cursor,limit,options) {
     if (!validId(cursor,true) || !Number.isInteger(limit) || limit<1 || limit>500) throw failure('invalid_location_pagination',400);
+    const stateFilter=options?.stateFilter === undefined ? 'all' : options.stateFilter;
+    if(!pageStates.has(stateFilter))throw failure('invalid_location_state',400);
     let source;
     if(options?.sourceMode){
       source=pagingSource(options.sourceMode,options.sourcePartition);
     }else if(cursor!=='0'){
-      source=continuations.get(cursor);
+      source=continuations.get(continuationKey(stateFilter,cursor));
       if(!source)throw failure('unknown_location_cursor',400);
     }
-    return {operation:'page',cursor,limit,...source};
+    return {operation:'page',cursor,limit,...source,...(stateFilter === 'all' ? {} : {stateFilter})};
   }
   function page(cursor='0',limit=20,options) {
     try { return request(pageCommand(cursor,limit,options),options); }

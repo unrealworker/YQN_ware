@@ -43,6 +43,10 @@ struct FWarehouseLocationSnapshotBuilder
             return X.Len()==Y.Len() ? X<Y : X.Len()<Y.Len();
         };
         if (!Algo::IsSorted(Data.PageOrder, Less)) Data.PageOrder.Sort(Less);
+        // Partition the sorted IDs once, so every filtered page stays a bounded
+        // read even for sparse states in a large warehouse. No duplicate JSON.
+        for (const int32 Index:Data.PageOrder)
+            Data.StatePageOrder[static_cast<uint8>(Data.Locations[Index].State)].Add(Index);
     }
     static bool Open(FWarehouseLocationSnapshotResult& Result, const FString& Path)
     {
@@ -68,18 +72,22 @@ struct FWarehouseLocationSnapshotBuilder
     }
 };
 
-TSharedPtr<FJsonObject> FWarehouseLocationSnapshot::Page(const FString& Cursor, int32 Limit) const
+TSharedPtr<FJsonObject> FWarehouseLocationSnapshot::Page(const FString& Cursor, int32 Limit,
+    TOptional<EGHSInventoryState> StateFilter) const
 {
     if (!Backing || Limit<1 || Limit>500) return {};
-    const int32 First=Algo::UpperBoundBy(PageOrder,Cursor,
+    const int32 StateIndex=StateFilter.IsSet() ? static_cast<uint8>(StateFilter.GetValue()) : 0;
+    if (StateIndex>=UE_ARRAY_COUNT(StatePageOrder)) return {};
+    const TArray<int32>& Order=StateFilter.IsSet() ? StatePageOrder[StateIndex] : PageOrder;
+    const int32 First=Algo::UpperBoundBy(Order,Cursor,
         [this](int32 Index)->const FString& { return Locations[Index].Id; },
         [](const FString& X,const FString& Y){return X.Len()==Y.Len() ? X<Y : X.Len()<Y.Len();});
-    const int32 End=FMath::Min(First+Limit,PageOrder.Num());
+    const int32 End=FMath::Min(First+Limit,Order.Num());
     TArray<TSharedPtr<FJsonValue>> Rows;
     TArray<UTF8CHAR> Bytes;
     for (int32 I=First; I<End; ++I)
     {
-        const auto& Row=Locations[PageOrder[I]];
+        const auto& Row=Locations[Order[I]];
         Bytes.SetNumUninitialized(Row.JsonSize);
         {
             FScopeLock Lock(&ReadLock);
@@ -101,7 +109,7 @@ TSharedPtr<FJsonObject> FWarehouseLocationSnapshot::Page(const FString& Cursor, 
     if (!SourcePartition.IsEmpty()) Data->SetStringField(TEXT("source_partition"),SourcePartition);
     if (!CompleteThrough.IsEmpty()) Data->SetStringField(TEXT("complete_through_utc"),CompleteThrough);
     else Data->SetField(TEXT("complete_through_utc"),MakeShared<FJsonValueNull>());
-    if (End<PageOrder.Num()) Data->SetStringField(TEXT("next_after_location_id"),Locations[PageOrder[End-1]].Id);
+    if (End<Order.Num()) Data->SetStringField(TEXT("next_after_location_id"),Locations[Order[End-1]].Id);
     else Data->SetField(TEXT("next_after_location_id"),MakeShared<FJsonValueNull>());
     return Data;
 }

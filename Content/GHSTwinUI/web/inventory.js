@@ -315,7 +315,7 @@ const idle=()=>({status:'idle',data:null,error:null});
 const maxBrowsedCodes=2000;
 const visibleRows=20,listBatchSize=100;
 const newLiveState=()=>({summary:idle(),page:idle(),detail:idle(),floorZone:idle(),detailTransport:null,
- pages:[{first:1,cursor:'0'}],codes:new Map(),lookup:null});
+ listState:'all',pages:[{first:1,cursor:'0',stateFilter:'all'}],codes:new Map(),lookup:null});
 let liveClient=null,liveState=newLiveState();
 function setLiveClient(client){
  if(client?.warehouseId&&urlWarehouse!=null&&client.warehouseId!==urlWarehouse)client=null;
@@ -381,6 +381,7 @@ function livePage(entry,retry=false){
  const client=liveClient;
  const cursor=entry.cursor;
  const options={sourceMode:entry.sourceMode,sourcePartition:entry.sourcePartition};
+ if(entry.stateFilter!=='all')options.stateFilter=entry.stateFilter;
  if(entry!==liveState.page.key){
   const data=client.cachedPage?.(cursor,listBatchSize,options);
   if(data){
@@ -597,11 +598,18 @@ function indexListBatch(entry,data){
  else if(prior?.first!==last+1||prior.cursor!==next||
    prior.sourceMode!==source?.sourceMode||prior.sourcePartition!==source?.sourcePartition){
   pages.length=last;
-  pages.push({first:last+1,cursor:next,sourceMode:source?.sourceMode,sourcePartition:source?.sourcePartition});
+  pages.push({first:last+1,cursor:next,stateFilter:entry.stateFilter,sourceMode:source?.sourceMode,sourcePartition:source?.sourcePartition});
  }
  return last;
 }
 function loadListView(filters){
+ const state=Object.hasOwn(labels,filters.state)?filters.state:'all';
+ if(liveState.listState!==state){
+  liveState.listState=state;
+  liveState.page=idle();
+  liveState.pages=[{first:1,cursor:'0',stateFilter:state}];
+  filters.page=1;
+ }
  const pages=liveState.pages;
  let page=Math.min(pages.length,Math.max(1,Math.floor(Number(filters.page))||1));
  const entry=pages[page-1],request=livePage(entry),summary=loadSummary();
@@ -609,7 +617,7 @@ function loadListView(filters){
  filters.page=page;
  const query=String(filters.query||'').trim().toLowerCase();
  scheduleLookup(query);
- return {pages,page,entry,request,summary,query};
+ return {pages,page,entry,request,summary,query,state};
 }
 function preloadView(page,detail,filters){
  if(!liveClient)return;
@@ -629,8 +637,7 @@ function preloadView(page,detail,filters){
  else liveState.detail=idle();
 }
 function renderLiveList(filters={}){
- const {pages,page,entry,request,summary,query}=loadListView(filters);
- const state=filters.state||'all';
+ const {pages,page,entry,request,summary,query,state}=loadListView(filters);
  const waiting=request.status==='loading'||summary.status==='loading';
  const failed=request.status==='error'&&summary.status==='error';
  const action=waiting?'<span class="inv-request-badge" role="status">'+overviewGlyph('loading')+'正在读取</span>':
@@ -640,12 +647,13 @@ function renderLiveList(filters={}){
  const rows=request.data?.rows.slice(offset,offset+visibleRows)||[];
  const clearQuery=filters.query?'<button type="button" class="loc-clear-query" data-action="inventory-clear-query" aria-label="清空库位搜索">'+locationGlyph('clear')+'</button>':'';
  html+=invCard('查询库位','<div class="search inventory-search">'+locationGlyph('search')+'<input type="search" aria-label="搜索库位编码或 ID" data-search="inventory" value="'+esc(filters.query)+'" placeholder="搜索库位编码或 ID" autocomplete="off">'+clearQuery+'</div>'+(query?liveCandidates(query,rows):''),'','loc-search-card');
- html+='<section class="inv-card loc-page" data-read-state="'+request.status+'"><h2>本页库存</h2>';
- html+='<div class="inventory-filters" aria-label="本页库存状态">'+[['all','全部'],['occupied','有货'],['empty','空货位'],['unknown','待核验']].map(([v,t])=>'<button class="btn '+(state===v?'primary':'')+'" data-action="inventory-state" data-value="'+v+'">'+t+'</button>').join('')+'</div>';
+ html+='<section class="inv-card loc-page" data-read-state="'+request.status+'"><h2>库位列表</h2>';
+ html+='<div class="inventory-filters" aria-label="整仓库存状态">'+[['all','全部'],['occupied','有货'],['empty','空货位'],['unknown','待核验']].map(([v,t])=>'<button class="btn '+(state===v?'primary':'')+'" data-action="inventory-state" data-value="'+v+'">'+t+'</button>').join('')+'</div>';
  if(request.status==='ready'){
-  const matches=rows.filter(row=>(state==='all'||state===row.state)&&(!query||row.id===query||String(row.code||'').toLowerCase().includes(query)));
+  const matches=rows.filter(row=>!query||row.id===query||String(row.code||'').toLowerCase().includes(query));
   html+='<p class="loc-count">本页 '+num(rows.length)+' 个库位</p>';
-  html+='<div class="row-list">'+(matches.length?matches.map(r=>locationButton(r)).join(''):'<p>本页没有符合条件的库位。</p>')+'</div>';
+  const emptyText=query?'本页没有符合搜索条件的库位。':'整仓没有符合所选状态的库位。';
+  html+='<div class="row-list">'+(matches.length?matches.map(r=>locationButton(r)).join(''):'<p>'+emptyText+'</p>')+'</div>';
  }else if(request.status==='error'){
   html+=listFailure('page',request,!failed);
  }else{

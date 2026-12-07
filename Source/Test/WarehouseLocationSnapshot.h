@@ -22,7 +22,9 @@ struct FWarehouseLocationSnapshot
     FString SourceReadAtUtc;
     FString SourceMode, SourcePartition, Freshness, CompleteThrough;
     TArray<FWarehouseLocationStock> Locations;
-    TSharedPtr<FJsonObject> Page(const FString& Cursor, int32 Limit) const;
+    /** Filter the full warehouse before applying the cursor and page limit. */
+    TSharedPtr<FJsonObject> Page(const FString& Cursor, int32 Limit,
+        TOptional<EGHSInventoryState> StateFilter = {}) const;
     const FWarehouseLocationStock* FindByCode(const FString& Code) const;
     const FWarehouseLocationStock* FindById(const FString& Id) const;
 
@@ -33,6 +35,8 @@ struct FWarehouseLocationSnapshot
 private:
     friend struct FWarehouseLocationSnapshotBuilder;
     TArray<int32> PageOrder;
+    // Each location occurs in exactly one state index, in the same numeric ID order.
+    TArray<int32> StatePageOrder[3];
     TSharedPtr<FArchive> Backing;
     mutable FCriticalSection ReadLock;
     // Views point into immutable row strings and never own a second copy.

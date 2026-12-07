@@ -6,17 +6,20 @@ const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const source={mode:'api',sourceMode:'adb',readAt:'2030-01-02T01:00:00Z'};
 function inventoryApp(warehouseId,rows,lookup=[]){
  const app=boot({productionEntry:true,search:'?liveInventory=1&warehouseId='+warehouseId});
- const reads=[];
+ const reads=[],pageReads=[];
  app.window.twinReceive({equipment:[],facilities:[]});
  app.window.TwinInventory.setLiveClient({
   warehouseId,
   summary:async()=>({summary:{locationCount:rows.length},source}),
-  page:async()=>({rows,nextCursor:null,source}),
+  page:async(cursor,limit,options)=>{
+   const state=options.stateFilter||'all';pageReads.push({cursor,limit,state});
+   return {rows:rows.filter(row=>state==='all'||row.state===state),nextCursor:null,source};
+  },
   lookupLocations:async()=>lookup,
   detail:(id,options)=>new Promise((resolve,reject)=>reads.push({id,options,resolve,reject}))
  });
  app.window.twinNavigate('inventory');
- return {app,reads};
+ return {app,reads,pageReads};
 }
 function clickButton(app,action,id){
  const buttons=[...app.html().matchAll(/<button\b([^>]*)>/g)].map(match=>
@@ -69,9 +72,14 @@ test('rapid scene picks while collapsed read only the latest queued rack and reu
 for(const [warehouseId,code] of [['108','GHS-TMP-GA-01-03'],['66','MPR-TMP-03']]){
  test('filtered inventory row keeps its identity through loading, retry and empty detail in warehouse '+warehouseId,async()=>{
   const id='4100017';
-  const {app,reads}=inventoryApp(warehouseId,[{id,code,state:'empty',quantity:0,skuCount:4}]);
+  const {app,reads,pageReads}=inventoryApp(warehouseId,[{id,code,state:'empty',quantity:0,skuCount:4},
+   {id:'4100018',code:'OCCUPIED-OTHER',state:'occupied',quantity:5,skuCount:1}]);
   await tick();
   app.click({action:'inventory-state',value:'empty'});
+  assert.match(app.html(),/正在读取库位列表/);
+  await tick();
+  assert.deepEqual(pageReads,[{cursor:'0',limit:100,state:'all'},{cursor:'0',limit:100,state:'empty'}]);
+  assert.doesNotMatch(app.html(),/OCCUPIED-OTHER/);
   clickButton(app,'inventory-location',id);
   loading(app,id,code);
   await tick();assert.equal(reads.length,1);assert.equal(reads[0].id,id);
@@ -85,7 +93,7 @@ for(const [warehouseId,code] of [['108','GHS-TMP-GA-01-03'],['66','MPR-TMP-03']]
   reads[1].resolve(record(id,code,warehouseId,true));await tick();
   assert.match(app.html(),/空货位详情/);assert.doesNotMatch(app.html(),/loc-placeholder|场景匹配/);
   clickButton(app,'back');
-  assert.match(app.html(),/本页库存/);assert.ok(app.html().includes(code));
+  assert.match(app.html(),/库位列表/);assert.ok(app.html().includes(code));
   assert.equal(app.window.twinState.filters.inventory.state,'empty');
  });
 }

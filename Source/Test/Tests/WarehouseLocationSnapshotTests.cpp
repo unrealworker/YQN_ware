@@ -106,7 +106,129 @@ bool FWarehouseInventoryCacheTest::RunTest(const FString&)
             }
             AddInfo(FString::Printf(TEXT("warehouse=%s rows=%d cache_load_ms=%.1f three_pages_ms=%.1f cursor=%s"),
                 *Id,Fixture.Snapshot->Locations.Num(),(Loaded-Start)*1000,(FPlatformTime::Seconds()-Loaded)*1000,*Cursor));
+            int32 StateCounts[3]={0,0,0};
+            for (const auto& Location:Fixture.Snapshot->Locations)
+                ++StateCounts[static_cast<uint8>(Location.State)];
+            const double FilterStart=FPlatformTime::Seconds();
+            TSharedPtr<FJsonObject> OccupiedFirst;
+            for (const auto State:{EGHSInventoryState::Unknown,EGHSInventoryState::Empty,EGHSInventoryState::Occupied})
+            {
+                const auto Filtered=Fixture.Snapshot->Page(TEXT("0"),100,State);
+                if (!TestTrue(TEXT("Real cached filtered page readable"),Filtered.IsValid())) return false;
+                TestEqual(TEXT("Filter fills first page from the full cached warehouse"),
+                    Filtered->GetArrayField(TEXT("locations")).Num(),FMath::Min(100,StateCounts[static_cast<uint8>(State)]));
+                for (const auto& Value:Filtered->GetArrayField(TEXT("locations")))
+                {
+                    const auto* Match=Fixture.Snapshot->FindById(Value->AsObject()->GetStringField(TEXT("location_id")));
+                    if (!TestTrue(TEXT("Every cached filtered row matches the requested state"),Match && Match->State==State)) return false;
+                }
+                if (State==EGHSInventoryState::Occupied) OccupiedFirst=Filtered;
+            }
+            if (StateCounts[static_cast<uint8>(EGHSInventoryState::Occupied)]>100)
+            {
+                const FString OccupiedCursor=OccupiedFirst->GetStringField(TEXT("next_after_location_id"));
+                const auto OccupiedSecond=Fixture.Snapshot->Page(OccupiedCursor,100,EGHSInventoryState::Occupied);
+                if (!TestTrue(TEXT("Second occupied cached page readable"),OccupiedSecond.IsValid())) return false;
+                TestEqual(TEXT("Second occupied page fills remaining matches"),
+                    OccupiedSecond->GetArrayField(TEXT("locations")).Num(),
+                    FMath::Min(100,StateCounts[static_cast<uint8>(EGHSInventoryState::Occupied)]-100));
+                FString Previous=OccupiedCursor;
+                for (const auto& Value:OccupiedSecond->GetArrayField(TEXT("locations")))
+                {
+                    const FString LocationId=Value->AsObject()->GetStringField(TEXT("location_id"));
+                    const auto* Match=Fixture.Snapshot->FindById(LocationId);
+                    if (!TestTrue(TEXT("Occupied cached continuation advances in exact numeric ID order"),
+                        Match && Match->State==EGHSInventoryState::Occupied &&
+                        (LocationId.Len()>Previous.Len() || (LocationId.Len()==Previous.Len() && LocationId>Previous)))) return false;
+                    Previous=LocationId;
+                }
+            }
+            AddInfo(FString::Printf(TEXT("warehouse=%s occupied=%d empty=%d unknown=%d filtered_pages_ms=%.2f"),
+                *Id,StateCounts[static_cast<uint8>(EGHSInventoryState::Occupied)],StateCounts[static_cast<uint8>(EGHSInventoryState::Empty)],
+                StateCounts[static_cast<uint8>(EGHSInventoryState::Unknown)],(FPlatformTime::Seconds()-FilterStart)*1000));
         }
+    }
+    return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWarehouseInventoryFilteredPagesTest, "GHS.Inventory.Live.FilteredSnapshotPages",
+    GHSAutomationTests::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FWarehouseInventoryFilteredPagesTest::RunTest(const FString&)
+{
+    const FString Directory=FPaths::ProjectSavedDir()/TEXT("Automation/InventoryFilters")/FGuid::NewGuid().ToString();
+    IFileManager::Get().MakeDirectory(*Directory,true);
+    ON_SCOPE_EXIT { IFileManager::Get().DeleteDirectory(*Directory,false,true); };
+    // The first full unfiltered batch is empty. Occupied rows are sparse and
+    // deliberately unsorted; one ID cannot be represented exactly by JS numbers.
+    const auto Row=[](const FString& Id,const TCHAR* Quantity,int32 Count)
+    {
+        return FString::Printf(TEXT("{\"location_id\":\"%s\",\"location_code\":\"BIN-%s\",\"location_layer\":4,")
+            TEXT("\"inventory\":{\"quantity\":%s,\"inventory_record_count\":%d,\"sku_count\":0,\"available_quantity\":0,")
+            TEXT("\"freeze_quantity\":0,\"allocation_quantity\":0,\"wait_move_in_quantity\":0,\"wait_move_out_quantity\":0,")
+            TEXT("\"inventory_updated_at_utc8\":null}}"),*Id,*Id,Quantity,Count);
+    };
+    TArray<FString> Rows;
+    Rows.Add(Row(TEXT("9007199254740993"),TEXT("5"),1));
+    for (int32 I=1; I<=100; ++I) Rows.Add(Row(FString::FromInt(I),TEXT("0"),0));
+    Rows.Add(Row(TEXT("101"),TEXT("3"),1));
+    Rows.Add(Row(TEXT("102"),TEXT("0"),0));
+    Rows.Add(Row(TEXT("103"),TEXT("null"),1));
+    Rows.Add(Row(TEXT("104"),TEXT("7"),1));
+    // An empty row beyond the last occupied row must not create a phantom next page.
+    Rows.Add(Row(TEXT("9007199254740994"),TEXT("0"),0));
+    const auto Ids=[](const TSharedPtr<FJsonObject>& Page)
+    {
+        TArray<FString> Result;
+        if (Page) for (const auto& Value:Page->GetArrayField(TEXT("locations")))
+            Result.Add(Value->AsObject()->GetStringField(TEXT("location_id")));
+        return FString::Join(Result,TEXT(","));
+    };
+    for (const FString WarehouseId : {FString(TEXT("108")),FString(TEXT("66"))})
+    {
+        const FString WarehouseDirectory=Directory/WarehouseId;
+        IFileManager::Get().MakeDirectory(*WarehouseDirectory,true);
+        const FString Body=FString::Printf(TEXT("{\"warehouse_id\":\"%s\",\"source_read_at_utc\":\"2026-12-07T00:00:00Z\",")
+            TEXT("\"source_mode\":\"odps\",\"source_partition\":\"20261206\",\"freshness_status\":\"unverified\",")
+            TEXT("\"complete_through_utc\":null,\"locations\":[%s],\"next_after_location_id\":null}"),
+            *WarehouseId,*FString::Join(Rows,TEXT(",")));
+        if (!TestTrue(TEXT("Save full warehouse fixture"),FFileHelper::SaveStringToFile(Body,*(WarehouseDirectory/TEXT("1.snapshot")),
+            FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))) return false;
+        const auto Read=WarehouseLocationSnapshot::LoadCached(WarehouseDirectory,WarehouseId);
+        if (!TestTrue(TEXT("Load full warehouse fixture"),Read.Snapshot.IsValid())) return false;
+        const auto& Snapshot=Read.Snapshot;
+        auto All=Snapshot->Page(TEXT("0"),100);
+        auto First=Snapshot->Page(TEXT("0"),2,EGHSInventoryState::Occupied);
+        auto Last=Snapshot->Page(TEXT("104"),2,EGHSInventoryState::Occupied);
+        auto Exhausted=Snapshot->Page(TEXT("9007199254740993"),2,EGHSInventoryState::Occupied);
+        auto Unknown=Snapshot->Page(TEXT("0"),100,EGHSInventoryState::Unknown);
+        auto Empty=Snapshot->Page(TEXT("100"),100,EGHSInventoryState::Empty);
+        if (!TestTrue(TEXT("All filtered pages readable"),All && First && Last && Exhausted && Unknown && Empty)) return false;
+        TestEqual(TEXT("Unfiltered batch still includes first 100 locations"),All->GetArrayField(TEXT("locations")).Num(),100);
+        TestEqual(TEXT("All cursor is independent of the selected state"),All->GetStringField(TEXT("next_after_location_id")),FString(TEXT("100")));
+        TestEqual(TEXT("Occupied filter finds rows beyond the first unfiltered batch"),Ids(First),FString(TEXT("101,104")));
+        TestEqual(TEXT("Filtered continuation ends at the last matching row returned"),First->GetStringField(TEXT("next_after_location_id")),FString(TEXT("104")));
+        TestEqual(TEXT("Sparse next page retains exact 64-bit ID"),Ids(Last),FString(TEXT("9007199254740993")));
+        TestTrue(TEXT("Nonmatching tail does not create another occupied page"),Last->HasTypedField<EJson::Null>(TEXT("next_after_location_id")));
+        TestEqual(TEXT("Exhausted filter is empty"),Ids(Exhausted),FString());
+        TestTrue(TEXT("Exhausted filter has no continuation"),Exhausted->HasTypedField<EJson::Null>(TEXT("next_after_location_id")));
+        TestEqual(TEXT("Unknown is independently filtered across the warehouse"),Ids(Unknown),FString(TEXT("103")));
+        TestTrue(TEXT("One unknown row ends its result set"),Unknown->HasTypedField<EJson::Null>(TEXT("next_after_location_id")));
+        TestEqual(TEXT("Empty filter skips occupied and unknown rows"),Ids(Empty),FString(TEXT("102,9007199254740994")));
+        TestEqual(TEXT("Filtered page keeps warehouse identity"),First->GetStringField(TEXT("warehouse_id")),WarehouseId);
+        TestEqual(TEXT("Filtered page keeps source partition"),First->GetStringField(TEXT("source_partition")),FString(TEXT("20261206")));
+        TestEqual(TEXT("Raw detail fields survive filtering"),First->GetArrayField(TEXT("locations"))[0]->AsObject()->GetNumberField(TEXT("location_layer")),4.0);
+        TestEqual(TEXT("Returning to first filtered page is stable"),Ids(Snapshot->Page(TEXT("0"),2,EGHSInventoryState::Occupied)),Ids(First));
+        const FString NoOccupiedDirectory=WarehouseDirectory/TEXT("NoOccupied");
+        IFileManager::Get().MakeDirectory(*NoOccupiedDirectory,true);
+        const FString EmptyBody=Body.Replace(*FString::Join(Rows,TEXT(",")),*Row(TEXT("1"),TEXT("0"),0));
+        if (!TestTrue(TEXT("Save warehouse with no occupied locations"),FFileHelper::SaveStringToFile(EmptyBody,
+            *(NoOccupiedDirectory/TEXT("1.snapshot")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))) return false;
+        const auto EmptyRead=WarehouseLocationSnapshot::LoadCached(NoOccupiedDirectory,WarehouseId);
+        if (!TestTrue(TEXT("Load warehouse with no occupied locations"),EmptyRead.Snapshot.IsValid())) return false;
+        const auto NoMatches=EmptyRead.Snapshot->Page(TEXT("0"),100,EGHSInventoryState::Occupied);
+        if (!TestTrue(TEXT("No matches returns a valid page"),NoMatches.IsValid())) return false;
+        TestEqual(TEXT("Whole-warehouse no matches is genuinely empty"),NoMatches->GetArrayField(TEXT("locations")).Num(),0);
+        TestTrue(TEXT("No matches has no phantom continuation"),NoMatches->HasTypedField<EJson::Null>(TEXT("next_after_location_id")));
     }
     return true;
 }

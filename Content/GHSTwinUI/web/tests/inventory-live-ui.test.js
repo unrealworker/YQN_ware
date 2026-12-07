@@ -93,7 +93,7 @@ test('service availability and query readiness remain independent when a health 
  const b=ui.renderWarehouseInfo('healthReady',{parts:{healthLive:{error:'HTTP 503'},healthReady:{data:{status:'ok',query_source_ready:false,apollo_config_loaded:true}}}},source);
  assert.match(b,/HTTP 503/);assert.match(b,/未就绪/);assert.match(b,/已加载/);assert.doesNotMatch(b,/正常/);
 });
-test('cursor pages use live rows and preserve null codes; filters describe only the displayed page',async()=>{
+test('cursor pages use live rows and preserve null codes',async()=>{
  const cursors=[];
  const inventory=view({summary:async()=>summary,page:async(cursor,limit)=>{
   assert.equal(limit,100);cursors.push(cursor);
@@ -109,7 +109,61 @@ test('cursor pages use live rows and preserve null codes; filters describe only 
  const second=inventory.renderList({page:2});
  assert.match(second,/ADDED-TODAY/);assert.doesNotMatch(second,/data-id="91"/);
  assert.deepEqual(cursors,['0','91']);
- assert.match(inventory.renderList({page:2,state:'empty'}),/本页没有符合条件/);
+});
+
+test('warehouse state filtering restarts pagination before slicing twenty-row views',async()=>{
+ const rows=Array.from({length:225},(_,i)=>({id:String(i+1),code:'BIN-'+String(i+1).padStart(3,'0'),
+  state:i<100?'empty':i<224?'occupied':'unknown',quantity:i<100?0:i<224?5:null}));
+ const requests=[];
+ const inventory=view({summary:async()=>summary,page:async(cursor,limit,options)=>{
+  const state=options.stateFilter||'all';requests.push([state,cursor,limit]);
+  const matches=rows.filter(row=>(state==='all'||row.state===state)&&Number(row.id)>Number(cursor));
+  const batch=matches.slice(0,limit);
+  return {rows:batch,nextCursor:matches.length>limit?batch.at(-1).id:null,source};
+ }});
+ const draw=(state='all',page=1)=>inventory.renderList({state,page});
+ draw();await finish();assert.match(draw(),/BIN-001/);assert.doesNotMatch(draw(),/BIN-101/);
+ assert.match(draw('occupied',5),/正在读取库位列表/);await finish();
+ const first=draw('occupied');
+ assert.match(first,/库位列表/);assert.match(first,/整仓库存状态/);assert.match(first,/BIN-101/);assert.match(first,/BIN-120/);
+ assert.doesNotMatch(first,/BIN-001|BIN-121|本页没有符合条件/);
+ const fifth=draw('occupied',5);assert.match(fifth,/BIN-181/);assert.match(fifth,/BIN-200/);
+ assert.match(draw('occupied',6),/正在读取库位列表/);await finish();
+ assert.match(draw('occupied',6),/BIN-201/);assert.doesNotMatch(draw('occupied',6),/BIN-221/);
+ const last=draw('occupied',7);assert.match(last,/BIN-224/);assert.match(last,/data-value="8" disabled/);
+ draw('unknown',7);await finish();const unknown=draw('unknown');assert.match(unknown,/BIN-225/);assert.match(unknown,/第 1 页/);
+ draw('empty',7);await finish();assert.match(draw('empty'),/BIN-001/);assert.doesNotMatch(draw('empty'),/BIN-101/);
+ draw('occupied',7);await finish();assert.match(draw('occupied'),/BIN-101/);
+ draw();await finish();assert.match(draw(),/BIN-001/);
+ assert.deepEqual(requests,[['all','0',100],['occupied','0',100],['occupied','200',100],['unknown','0',100],['empty','0',100],['occupied','0',100],['all','0',100]]);
+});
+
+test('a late filtered batch cannot replace the current filter and empty is scoped to the warehouse',async()=>{
+ const occupied=pending(),calls=[];
+ const inventory=view({summary:async()=>summary,page:(cursor,limit,options)=>{
+  calls.push([options.stateFilter||'all',cursor]);
+  return options.stateFilter==='occupied'?occupied.promise:Promise.resolve({rows:[],nextCursor:null,source});
+ }});
+ inventory.renderList({state:'occupied'});await finish();
+ inventory.renderList({state:'empty'});await finish();
+ assert.match(inventory.renderList({state:'empty'}),/整仓没有符合所选状态的库位/);
+ occupied.resolve({rows:[{id:'99',code:'LATE-OCCUPIED',state:'occupied'}],nextCursor:'99',source});await finish();
+ const html=inventory.renderList({state:'empty'});
+ assert.doesNotMatch(html,/LATE-OCCUPIED/);assert.match(html,/data-value="2" disabled/);
+ assert.deepEqual(calls,[['occupied','0'],['empty','0']]);
+});
+
+test('refresh keeps the selected warehouse filter but discards its old cursor chain',async()=>{
+ const requests=[];let epoch=1;
+ const inventory=view({summary:async()=>summary,refreshOverview:async()=>{epoch++;return summary;},
+  page:async(cursor,limit,options)=>{
+   requests.push([epoch,options.stateFilter,cursor]);
+   return {rows:[{id:cursor==='0'?'91':'99',code:'FILTER-'+epoch,state:'occupied'}],nextCursor:cursor==='0'?'91':null,source};
+  }});
+ const draw=page=>inventory.renderList({state:'occupied',page});
+ draw(1);await finish();draw(1);draw(2);await finish();assert.match(draw(2),/FILTER-1/);
+ await inventory.refreshSummary();draw(2);await finish();assert.match(draw(1),/FILTER-2/);
+ assert.deepEqual(requests,[[1,'occupied','0'],[1,'occupied','91'],[2,'occupied','0']]);
 });
 test('revisiting a fresh page immediately restores its rows and a late page response cannot replace them',async()=>{
  const second=pending(),reads=[];

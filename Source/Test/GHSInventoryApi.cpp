@@ -36,6 +36,7 @@ struct FInventoryQuery
     FString LocationId;
     FString Cursor = TEXT("0");
     FString SourceMode, SourcePartition;
+    TOptional<EGHSInventoryState> StateFilter;
     int32 Limit = 100;
     FString DatasetId, ChunkId, JobId, OrderCode;
     FWarehouseJsonRequest Http;
@@ -62,6 +63,17 @@ FString InventoryPath(const FJsonObject& Command, FInventoryQuery& Query)
     }
     if (Query.Operation!=TEXT("page")) return {};
 
+    Query.StateFilter.Reset();
+    if (Command.HasField(TEXT("stateFilter")))
+    {
+        FString Filter;
+        if (!Command.HasTypedField<EJson::String>(TEXT("stateFilter")) ||
+            !Command.TryGetStringField(TEXT("stateFilter"),Filter)) return {};
+        if (Filter==TEXT("occupied")) Query.StateFilter=EGHSInventoryState::Occupied;
+        else if (Filter==TEXT("empty")) Query.StateFilter=EGHSInventoryState::Empty;
+        else if (Filter==TEXT("unknown")) Query.StateFilter=EGHSInventoryState::Unknown;
+        else if (Filter!=TEXT("all")) return {};
+    }
     double Limit = 100;
     if (Command.HasField(TEXT("limit")) &&
         (!Command.HasTypedField<EJson::Number>(TEXT("limit")) || !Command.TryGetNumberField(TEXT("limit"), Limit) ||
@@ -651,7 +663,7 @@ void FGHSInventoryApi::Request(const FJsonObject& Command)
             {
                 FWarehouseJsonHttpResult Response;
                 Response.Status=200;
-                Response.Data=Data->Page(Query.Cursor,Query.Limit);
+                Response.Data=Data->Page(Query.Cursor,Query.Limit,Query.StateFilter);
                 auto ResultEnvelope=ReadResponse(Id,Query,Response);
                 AsyncTask(ENamedThreads::GameThread,[Weak,Id,ResultEnvelope]
                 {
@@ -723,6 +735,22 @@ bool FGHSInventoryApiTest::RunTest(const FString&)
     FInventoryQuery Query;
     TestEqual(TEXT("First page is bounded and includes inventory"), RelativePath(Command, Query),
         FString(TEXT("/v1/warehouses/108/locations?include_inventory=true&limit=20")));
+    TestFalse(TEXT("Missing state filter retains all locations"),Query.StateFilter.IsSet());
+    for (const auto& Pair:TMap<FString,EGHSInventoryState>{{TEXT("occupied"),EGHSInventoryState::Occupied},
+        {TEXT("empty"),EGHSInventoryState::Empty},{TEXT("unknown"),EGHSInventoryState::Unknown}})
+    {
+        Command.SetStringField(TEXT("stateFilter"),Pair.Key);
+        TestEqual(TEXT("State filter is handled locally, not invented in the upstream route"),RelativePath(Command,Query),
+            FString(TEXT("/v1/warehouses/108/locations?include_inventory=true&limit=20")));
+        TestTrue(TEXT("Selected stock state reaches the snapshot reader"),Query.StateFilter.IsSet() && Query.StateFilter.GetValue()==Pair.Value);
+    }
+    Command.SetStringField(TEXT("stateFilter"),TEXT("all"));
+    TestFalse(TEXT("Explicit all clears a prior filter"),RelativePath(Command,Query).IsEmpty() || Query.StateFilter.IsSet());
+    Command.SetStringField(TEXT("stateFilter"),TEXT("unsupported"));
+    TestTrue(TEXT("Unsupported filter rejected"),RelativePath(Command,Query).IsEmpty());
+    Command.SetNumberField(TEXT("stateFilter"),1);
+    TestTrue(TEXT("Non-string filter rejected"),RelativePath(Command,Query).IsEmpty());
+    Command.RemoveField(TEXT("stateFilter"));
     Command.SetStringField(TEXT("cursor"), TEXT("9007199254740993"));
     TestTrue(TEXT("Cursor retains integer precision"), RelativePath(Command, Query).EndsWith(TEXT("&after_location_id=9007199254740993")));
     Command.SetNumberField(TEXT("limit"), -1);

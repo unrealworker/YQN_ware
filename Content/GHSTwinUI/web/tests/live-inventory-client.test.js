@@ -67,6 +67,14 @@ test('page validates cursor progression, row counts and inclusion of inventory',
   assert.equal(parse(command,{...page,locations:[],next_after_location_id:null}).rows.length,0);
 });
 
+test('filtered pages reject a response from the unfiltered inventory stream',()=>{
+ const command={operation:'page',cursor:'0',limit:20,stateFilter:'empty'};
+ const data={...common,locations:[{...row,inventory:stats}],next_after_location_id:null};
+ assert.throws(()=>parse(command,data),/invalid_inventory_response/);
+ assert.equal(parse({...command,stateFilter:'occupied'},data).rows.length,1);
+ assert.equal(parse({...command,stateFilter:'unknown'},{...data,locations:[{...row,inventory:{...stats,quantity:null}}]}).rows[0].state,'unknown');
+});
+
 function harness(warehouseId,store) {
   let clock = 0, serial = 0;
   const timers = new Map(), sent = [];
@@ -89,6 +97,32 @@ function harness(warehouseId,store) {
   }
   return {client,sent,advance,reply,primeSource};
 }
+
+test('page requests isolate each warehouse state cache and continuation source',async()=>{
+ const {client,sent,reply}=harness();
+ const page=(partition,q)=>({...common,source_mode:'odps',source_partition:partition,
+  locations:[{...row,location_id:'10',inventory:{...stats,quantity:q}}],next_after_location_id:'10'});
+ const all=client.page('0',20);reply(page('20261201',8));const allData=await all;
+ const occupied=client.page('0',20,{stateFilter:'occupied'});
+ assert.equal(sent.at(-1).stateFilter,'occupied');reply(page('20261202',8));const occupiedData=await occupied;
+ const empty=client.page('0',20,{stateFilter:'empty'});
+ assert.equal(sent.at(-1).stateFilter,'empty');reply(page('20261203',0));const emptyData=await empty;
+ assert.equal(client.cachedPage('0',20),allData);
+ assert.equal(client.cachedPage('0',20,{stateFilter:'all'}),allData);
+ assert.equal(client.cachedPage('0',20,{stateFilter:'occupied'}),occupiedData);
+ assert.equal(client.cachedPage('0',20,{stateFilter:'empty'}),emptyData);
+ assert.equal(client.cachedPage('0',20,{stateFilter:'unknown'}),undefined);
+ for(const [stateFilter,sourcePartition] of [['all','20261201'],['occupied','20261202'],['empty','20261203']]){
+  const next=client.page('10',20,{stateFilter});
+  assert.equal(sent.at(-1).sourcePartition,sourcePartition);
+  assert.equal(sent.at(-1).stateFilter,stateFilter==='all'?undefined:stateFilter);
+  reply({...common,source_mode:'odps',source_partition:sourcePartition,locations:[],next_after_location_id:null});await next;
+ }
+ const before=sent.length;
+ await assert.rejects(client.page('10',20,{stateFilter:'unknown'}),/unknown_location_cursor/);
+ for(const stateFilter of ['bad',null,12])await assert.rejects(client.page('0',20,{stateFilter}),/invalid_location_state/);
+ assert.equal(sent.length,before);
+});
 
 test('MPR pins WMS, scene sync and code lookups to warehouse 66 and rejects foreign data',async()=>{
  const {client,sent,advance,reply}=harness('66');
