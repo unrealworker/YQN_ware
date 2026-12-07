@@ -18,7 +18,8 @@ return clamp(1.15/max(width,.001),1, min(7,1+45/w));
 """
 
 
-def build(source,destination,channel,version,owner):
+def build(source,destination,channel,version,owner,
+          road_source='/Game/GHSZcoolSmartFactory/Park/Materials/M_GHSPark_ContextRoads'):
     saved=LIB.does_asset_exist(destination)
     mat=LIB.load_asset(destination) if saved else LIB.duplicate_asset(source,destination)
     if saved and LIB.get_metadata_tag(mat,owner)==version:
@@ -57,7 +58,7 @@ def build(source,destination,channel,version,owner):
     mat.set_editor_property('max_world_position_offset_displacement',45.)
     interp=node(unreal.MaterialExpressionVertexInterpolator)
     connect(current,interp,'')
-    road=LIB.load_asset('/Game/GHSZcoolSmartFactory/Park/Materials/M_GHSPark_ContextRoads')
+    road=LIB.load_asset(road_source)
     tint=ML.get_material_default_vector_parameter_value(road,'SurfaceTint')
     base=node(unreal.MaterialExpressionConstant3Vector,constant=tint)
     paint=ML.get_material_property_input_node(mat,unreal.MaterialProperty.MP_BASE_COLOR)

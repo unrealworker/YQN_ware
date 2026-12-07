@@ -10,10 +10,12 @@
 #include "Serialization/JsonSerializer.h"
 #include "StaticMeshAttributes.h"
 #include "StaticMeshResources.h"
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#endif
 
 namespace
 {
-const FName RibbonSlot(TEXT("GHSRoadRibbon"));
 // Render LOD0 and its source share float coordinates. The smallest marked segments are 0.018 cm long.
 constexpr float PositionToleranceCm = 0.002f;
 
@@ -80,10 +82,43 @@ bool MatchCorners(const FVector3f (&Actual)[3], const FRibbonTriangle& Expected,
     }
     return true;
 }
+
+int32 SelectParkingMatch(const FVector3f (&Points)[3], const TArray<FRibbonTriangle>& Manifest,
+    TArray<int32> Matches, const TSet<int32>& Found, FVector2f (&Offsets)[3], FString& Error)
+{
+    Matches.Sort();
+    int32 Chosen = INDEX_NONE;
+    bool bHaveOffsets = false;
+    for (const int32 Index : Matches)
+    {
+        int32 Order[3];
+        if (!MatchCorners(Points, Manifest[Index], Order))
+        {
+            Error = TEXT("Unstable parking match.");
+            return INDEX_NONE;
+        }
+        for (int32 I = 0; I < 3; ++I)
+        {
+            const FVector2f Offset = Manifest[Index].Offsets[Order[I]];
+            if (bHaveOffsets && !Offsets[I].Equals(Offset, KINDA_SMALL_NUMBER))
+            {
+                Error = TEXT("Coincident parking faces disagree on width offsets.");
+                return INDEX_NONE;
+            }
+            Offsets[I] = Offset;
+        }
+        bHaveOffsets = true;
+        if (Chosen == INDEX_NONE && !Found.Contains(Index)) Chosen = Index;
+    }
+    if (Chosen == INDEX_NONE) Error = TEXT("More parking faces than the source manifest.");
+    return Chosen;
+}
 }
 
-bool UGHSRoadMarkingEditorLibrary::ApplyRoadRibbonUV(UStaticMesh* Mesh, const FString& ManifestPath,
-                                                     UMaterialInterface* Material, int32 UVChannel)
+namespace
+{
+bool ApplyRibbonUV(UStaticMesh* Mesh, const FString& ManifestPath, UMaterialInterface* Material,
+                   int32 UVChannel, FName RibbonSlot, bool bAllowCoincidentFaces)
 {
     if (!Mesh || !Material || UVChannel < 1 || UVChannel >= MAX_STATIC_TEXCOORDS ||
         Mesh->GetNumSourceModels() < 1)
@@ -135,6 +170,7 @@ bool UGHSRoadMarkingEditorLibrary::ApplyRoadRibbonUV(UStaticMesh* Mesh, const FS
             Points[I] = Positions[Description->GetVertexInstanceVertex(Corners[I])] * FVector3f(Settings.BuildScale3D);
         }
         const int32 X = Bucket(Points);
+        TArray<int32> CoincidentMatches;
         for (int32 Key = X - 1; Key <= X + 1; ++Key)
         {
             for (auto It = Candidates.CreateConstKeyIterator(Key); It; ++It)
@@ -142,6 +178,11 @@ bool UGHSRoadMarkingEditorLibrary::ApplyRoadRibbonUV(UStaticMesh* Mesh, const FS
                 const int32 Index = It.Value();
                 int32 Order[3];
                 if (!MatchCorners(Points, Manifest[Index], Order)) continue;
+                if (bAllowCoincidentFaces)
+                {
+                    CoincidentMatches.Add(Index);
+                    continue;
+                }
                 if (Found.Contains(Index) || RibbonFaces.Contains(Face))
                 {
                     return Fail(Mesh, TEXT("Overlapping or duplicate target triangle."));
@@ -159,6 +200,25 @@ bool UGHSRoadMarkingEditorLibrary::ApplyRoadRibbonUV(UStaticMesh* Mesh, const FS
                     }
                     Offsets.Add(Corners[I], Offset);
                 }
+            }
+        }
+        if (bAllowCoincidentFaces && !CoincidentMatches.IsEmpty())
+        {
+            // Deterministic one-to-one matching keeps every original coincident face.
+            // Merely ignoring duplicates would silently accept missing or extra geometry.
+            FVector2f ExpectedOffsets[3];
+            FString Error;
+            const int32 Chosen = SelectParkingMatch(Points, Manifest, MoveTemp(CoincidentMatches), Found, ExpectedOffsets, Error);
+            if (Chosen == INDEX_NONE) return Fail(Mesh, Error);
+            Found.Add(Chosen);
+            RibbonFaces.Add(Face);
+            RibbonPolygons.Add(Description->GetTrianglePolygon(Face));
+            for (int32 I = 0; I < 3; ++I)
+            {
+                const FVector2f* Previous = Offsets.Find(Corners[I]);
+                if (Previous && !Previous->Equals(ExpectedOffsets[I], KINDA_SMALL_NUMBER))
+                    return Fail(Mesh, TEXT("Inconsistent parking offsets at a shared corner."));
+                Offsets.Add(Corners[I], ExpectedOffsets[I]);
             }
         }
     }
@@ -202,4 +262,57 @@ bool UGHSRoadMarkingEditorLibrary::ApplyRoadRibbonUV(UStaticMesh* Mesh, const FS
            *Mesh->GetName(), Found.Num(), SourceTriangles, UVChannel);
     return true;
 }
+}
+
+bool UGHSRoadMarkingEditorLibrary::ApplyRoadRibbonUV(UStaticMesh* Mesh, const FString& ManifestPath,
+                                                     UMaterialInterface* Material, int32 UVChannel)
+{
+    return ApplyRibbonUV(Mesh, ManifestPath, Material, UVChannel, FName(TEXT("GHSRoadRibbon")), false);
+}
+
+bool UGHSRoadMarkingEditorLibrary::ApplyParkingRibbonUV(UStaticMesh* Mesh, const FString& ManifestPath,
+                                                        UMaterialInterface* Material, int32 UVChannel)
+{
+    return ApplyRibbonUV(Mesh, ManifestPath, Material, UVChannel, FName(TEXT("GHSParkingRibbon")), true);
+}
+#if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGHSParkingRibbonMatchingTest, "GHS.Rendering.ParkingRibbonMatching",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FGHSParkingRibbonMatchingTest::RunTest(const FString&)
+{
+    FRibbonTriangle Triangle;
+    Triangle.Points[0] = FVector3f(0, -4.75f, 4.7f);
+    Triangle.Points[1] = FVector3f(0, 4.75f, 4.7f);
+    Triangle.Points[2] = FVector3f(515, 4.75f, 4.7f);
+    for (int32 I = 0; I < 3; ++I) Triangle.Offsets[I] = FVector2f(0, Triangle.Points[I].Y);
+    TArray<FRibbonTriangle> Manifest{Triangle, Triangle};
+    const TArray<int32> Matches{1, 0};
+    TSet<int32> Found;
+    FVector2f Offsets[3];
+    FString Error;
+    TestEqual(TEXT("Coincident candidates are chosen deterministically"),
+        SelectParkingMatch(Triangle.Points, Manifest, Matches, Found, Offsets, Error), 0);
+    Found.Add(0);
+    TestEqual(TEXT("Second authored coincident face consumes the second candidate"),
+        SelectParkingMatch(Triangle.Points, Manifest, Matches, Found, Offsets, Error), 1);
+    Found.Add(1);
+    TestEqual(TEXT("An unexpected extra face is rejected"),
+        SelectParkingMatch(Triangle.Points, Manifest, Matches, Found, Offsets, Error), INDEX_NONE);
+    TestFalse(TEXT("Extra-face rejection explains the mismatch"), Error.IsEmpty());
+    Found.Empty();
+    Manifest[1].Offsets[0].X = 1;
+    TestEqual(TEXT("Coincident faces cannot disagree on edge expansion"),
+        SelectParkingMatch(Triangle.Points, Manifest, Matches, Found, Offsets, Error), INDEX_NONE);
+    Manifest[1] = Triangle;
+    Swap(Manifest[1].Points[0], Manifest[1].Points[2]);
+    Swap(Manifest[1].Offsets[0], Manifest[1].Offsets[2]);
+    Found.Add(0);
+    TestEqual(TEXT("Corner order changes retain the same physical offsets"),
+        SelectParkingMatch(Triangle.Points, Manifest, Matches, Found, Offsets, Error), 1);
+    for (int32 I = 0; I < 3; ++I)
+        TestTrue(TEXT("Physical width stays equal to source"), Offsets[I].Equals(Triangle.Offsets[I], KINDA_SMALL_NUMBER));
+    return true;
+}
+#endif
 #endif
