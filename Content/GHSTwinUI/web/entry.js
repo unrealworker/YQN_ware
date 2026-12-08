@@ -59,7 +59,7 @@
     const address=String(row.address||'').replace(/,\s*USA$/i,'');
     return '<div class="card-reveal"><button class="warehouse-card" type="button" data-enter="'+escape(row.id)+'" aria-label="进入'+name+'">'+
       '<span class="card-photo">'+(image?'<img src="'+escape(image)+'" alt="'+name+'场景预览" decoding="async">':'')+'</span>'+
-      '<span class="card-title">'+name+'</span><span class="card-city">'+escape(row.cityShort||row.city)+'</span>'+
+      '<span class="card-info"><span class="card-title">'+name+'</span><span class="card-city">'+escape(row.cityShort||row.city)+'</span></span>'+
       '<span class="card-footer"><span class="card-address">'+icon('location-icon')+escape(address)+'</span>'+
       '<span class="card-cta"><span class="card-status-label">进入仓库</span><svg class="card-arrow" aria-hidden="true"><use href="#arrow-icon"/></svg><i class="spinner card-spinner" aria-hidden="true"></i></span></span></button></div>';
   }
