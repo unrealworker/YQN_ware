@@ -44,12 +44,12 @@
       "map": "/Game/Maps/MPR_CAD_Warehouse_B50B57",
       "thumbnail": "assets/mpr-warehouse-overview.png",
       "entryCamera": {
-        "x": 9410.439688,
-        "y": 3040.512713,
+        "x": 921.560869,
+        "y": 4840.472902,
         "z": 0,
-        "distance": 58029.207224,
-        "pitch": -40.561438,
-        "yaw": -112.838687
+        "distance": 45102.908583,
+        "pitch": -48.531576,
+        "yaw": -113.809800
       },
       "inventory": null,
       "occupancy": null,
