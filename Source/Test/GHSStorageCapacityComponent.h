@@ -102,7 +102,6 @@ private:
     TFuture<TSharedRef<FGHSSceneStockDelta>> SnapshotDiff;
     TMap<FString,EGHSInventoryState> SnapshotZoneStates;
     TFunction<void(int32)> SnapshotCompletion;
-    int32 NextSnapshotChange=0,NextZonePallet=0;
     FDateTime LatestSnapshotRead;
     TArray<FGroup> Groups;
     void InstallRackJoints(const TMap<FString,TSharedPtr<FJsonObject>>& CadGroups);

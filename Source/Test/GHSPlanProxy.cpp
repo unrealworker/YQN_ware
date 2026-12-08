@@ -58,6 +58,27 @@ namespace
         return Swapped;
     }
 
+    // MPR draws stock in separate instances. Its shelf and floor meshes reuse
+    // the original material slots and do not require the GHS inventory shader.
+    FSoftObjectPath MPRTopMesh(const FHISM& Component)
+    {
+        const UStaticMesh* Mesh = Component.GetStaticMesh();
+        if (!Mesh) return {};
+        const FString Package = Mesh->GetOutermost()->GetName();
+        const bool IsRack = Package.StartsWith(TEXT("/Game/MPRWarehouse/InteriorCAD20261112/Meshes/SM_MPR_CADRack_"));
+        const bool IsFloor = Component.ComponentHasTag(TEXT("MPRInventoryFloor")) &&
+            Package == TEXT("/Game/GHSZcoolSmartFactory/DoublePallet/Meshes/SM_GHS_Presentation_CargoLow");
+        if (!IsRack && !IsFloor) return {};
+        return AssetPath(TEXT("/Game/MPRWarehouse/Inventory/Plan/") + Mesh->GetName());
+    }
+
+    struct FMPRMeshSwap
+    {
+        TStrongObjectPtr<UStaticMesh> Original;
+        TWeakObjectPtr<UStaticMesh> Applied;
+        FSoftObjectPath Destination;
+    };
+
     struct FBinding
     {
         TStrongObjectPtr<UStaticMesh> Original;
@@ -150,6 +171,8 @@ struct FGHSPlanProxy::FState
     TSet<TWeakObjectPtr<FHISM>> Candidates;
     TMap<TWeakObjectPtr<AActor>, int32> OwnerComponentCounts;
     TMap<TWeakObjectPtr<FHISM>, FBinding> Bindings;
+    TMap<FSoftObjectPath, TSharedPtr<FStreamableHandle>> MPRLoads;
+    TMap<TWeakObjectPtr<FHISM>, FMPRMeshSwap> MPRSwaps;
     TArray<TWeakObjectPtr<AActor>> NewActors;
     FDelegateHandle LevelHandle, SpawnHandle;
     bool Rescan = true;
@@ -206,6 +229,19 @@ struct FGHSPlanProxy::FState
         if (!IsValid(Actor)) return;
         TInlineComponentArray<FHISM*> Components(Actor);
         for (FHISM* Component : Components)
+        {
+            if (!MPRSwaps.Contains(Component))
+            {
+                const FSoftObjectPath TopMesh = MPRTopMesh(*Component);
+                if (TopMesh.IsValid())
+                {
+                    if (!MPRLoads.Contains(TopMesh))
+                        MPRLoads.Add(TopMesh, UAssetManager::GetStreamableManager().RequestAsyncLoad(TopMesh));
+                    auto& Swap = MPRSwaps.Add(Component);
+                    Swap.Original.Reset(Component->GetStaticMesh());
+                    Swap.Destination = TopMesh;
+                }
+            }
             // Before inventory startup the rack may still use the same-named
             // capacity mesh. Prepare waits for the exact manifest package.
             if (Component->GetStaticMesh() && SourceNames.Contains(Component->GetStaticMesh()->GetFName()))
@@ -213,6 +249,20 @@ struct FGHSPlanProxy::FState
                 Candidates.Add(Component);
                 OwnerComponentCounts.Add(Actor, Actor->GetComponents().Num());
             }
+        }
+    }
+
+    void UpdateMPRMeshes()
+    {
+        for (auto It = MPRSwaps.CreateIterator(); It; ++It)
+        {
+            auto* Component = It.Key().Get();
+            auto& Swap = It.Value();
+            if (!Component) { It.RemoveCurrent(); continue; }
+            if (Swap.Applied.IsValid() || !Component->IsRegistered() || Component->GetStaticMesh()!=Swap.Original.Get()) continue;
+            if (auto* Mesh = Cast<UStaticMesh>(Swap.Destination.ResolveObject()); Mesh && !Mesh->IsCompiling())
+                if (SwapMesh(*Component, Mesh)) Swap.Applied = Mesh;
+        }
     }
 
     bool Prepare(FHISM& Component, FBinding& Binding) const
@@ -281,6 +331,11 @@ FGHSPlanProxy::~FGHSPlanProxy()
     }
     for (auto& Entry : State->Bindings)
         if (auto* Component = Entry.Key.Get()) Entry.Value.Restore(*Component);
+    for (auto& Entry : State->MPRSwaps)
+        if (auto* Component = Entry.Key.Get(); Component && IsValid(Component->GetOwner()) &&
+            !Component->GetOwner()->IsActorBeingDestroyed() && Entry.Value.Applied.IsValid() &&
+            Component->GetStaticMesh()==Entry.Value.Applied.Get())
+            SwapMesh(*Component, Entry.Value.Original.Get());
 }
 
 void FGHSPlanProxy::Update(float CmPerPixel, float Near, float Far, float DeltaSeconds)
@@ -311,6 +366,7 @@ void FGHSPlanProxy::Update(float CmPerPixel, float Near, float Far, float DeltaS
         }
         for (const auto& Actor : S.NewActors) S.Inspect(Actor.Get());
         S.NewActors.Reset();
+        S.UpdateMPRMeshes();
         for (auto It = S.Candidates.CreateIterator(); It; ++It)
         {
             FHISM* Component = It->Get();
@@ -343,8 +399,11 @@ FString FGHSPlanProxy::Report() const
         }
         Weight = FMath::Max(Weight, Entry.Value.Weight);
     }
-    return FString::Printf(TEXT("{\"active\":true,\"status\":\"%s\",\"cmPerPixel\":%.4f,\"target\":%.4f,\"weight\":%.4f,\"candidates\":%d,\"near\":%d,\"blend\":%d,\"simple\":%d,\"switches\":%d}"),
-        *State->Status, State->Scale, State->Target, Weight, State->Candidates.Num(), Near, Blend, Simple, State->Switches);
+    int32 MPRSingleLayer = 0;
+    for (const auto& Entry : State->MPRSwaps)
+        if (Entry.Key.IsValid() && Entry.Value.Applied.IsValid()) ++MPRSingleLayer;
+    return FString::Printf(TEXT("{\"active\":true,\"status\":\"%s\",\"cmPerPixel\":%.4f,\"target\":%.4f,\"weight\":%.4f,\"candidates\":%d,\"near\":%d,\"blend\":%d,\"simple\":%d,\"switches\":%d,\"mprSingleLayer\":%d}"),
+        *State->Status, State->Scale, State->Target, Weight, State->Candidates.Num(), Near, Blend, Simple, State->Switches, MPRSingleLayer);
 }
 
 #if WITH_DEV_AUTOMATION_TESTS

@@ -1,6 +1,7 @@
 #include "MPRRackInventory.h"
 #include "GHSTwinSceneData.h"
 #include "WarehouseLocationSnapshot.h"
+#include "WarehouseInventoryFrameSlice.h"
 #include "Async/Async.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Dom/JsonObject.h"
@@ -22,7 +23,7 @@ struct FSlot
 {
     FString Id,Code,Area;
     FVector Center,Size;
-    int32 Level=0,Column=0,MeshIndex=INDEX_NONE;
+    int32 Level=0,Column=0,MeshIndex=INDEX_NONE,PlanColumn=INDEX_NONE;
 };
 struct FRack
 {
@@ -32,6 +33,8 @@ struct FRack
     double Yaw=0;
     TArray<FSlot> Slots;
     FBox LocalBounds{ForceInit};
+    FBox PlanBounds{ForceInit};
+    TArray<double> TopBases;
     FString Rows[2],Area;
     TMap<int32,FString> AreaOverrides;
     int32 First=0;
@@ -125,24 +128,26 @@ struct FMPRRackInventory::FDefinitions
             }
             Rack.Mesh=FName(*Mesh);
             Rack.LocalBounds=Bounds;
+            Rack.PlanBounds=Bounds;
             AddRack(MoveTemp(Rack));
         }
         return true;
     }
 
-    void SlotGeometry(const FRack& Rack,int32 Index,FVector& Center,FVector& Size,int32& Level,int32& Column) const
+    void SlotGeometry(const FRack& Rack,int32 Index,FVector& Center,FVector& Size,int32& Level,int32& Column,bool bProject=false) const
     {
         if (!Rack.IsBin())
         {
             const auto& Slot=Rack.Slots[Index];
             Center=Slot.Center; Size=Slot.Size; Level=Slot.Level; Column=Slot.Column;
+            if (bProject) Center.Z=Rack.TopBases[Slot.PlanColumn]+Size.Z*.5;
             return;
         }
         const int32 Side=Index/(9*Levels.Num());
         const int32 X=(Index/Levels.Num())%9;
         Level=Index%Levels.Num()+1;
         Column=X+1;
-        Center=FVector((4-X)*Pitch,(Side-.5)*BinSize.Y,Levels[Level-1]);
+        Center=FVector((4-X)*Pitch,(Side-.5)*BinSize.Y,bProject?Levels.Last():Levels[Level-1]);
         Size=BinSize;
     }
 
@@ -155,12 +160,21 @@ struct FMPRRackInventory::FDefinitions
             const FRack& Rack=Racks[R];
             auto& Match=Result[R];
             Match.StockRows.Init(INDEX_NONE,Rack.IsBin()?2*9*Levels.Num():Rack.Slots.Num());
+            // Keep a single WMS identity per physical XY column. Occupied rows
+            // win over empty ones even when a higher layer is empty.
+            TArray<int32,TInlineAllocator<18>> Top;
+            Top.Init(INDEX_NONE,Rack.IsBin()?18:Rack.TopBases.Num());
             auto Add=[&](int32 SlotIndex,const FWarehouseLocationStock* Stock)
             {
                 ++Match.Mapped;
                 Match.StockRows[SlotIndex]=int32(Stock-Snapshot.Locations.GetData());
-                if (Stock->State!=EGHSInventoryState::Occupied) return;
-                Match.Slots.Add(SlotIndex);
+                const bool bOccupied=Stock->State==EGHSInventoryState::Occupied;
+                if (bOccupied) Match.Slots.Add(SlotIndex);
+                int32& Current=Top[Rack.IsBin()?SlotIndex/Levels.Num():Rack.Slots[SlotIndex].PlanColumn];
+                if (Current==INDEX_NONE) { Current=SlotIndex; return; }
+                const bool bCurrentOccupied=Snapshot.Locations[Match.StockRows[Current]].State==EGHSInventoryState::Occupied;
+                const bool bHigher=Rack.IsBin()?SlotIndex>Current:Rack.Slots[SlotIndex].Center.Z>Rack.Slots[Current].Center.Z;
+                if (bOccupied!=bCurrentOccupied ? bOccupied : bHigher) Current=SlotIndex;
             };
             if (Rack.IsBin())
             {
@@ -184,6 +198,13 @@ struct FMPRRackInventory::FDefinitions
                     const auto* Stock=Snapshot.FindById(Slot.Id);
                     if (Stock && Stock->Code==Slot.Code && Stock->AreaId==Slot.Area && Snapshot.FindByCode(Slot.Code)==Stock) Add(I,Stock);
                 }
+            }
+            for (int32 Index : Top)
+            {
+                if (Index==INDEX_NONE) continue;
+                Match.PlanPickSlots.Add(Index);
+                if (Snapshot.Locations[Match.StockRows[Index]].State==EGHSInventoryState::Occupied)
+                    Match.PlanSlots.Add(Index);
             }
         }
         return Result;
@@ -216,6 +237,7 @@ struct FMPRRackInventory::FDefinitions
                 !Row->TryGetArrayField(TEXT("slots"),Slots) || Slots->IsEmpty()) return {};
             Rack.Mesh=FName(*Mesh);
             CadIds.Add(Rack.Cad);
+            TMap<FIntPoint,int32> PhysicalColumns;
             for (const auto& Entry : *Slots)
             {
                 auto Slot=Entry->AsObject();
@@ -236,8 +258,20 @@ struct FMPRRackInventory::FDefinitions
                     MeshIndex=Result->CargoPaths.Emplace(TEXT("/Game/MPRWarehouse/Inventory/")+Name+TEXT(".")+Name);
                 }
                 Item.MeshIndex=MeshIndex;
+                const FIntPoint XY(FMath::RoundToInt(Item.Center.X*100.),FMath::RoundToInt(Item.Center.Y*100.));
+                int32& PlanColumn=PhysicalColumns.FindOrAdd(XY,INDEX_NONE);
+                const double Base=Item.Center.Z-Item.Size.Z*.5;
+                if (PlanColumn==INDEX_NONE) PlanColumn=Rack.TopBases.Add(Base);
+                else Rack.TopBases[PlanColumn]=FMath::Max(Rack.TopBases[PlanColumn],Base);
+                Item.PlanColumn=PlanColumn;
                 Rack.LocalBounds+=FBox::BuildAABB(Item.Center,Item.Size*.5);
                 Rack.Slots.Add(MoveTemp(Item));
+            }
+            for (const FSlot& Slot : Rack.Slots)
+            {
+                FVector Center=Slot.Center;
+                Center.Z=Rack.TopBases[Slot.PlanColumn]+Slot.Size.Z*.5;
+                Rack.PlanBounds+=FBox::BuildAABB(Center,Slot.Size*.5);
             }
             Result->AddRack(MoveTemp(Rack));
         }
@@ -268,6 +302,7 @@ void FMPRRackInventory::Queue(TSharedPtr<const FWarehouseLocationSnapshot> Snaps
     MaxApplyMs=0;
     Supports.Reset();
     NextLevel=NextActor=NextComponent=NextInstance=NextRack=0;
+    RackSlice=0;
     for (auto& Rack : Placed) Rack.Found=Rack.Ambiguous=false;
 }
 void FMPRRackInventory::BindInstance(UInstancedStaticMeshComponent* Support,int32 Index)
@@ -289,17 +324,21 @@ void FMPRRackInventory::BindInstance(UInstancedStaticMeshComponent* Support,int3
         Target.Pose=Pose;
     }
 }
-void FMPRRackInventory::ApplyRack(int32 Index,TConstArrayView<UStaticMesh*> Meshes)
+void FMPRRackInventory::AcceptRack(int32 Index)
 {
-    const auto& Source=Definitions->Racks[Index];
     auto& Rack=Placed[Index];
     auto* Support=Rack.Support.Get();
     auto& Occupancy=Resolved[Index];
     if (!Support || !Rack.Found || Rack.Ambiguous) Occupancy={};
     Mapped+=Occupancy.Mapped;
     Occupied+=Occupancy.Slots.Num();
-    Rack.StockRows=MoveTemp(Occupancy.StockRows);
     Rack.DisplayedSnapshot=Occupancy.Mapped>0?Pending:nullptr;
+    Rack.Stock=MoveTemp(Occupancy);
+}
+bool FMPRRackInventory::BeginCargoUpdate(int32 Index,bool bSliced)
+{
+    auto& Rack=Placed[Index];
+    auto* Support=Rack.Support.Get();
     bool bNeedsRebuild=false;
     for (auto It=Rack.CargoByMesh.CreateIterator();It;++It)
     {
@@ -309,20 +348,57 @@ void FMPRRackInventory::ApplyRack(int32 Index,TConstArrayView<UStaticMesh*> Mesh
         It.RemoveCurrent();
         bNeedsRebuild=true;
     }
-    const bool bUnchanged=!bNeedsRebuild && Occupancy.Slots==Rack.OccupiedSlots;
-    Rack.OccupiedSlots=MoveTemp(Occupancy.Slots);
-    if (bUnchanged) return;
-    for (const auto& Pair : Rack.CargoByMesh) Pair.Value->ClearInstances();
-    if (Rack.OccupiedSlots.IsEmpty()) return;
+    const auto& Target=bPlanView?Rack.Stock.PlanSlots:Rack.Stock.Slots;
+    const bool bUnchanged=!bNeedsRebuild && Rack.bShowingPlan==bPlanView && Target==Rack.DrawnSlots;
+    Rack.bShowingPlan=bPlanView;
+    if (bUnchanged) return false;
+    bool bHasOld=false;
+    if (bSliced) PreviousInstanceCounts.Init(0,Definitions->CargoPaths.Num());
+    for (const auto& Pair : Rack.CargoByMesh)
+    {
+        const int32 OldCount=Pair.Value->GetInstanceCount();
+        bHasOld|=OldCount>0;
+        if (bSliced) PreviousInstanceCounts[Pair.Key]=OldCount;
+        else Pair.Value->ClearInstances();
+    }
+    Rack.DrawnSlots.Reset(Target.Num());
+    return Support && (!Target.IsEmpty() || bHasOld);
+}
+void FMPRRackInventory::RemoveOldSlice(int32 Index)
+{
+    const auto& Rack=Placed[Index];
+    for (const auto& Pair : Rack.CargoByMesh)
+    {
+        auto* Cargo=Pair.Value.Get();
+        const int32 OldCount=PreviousInstanceCounts[Pair.Key];
+        const int32 End=OldCount-WarehouseInventoryFrameSlice::Boundary(OldCount,RackSlice);
+        const int32 Start=OldCount-WarehouseInventoryFrameSlice::Boundary(OldCount,RackSlice+1);
+        if (!Cargo || End==Start) continue;
+        // Remove the tail of the old prefix. Any new instances from earlier
+        // slices already follow that prefix, for either swap or stable removal.
+        TArray<int32> Indices;
+        Indices.Reserve(End-Start);
+        for (int32 I=End-1; I>=Start; --I) Indices.Add(I);
+        Cargo->RemoveInstances(Indices,true);
+    }
+}
+void FMPRRackInventory::AddCargoRange(int32 Index,TConstArrayView<UStaticMesh*> Meshes,int32 Start,int32 End)
+{
+    auto& Rack=Placed[Index];
+    const auto& Source=Definitions->Racks[Index];
+    auto* Support=Rack.Support.Get();
+    if (!Support || End<=Start) return;
+    const auto& Target=Rack.bShowingPlan?Rack.Stock.PlanSlots:Rack.Stock.Slots;
     TArray<TArray<FTransform>,TInlineAllocator<6>> Batches;
     Batches.SetNum(Meshes.Num());
-    if (Source.IsBin()) Batches[0].Reserve(Rack.OccupiedSlots.Num());
+    if (Source.IsBin()) Batches[0].Reserve(End-Start);
     const FQuat OppositeAisle(FVector::UpVector, UE_PI);
-    for (int32 I : Rack.OccupiedSlots)
+    for (int32 J=Start;J<End;++J)
     {
+        const int32 I=Target[J];
         FVector Center,Size;
         int32 Level,Column;
-        Definitions->SlotGeometry(Source,I,Center,Size,Level,Column);
+        Definitions->SlotGeometry(Source,I,Center,Size,Level,Column,Rack.bShowingPlan);
         const FQuat Rotation = Source.IsBin() && Center.Y > 0 ? OppositeAisle : FQuat::Identity;
         Batches[Source.CargoMeshIndex(I)].Add(FTransform(Rotation,Center)*Rack.Pose);
     }
@@ -350,10 +426,17 @@ void FMPRRackInventory::ApplyRack(int32 Index,TConstArrayView<UStaticMesh*> Mesh
         }
         Cargo->AddInstances(Batches[MeshIndex],false,true,false);
     }
+    Rack.DrawnSlots.Append(Target.GetData()+Start,End-Start);
+}
+void FMPRRackInventory::SetPlanView(bool bEnable)
+{
+    if (bEnable==bPlanView) return;
+    bPlanView=bEnable;
+    NextViewRack=Placed.IsEmpty()?INDEX_NONE:0;
 }
 void FMPRRackInventory::Tick(UWorld* World)
 {
-    if (!Pending || !World) return;
+    if (!World || (!Pending && NextViewRack==INDEX_NONE)) return;
     if (LoadingDefinitions.IsValid())
     {
         if (!LoadingDefinitions.IsReady()) return;
@@ -380,12 +463,28 @@ void FMPRRackInventory::Tick(UWorld* World)
         UE_LOG(LogTemp,Error,TEXT("MPR_RACK_INVENTORY missing or invalid binding file or cargo asset"));
         LoadingMesh.Reset();
         Pending.Reset();
-        auto Complete=MoveTemp(Done); Complete(false);
+        NextViewRack=INDEX_NONE;
+        if (auto Complete=MoveTemp(Done)) Complete(false);
         return;
     }
+    const double Deadline=FPlatformTime::Seconds()+.001;
+    // Only reproject previously committed racks. An in-flight rack finishes
+    // its four slices in the same representation before joining this pass.
+    if (NextViewRack!=INDEX_NONE)
+    {
+        while (NextViewRack<Placed.Num() && FPlatformTime::Seconds()<Deadline)
+        {
+            const int32 Index=NextViewRack++;
+            auto& Rack=Placed[Index];
+            if ((Pending && Index==NextRack && RackSlice>0) || Rack.bShowingPlan==bPlanView) continue;
+            if (BeginCargoUpdate(Index,false))
+                AddCargoRange(Index,Meshes,0,bPlanView?Rack.Stock.PlanSlots.Num():Rack.Stock.Slots.Num());
+        }
+        if (NextViewRack==Placed.Num()) NextViewRack=INDEX_NONE;
+    }
+    if (!Pending) return;
     if (Resolved.IsEmpty() && !Resolving.IsValid())
         Resolving=Async(EAsyncExecution::ThreadPool,[Map=Definitions,Snapshot=Pending] { return Map->Resolve(*Snapshot); });
-    const double Deadline=FPlatformTime::Seconds()+.001;
     const auto& Levels=World->GetLevels();
     while (NextLevel<Levels.Num() && FPlatformTime::Seconds()<Deadline)
     {
@@ -412,7 +511,24 @@ void FMPRRackInventory::Tick(UWorld* World)
     const double ApplyStart=FPlatformTime::Seconds();
     while (NextRack<Placed.Num() && FPlatformTime::Seconds()<Deadline)
     {
-        ApplyRack(NextRack++,Meshes);
+        auto& Rack=Placed[NextRack];
+        if (RackSlice==0)
+        {
+            AcceptRack(NextRack);
+            if (!BeginCargoUpdate(NextRack,true)) { ++NextRack; continue; }
+        }
+        const int32 Count=Rack.bShowingPlan?Rack.Stock.PlanSlots.Num():Rack.Stock.Slots.Num();
+        RemoveOldSlice(NextRack);
+        AddCargoRange(NextRack,Meshes,
+            WarehouseInventoryFrameSlice::Boundary(Count,RackSlice),
+            WarehouseInventoryFrameSlice::Boundary(Count,RackSlice+1));
+        if (++RackSlice==WarehouseInventoryFrameSlice::FramesPerRack)
+        {
+            if (Rack.bShowingPlan!=bPlanView && (NextViewRack==INDEX_NONE || NextViewRack>NextRack)) NextViewRack=NextRack;
+            ++NextRack;
+            RackSlice=0;
+        }
+        break;
     }
     ++ApplyFrames;
     MaxApplyMs=FMath::Max(MaxApplyMs,(FPlatformTime::Seconds()-ApplyStart)*1000);
@@ -433,8 +549,10 @@ void FMPRRackInventory::SetVisible(bool Visible)
         for (const auto& Pair : Rack.CargoByMesh)
             if (auto* Cargo=Pair.Value.Get()) Cargo->SetVisibility(Visible);
 }
-bool FMPRRackInventory::FPlacedRack::IsCargoVisible(int32 MeshIndex) const
+bool FMPRRackInventory::FPlacedRack::IsCargoVisible(int32 MeshIndex,int32 SlotIndex) const
 {
+    const int32 Count=bShowingPlan?Stock.PlanSlots.Num():Stock.Slots.Num();
+    if (DrawnSlots.Num()<Count && !DrawnSlots.Contains(SlotIndex)) return false;
     const auto* Entry=CargoByMesh.Find(MeshIndex);
     auto* Cargo=Entry?Entry->Get():nullptr;
     return Cargo && Cargo->IsVisible() && !Cargo->bHiddenInGame;
@@ -452,17 +570,20 @@ bool FMPRRackInventory::PickRay(const FVector& Origin,const FVector& Direction,F
         if (!Rack.DisplayedSnapshot || !Support || !Support->IsVisible() || Support->bHiddenInGame || Support->GetOwner()->IsHidden()) continue;
         const auto& Definition=Definitions->Racks[R];
         double Entry;
-        if (!GHSTwinSelection::IntersectBox(Origin,Direction,Rack.Pose,Definition.LocalBounds,Entry) || Entry>=Closest) continue;
-        for (int32 I=0; I<Rack.StockRows.Num(); ++I)
+        const FBox& Bounds=Rack.bShowingPlan?Definition.PlanBounds:Definition.LocalBounds;
+        if (!GHSTwinSelection::IntersectBox(Origin,Direction,Rack.Pose,Bounds,Entry) || Entry>=Closest) continue;
+        const int32 Candidates=Rack.bShowingPlan?Rack.Stock.PlanPickSlots.Num():Rack.Stock.StockRows.Num();
+        for (int32 J=0; J<Candidates; ++J)
         {
-            if (Rack.StockRows[I]==INDEX_NONE) continue;
-            const auto& Stock=Rack.DisplayedSnapshot->Locations[Rack.StockRows[I]];
+            const int32 I=Rack.bShowingPlan?Rack.Stock.PlanPickSlots[J]:J;
+            if (Rack.Stock.StockRows[I]==INDEX_NONE) continue;
+            const auto& Stock=Rack.DisplayedSnapshot->Locations[Rack.Stock.StockRows[I]];
             FVector Center,Size;
             int32 Level,Column;
-            Definitions->SlotGeometry(Definition,I,Center,Size,Level,Column);
+            Definitions->SlotGeometry(Definition,I,Center,Size,Level,Column,Rack.bShowingPlan);
             const FBox SlotBounds=FBox::BuildAABB(Center,Size*.5);
             const bool bOccupied=Stock.State==EGHSInventoryState::Occupied;
-            if (bOccupied && !Rack.IsCargoVisible(Definition.CargoMeshIndex(I))) continue;
+            if (bOccupied && !Rack.IsCargoVisible(Definition.CargoMeshIndex(I),I)) continue;
             double Distance;
             if (!GHSTwinSelection::IntersectBox(Origin,Direction,Rack.Pose,bOccupied?SlotBounds:GHSLocationInventory::EmptyPickBounds(SlotBounds),Distance) || Distance>=Closest) continue;
             Closest=Distance;
@@ -475,7 +596,7 @@ bool FMPRRackInventory::PickRay(const FVector& Origin,const FVector& Direction,F
     }
     if (BestRack==INDEX_NONE) return false;
     const auto& Rack=Placed[BestRack];
-    const auto& Stock=Rack.DisplayedSnapshot->Locations[Rack.StockRows[BestSlot]];
+    const auto& Stock=Rack.DisplayedSnapshot->Locations[Rack.Stock.StockRows[BestSlot]];
     Hit.OwnerIndex=BestRack;
     Hit.SlotIndex=BestSlot;
     Hit.bFloor=false;
@@ -494,14 +615,15 @@ bool FMPRRackInventory::Resolve(const FMPRInventoryHit& Hit,FBox& OutBounds) con
     const auto& Rack=Placed[Hit.OwnerIndex];
     auto* Support=Rack.Support.Get();
     if (!Support || !Support->IsVisible() || Support->bHiddenInGame || Support->GetOwner()->IsHidden() ||
-        !Rack.DisplayedSnapshot || !Rack.StockRows.IsValidIndex(Hit.SlotIndex) || Rack.StockRows[Hit.SlotIndex]==INDEX_NONE) return false;
-    const auto& Stock=Rack.DisplayedSnapshot->Locations[Rack.StockRows[Hit.SlotIndex]];
+        !Rack.DisplayedSnapshot || !Rack.Stock.StockRows.IsValidIndex(Hit.SlotIndex) || Rack.Stock.StockRows[Hit.SlotIndex]==INDEX_NONE) return false;
+    if (Rack.bShowingPlan && !Rack.Stock.PlanPickSlots.Contains(Hit.SlotIndex)) return false;
+    const auto& Stock=Rack.DisplayedSnapshot->Locations[Rack.Stock.StockRows[Hit.SlotIndex]];
     if (Stock.Id!=Hit.LocationId) return false;
     const bool bOccupied=Stock.State==EGHSInventoryState::Occupied;
-    if (bOccupied && !Rack.IsCargoVisible(Definitions->Racks[Hit.OwnerIndex].CargoMeshIndex(Hit.SlotIndex))) return false;
+    if (bOccupied && !Rack.IsCargoVisible(Definitions->Racks[Hit.OwnerIndex].CargoMeshIndex(Hit.SlotIndex),Hit.SlotIndex)) return false;
     FVector Center,Size;
     int32 Level,Column;
-    Definitions->SlotGeometry(Definitions->Racks[Hit.OwnerIndex],Hit.SlotIndex,Center,Size,Level,Column);
+    Definitions->SlotGeometry(Definitions->Racks[Hit.OwnerIndex],Hit.SlotIndex,Center,Size,Level,Column,Rack.bShowingPlan);
     const FBox SlotBounds=FBox::BuildAABB(Center,Size*.5);
     OutBounds=(bOccupied?SlotBounds:GHSLocationInventory::FloorPalletBaseBounds(SlotBounds)).TransformBy(Rack.Pose);
     return true;

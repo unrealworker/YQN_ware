@@ -1040,7 +1040,12 @@ void UGHSTwinHUDWidget::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
     TRACE_CPUPROFILER_EVENT_SCOPE(GHSTwinHUD_Tick);
     Super::NativeTick(Geometry,DeltaSeconds);
     if (MPRFloorInventory) MPRFloorInventory->Tick(GetWorld());
-    if (MPRRackInventory) MPRRackInventory->Tick(GetWorld());
+    if (MPRRackInventory)
+    {
+        const auto* Camera=Cast<AGHSWarehouseCameraPawn>(GetOwningPlayerPawn());
+        MPRRackInventory->SetPlanView(Camera && Camera->IsPlanView());
+        MPRRackInventory->Tick(GetWorld());
+    }
     // Wall time must continue while scene simulation is paused, and must never
     // inherit the viewer's or deployment server's local time zone.
     WarehouseClock.Refresh(FDateTime::UtcNow(),WarehouseTimeZone);

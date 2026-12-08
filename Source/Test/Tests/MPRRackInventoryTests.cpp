@@ -44,18 +44,25 @@ bool FMPRRackSlotOccupancy::RunTest(const FString&)
             if (C->ComponentHasTag(TEXT("MPRInventoryRackCargo"))) Count+=C->GetInstanceCount();
         return Count;
     };
-    auto ApplyRows=[&](const FString& Rows)
+    TArray<int32> ChangedCounts;
+    auto ApplyRows=[&](const FString& Rows,TFunction<void(int32)> AfterTick={})
     {
         const FString Json=TEXT("{\"warehouse_id\":\"66\",\"source_read_at_utc\":\"2026-12-06T12:00:00Z\",\"locations\":[")+Rows+TEXT("],\"next_after_location_id\":null}");
         FTCHARToUTF8 Utf8(*Json);
         auto Read=WarehouseLocationSnapshot::Parse(MakeArrayView(reinterpret_cast<const uint8*>(Utf8.Get()),Utf8.Length()),TEXT("66"));
         if (!Read.Snapshot) return false;
         TOptional<bool> Completed;
+        ChangedCounts.Reset();
+        int32 PreviousCount=CargoCount();
         Inventory.Queue(Read.Snapshot,[&](bool Success) { Completed=Success; });
         const double Deadline=FPlatformTime::Seconds()+5;
         while (!Completed.IsSet() && FPlatformTime::Seconds()<Deadline)
         {
             Inventory.Tick(World);
+            const int32 Count=CargoCount();
+            if (PreviousCount!=Count) ChangedCounts.Add(Count);
+            PreviousCount=Count;
+            if (AfterTick) AfterTick(Count);
             if (IsAsyncLoading()) FlushAsyncLoading();
             if (!Completed.IsSet()) FPlatformProcess::SleepNoStats(.001f);
         }
@@ -110,6 +117,24 @@ bool FMPRRackSlotOccupancy::RunTest(const FString&)
     auto UpperHit=Inventory.Pick(Pose.TransformPosition(FVector(116.84,-400,316.3201)),Pose.TransformVector(FVector::YAxisVector));
     if (!TestTrue(TEXT("Upper load is selectable on mixed rack"),UpperHit.IsValid())) return false;
     TestEqual(TEXT("The selected load is still bound to its WMS slot"),UpperHit->GetStringField(TEXT("locationCode")),FString(TEXT("MPR-R38-01-04")));
+    auto AwaitCargoCount=[&](int32 Expected)
+    {
+        const double Deadline=FPlatformTime::Seconds()+5;
+        do { Inventory.Tick(World); } while (CargoCount()!=Expected && FPlatformTime::Seconds()<Deadline);
+        return CargoCount()==Expected;
+    };
+    FMPRInventoryHit LowHit;
+    TestTrue(TEXT("Lower occupied stock can be picked before plan projection"),
+        Inventory.PickRay(Pose.TransformPosition(FVector(116.84,-400,111.5099)),Pose.TransformVector(FVector::YAxisVector),LowHit));
+    Inventory.SetPlanView(true);
+    TestTrue(TEXT("Plan shows one load for the two occupied levels"),AwaitCargoCount(1));
+    auto PlanPick=Inventory.Pick(Pose.TransformPosition(FVector(116.84,0,2000)), -FVector::UpVector);
+    if (!TestTrue(TEXT("Projected top load can be picked"),PlanPick.IsValid())) return false;
+    TestEqual(TEXT("Projected load retains its real fourth-level WMS identity"),
+        PlanPick->GetStringField(TEXT("locationCode")),FString(TEXT("MPR-R38-01-04")));
+    TestFalse(TEXT("The lower selection cannot focus hidden material"),Inventory.Resolve(LowHit,Current));
+    Inventory.SetPlanView(false);
+    TestTrue(TEXT("Returning to perspective restores both heights"),AwaitCargoCount(2));
     if (!TestTrue(TEXT("Clear mixed rack"),Apply(0,0))) return false;
     TestEqual(TEXT("All height groups were emptied"),CargoCount(),0);
 
@@ -204,6 +229,38 @@ bool FMPRRackSlotOccupancy::RunTest(const FString&)
     if (!TestTrue(TEXT("Both areas can share a physical frame"),ApplyRows(MixedAreaRows))) return false;
     TestEqual(TEXT("Each slot requires its own warehouse area"),Inventory.GetMapped(),2);
     TestEqual(TEXT("Wrong-area stock stays hidden"),CargoCount(),1);
+
+    if (!TestTrue(TEXT("Empty snapshot clears all cargo"),ApplyRows(TEXT("")))) return false;
+    const FString Prefix=LeftCode.LeftChop(2);
+    FString FourLayers;
+    for (int32 Level=1;Level<=4;++Level)
+    {
+        if (Level>1) FourLayers+=TEXT(",");
+        FourLayers+=Row(*FString::FromInt(920000+Level),Prefix+FString::Printf(TEXT("%02d"),Level));
+    }
+    if (!TestTrue(TEXT("Snapshot adds four layers on a single small-bin rack"),ApplyRows(FourLayers))) return false;
+    TestTrue(TEXT("Each of four ticks really adds its share"),ChangedCounts==TArray<int32>({1,2,3,4}));
+    if (!TestTrue(TEXT("Clear the single rack"),ApplyRows(TEXT("")))) return false;
+    TestTrue(TEXT("Four ticks remove the previous stock"),ChangedCounts==TArray<int32>({3,2,1,0}));
+
+    if (!TestTrue(TEXT("Switch to plan while a rack is being synced"),ApplyRows(FourLayers,[&](int32 Count)
+        { if (Count==1) Inventory.SetPlanView(true); }))) return false;
+    TestTrue(TEXT("Interrupted view transition converges to one carton"),AwaitCargoCount(1));
+    if (!TestTrue(TEXT("Clear plan before testing its first visible stock"),ApplyRows(TEXT("")))) return false;
+    Inventory.SetPlanView(true);
+    if (!TestTrue(TEXT("Synchronize directly into plan view"),ApplyRows(FourLayers))) return false;
+    TestEqual(TEXT("Four occupied layers become one carton"),CargoCount(),1);
+    FMPRInventoryHit Projected;
+    TestTrue(TEXT("Plan ray hits the projected fourth-layer carton"),
+        Inventory.PickRay(BinPose.TransformPosition(FVector(4*40.64,-26.67,1500)),-FVector::UpVector,Projected));
+    TestEqual(TEXT("Top visible cargo keeps true WMS ID"),Projected.LocationId,FString(TEXT("920004")));
+    TestTrue(TEXT("Carton moves onto top shelf"),FMath::IsNearlyEqual(Projected.Bounds.GetCenter().Z,Heights.Last()->AsNumber(),.01));
+    if (!TestTrue(TEXT("Empty plan is selectable as empty with no cargo"),ApplyRows(ThirdDigitRows))) return false;
+    TestEqual(TEXT("Only the occupied M34 column renders in plan"),CargoCount(),1);
+    FMPRInventoryHit EmptyColumn;
+    TestTrue(TEXT("Empty column retains its own WMS selection"),
+        Inventory.PickRay(M33Pose.TransformPosition(FVector(4*40.64,-26.67,1500)),-FVector::UpVector,EmptyColumn) &&
+        EmptyColumn.LocationId==TEXT("2871561"));
     return true;
 }
 #endif
