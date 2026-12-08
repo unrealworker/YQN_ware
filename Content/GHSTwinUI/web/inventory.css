@@ -127,6 +127,18 @@ html[data-layout~="tiny"] .inv-overview-totals>.inv-metric:nth-child(2) { paddin
   }
 }
 @keyframes inventory-read-spin { to { transform: rotate(360deg); } }
+/* Busy feedback remains visible when decorative motion is reduced. The duration
+   overrides style.css's global 0ms rule only for active read/refresh indicators. */
+@media (prefers-reduced-motion: reduce) {
+  .inv-overview-loading .inv-request-badge .icon,
+  .inv-overview [data-action="inventory-summary-refresh"]:disabled .icon,
+  .loc-list[data-read-state="loading"] .inv-heading .icon,
+  .loc-reading-badge .icon {
+    transform-origin: center;
+    animation: inventory-read-spin 1.6s linear infinite;
+    animation-duration: 1.6s !important;
+  }
+}
 .inv-overview-failed .inv-request-badge { color:#a8374d; background:#ffebee; }
 .inv-overview-failed .inv-request-badge .icon { color:#b54759; }
 .inv-overview .inv-placeholder { display:block; max-width:100%; height:11px; width:95px; border-radius:6px; background:#e7ebf2; }
