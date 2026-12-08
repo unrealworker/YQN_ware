@@ -44,25 +44,19 @@ bool FMPRRackSlotOccupancy::RunTest(const FString&)
             if (C->ComponentHasTag(TEXT("MPRInventoryRackCargo"))) Count+=C->GetInstanceCount();
         return Count;
     };
-    TArray<int32> ChangedCounts;
-    auto ApplyRows=[&](const FString& Rows,TFunction<void(int32)> AfterTick={})
+    auto ApplyRows=[&](const FString& Rows,TFunction<void()> AfterQueue={})
     {
         const FString Json=TEXT("{\"warehouse_id\":\"66\",\"source_read_at_utc\":\"2026-12-06T12:00:00Z\",\"locations\":[")+Rows+TEXT("],\"next_after_location_id\":null}");
         FTCHARToUTF8 Utf8(*Json);
         auto Read=WarehouseLocationSnapshot::Parse(MakeArrayView(reinterpret_cast<const uint8*>(Utf8.Get()),Utf8.Length()),TEXT("66"));
         if (!Read.Snapshot) return false;
         TOptional<bool> Completed;
-        ChangedCounts.Reset();
-        int32 PreviousCount=CargoCount();
         Inventory.Queue(Read.Snapshot,[&](bool Success) { Completed=Success; });
+        if (AfterQueue) AfterQueue();
         const double Deadline=FPlatformTime::Seconds()+5;
         while (!Completed.IsSet() && FPlatformTime::Seconds()<Deadline)
         {
             Inventory.Tick(World);
-            const int32 Count=CargoCount();
-            if (PreviousCount!=Count) ChangedCounts.Add(Count);
-            PreviousCount=Count;
-            if (AfterTick) AfterTick(Count);
             if (IsAsyncLoading()) FlushAsyncLoading();
             if (!Completed.IsSet()) FPlatformProcess::SleepNoStats(.001f);
         }
@@ -239,13 +233,19 @@ bool FMPRRackSlotOccupancy::RunTest(const FString&)
         FourLayers+=Row(*FString::FromInt(920000+Level),Prefix+FString::Printf(TEXT("%02d"),Level));
     }
     if (!TestTrue(TEXT("Snapshot adds four layers on a single small-bin rack"),ApplyRows(FourLayers))) return false;
-    TestTrue(TEXT("Each of four ticks really adds its share"),ChangedCounts==TArray<int32>({1,2,3,4}));
+    TestEqual(TEXT("All occupied levels visible in perspective"),CargoCount(),4);
+    UInstancedStaticMeshComponent* Cartons=*MatchedCargo;
+    Cartons->SetNumCustomDataFloats(1);
+    TestTrue(TEXT("Mark a displayed instance before refresh"),Cartons->SetCustomDataValue(0,0,.625f,false));
+    if (!TestTrue(TEXT("Apply unchanged snapshot"),ApplyRows(FourLayers))) return false;
+    TestTrue(TEXT("Unchanged occupancy retains its instances"),
+        Cartons->PerInstanceSMCustomData.IsValidIndex(0) && Cartons->PerInstanceSMCustomData[0]==.625f);
     if (!TestTrue(TEXT("Clear the single rack"),ApplyRows(TEXT("")))) return false;
-    TestTrue(TEXT("Four ticks remove the previous stock"),ChangedCounts==TArray<int32>({3,2,1,0}));
+    TestEqual(TEXT("Clearing occupied slots removes their cargo"),CargoCount(),0);
 
-    if (!TestTrue(TEXT("Switch to plan while a rack is being synced"),ApplyRows(FourLayers,[&](int32 Count)
-        { if (Count==1) Inventory.SetPlanView(true); }))) return false;
-    TestTrue(TEXT("Interrupted view transition converges to one carton"),AwaitCargoCount(1));
+    if (!TestTrue(TEXT("Switch to plan with a pending sync"),ApplyRows(FourLayers,[&]
+        { Inventory.SetPlanView(true); }))) return false;
+    TestEqual(TEXT("Pending snapshot applies to the selected view"),CargoCount(),1);
     if (!TestTrue(TEXT("Clear plan before testing its first visible stock"),ApplyRows(TEXT("")))) return false;
     Inventory.SetPlanView(true);
     if (!TestTrue(TEXT("Synchronize directly into plan view"),ApplyRows(FourLayers))) return false;

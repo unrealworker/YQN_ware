@@ -115,7 +115,7 @@ bool FMPRFloorInventory::Queue(const FWarehouseLocationSnapshot& Snapshot, TFunc
         for (auto& Pallet : Zone.Pallets) Pallet = {};
     NextLevel = NextActor = 0;
     Indexed = false;
-    MappedZones = UpdatedPallets = NextZone = ZoneSlice = 0;
+    MappedZones = UpdatedPallets = NextZone = 0;
     Completion = MoveTemp(OnApplied);
     return true;
 }
@@ -130,7 +130,7 @@ void FMPRFloorInventory::Tick(UWorld* World)
         for (const auto* Stream : World->GetStreamingLevels())
             if (Stream && Stream->PackageNameToLoad == MprMap && !Stream->IsLevelVisible()) return;
         const auto& Levels = World->GetLevels();
-        int32 Budget = 24;
+        int32 Budget = WarehouseInventoryFrameSlice::ScaledCount(24);
         while (NextLevel < Levels.Num() && Budget > 0)
         {
             const auto* Level = Levels[NextLevel];
@@ -150,7 +150,8 @@ void FMPRFloorInventory::Tick(UWorld* World)
         Indexed = NextLevel >= Levels.Num();
         return;
     }
-    while (NextZone < ZoneCount)
+    const int32 End = FMath::Min(NextZone + WarehouseInventoryFrameSlice::ScaledCount(8), ZoneCount);
+    for (; NextZone < End; ++NextZone)
     {
         const FZone& Zone = Zones[NextZone];
         bool ValidPair = true;
@@ -160,32 +161,18 @@ void FMPRFloorInventory::Tick(UWorld* World)
             if (Target.Ambiguous || !MatchesCenter(Target.Component.Get(), Target.Instance, FVector(PalletX[Side], Bindings[NextZone].Y, 0)))
                 ValidPair = false;
         }
-        if (!ValidPair)
-        {
-            DisplayZones[NextZone++]={};
-            ZoneSlice=0;
-            continue;
-        }
+        DisplayZones[NextZone]=ValidPair?Zone:FZone{};
+        if (!ValidPair) continue;
+        MappedZones += Zone.HasStockRow;
         const float Value = Zone.Occupied ? 1.f : 0.f;
-        using namespace WarehouseInventoryFrameSlice;
-        const int32 PalletCount=UE_ARRAY_COUNT(Zone.Pallets);
-        const int32 End=Boundary(PalletCount,ZoneSlice+1);
-        for (int32 Side=Boundary(PalletCount,ZoneSlice);Side<End;++Side)
+        for (const FPallet& Target : Zone.Pallets)
         {
-            const FPallet& Target=Zone.Pallets[Side];
             auto* Component = Target.Component.Get();
             const int32 Offset = Target.Instance * Component->NumCustomDataFloats + 1;
             if (Component->PerInstanceSMCustomData.IsValidIndex(Offset) &&
                 Component->PerInstanceSMCustomData[Offset] != Value && Component->SetCustomDataValue(Target.Instance, 1, Value, false))
                 ++UpdatedPallets;
         }
-        if (++ZoneSlice==FramesPerRack)
-        {
-            MappedZones+=Zone.HasStockRow;
-            DisplayZones[NextZone++]=Zone;
-            ZoneSlice=0;
-        }
-        break;
     }
     if (NextZone == ZoneCount)
     {

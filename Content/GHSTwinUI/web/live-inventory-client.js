@@ -214,7 +214,7 @@ function createClient({send, warehouseId='108', now=Date.now, setTimer=setTimeou
   const locationCache=new Map();
   let generation=0, overviewRefresh=null, summaryRead=null;
   // Allow the native 35s inventory and 65s order reads time to deliver their result.
-  // Scene completion includes four rendered frames per changed rack after the snapshot arrives.
+  // Scene completion also waits for the frame-budgeted scene update at the chosen speed.
   const timeouts={summary:40000,page:300000,lookupLocations:300000,locationSnapshot:300000,detail:40000,sceneSync:1800000,order:75000,orderLocations:75000};
   const timeoutFor=op=>timeouts[op]||20000;
   const prefix = 'inv-'+now().toString(36)+'-'+Math.random().toString(36).slice(2,8)+'-';

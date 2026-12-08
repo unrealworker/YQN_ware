@@ -302,7 +302,6 @@ void FMPRRackInventory::Queue(TSharedPtr<const FWarehouseLocationSnapshot> Snaps
     MaxApplyMs=0;
     Supports.Reset();
     NextLevel=NextActor=NextComponent=NextInstance=NextRack=0;
-    RackSlice=0;
     for (auto& Rack : Placed) Rack.Found=Rack.Ambiguous=false;
 }
 void FMPRRackInventory::BindInstance(UInstancedStaticMeshComponent* Support,int32 Index)
@@ -324,7 +323,7 @@ void FMPRRackInventory::BindInstance(UInstancedStaticMeshComponent* Support,int3
         Target.Pose=Pose;
     }
 }
-void FMPRRackInventory::AcceptRack(int32 Index)
+void FMPRRackInventory::ApplyRack(int32 Index,TConstArrayView<UStaticMesh*> Meshes)
 {
     auto& Rack=Placed[Index];
     auto* Support=Rack.Support.Get();
@@ -333,13 +332,15 @@ void FMPRRackInventory::AcceptRack(int32 Index)
     Mapped+=Occupancy.Mapped;
     Occupied+=Occupancy.Slots.Num();
     Rack.DisplayedSnapshot=Occupancy.Mapped>0?Pending:nullptr;
+    const bool bStockChanged=Rack.Stock.VisibleSlots(bPlanView)!=Occupancy.VisibleSlots(bPlanView);
     Rack.Stock=MoveTemp(Occupancy);
+    UpdateCargo(Index,Meshes,bStockChanged);
 }
-bool FMPRRackInventory::BeginCargoUpdate(int32 Index,bool bSliced)
+void FMPRRackInventory::UpdateCargo(int32 Index,TConstArrayView<UStaticMesh*> Meshes,bool bStockChanged)
 {
     auto& Rack=Placed[Index];
     auto* Support=Rack.Support.Get();
-    bool bNeedsRebuild=false;
+    bool bNeedsRebuild=bStockChanged || Rack.bShowingPlan!=bPlanView;
     for (auto It=Rack.CargoByMesh.CreateIterator();It;++It)
     {
         auto* Cargo=It.Value().Get();
@@ -348,54 +349,19 @@ bool FMPRRackInventory::BeginCargoUpdate(int32 Index,bool bSliced)
         It.RemoveCurrent();
         bNeedsRebuild=true;
     }
-    const auto& Target=bPlanView?Rack.Stock.PlanSlots:Rack.Stock.Slots;
-    const bool bUnchanged=!bNeedsRebuild && Rack.bShowingPlan==bPlanView && Target==Rack.DrawnSlots;
+    if (!bNeedsRebuild) return;
     Rack.bShowingPlan=bPlanView;
-    if (bUnchanged) return false;
-    bool bHasOld=false;
-    if (bSliced) PreviousInstanceCounts.Init(0,Definitions->CargoPaths.Num());
     for (const auto& Pair : Rack.CargoByMesh)
-    {
-        const int32 OldCount=Pair.Value->GetInstanceCount();
-        bHasOld|=OldCount>0;
-        if (bSliced) PreviousInstanceCounts[Pair.Key]=OldCount;
-        else Pair.Value->ClearInstances();
-    }
-    Rack.DrawnSlots.Reset(Target.Num());
-    return Support && (!Target.IsEmpty() || bHasOld);
-}
-void FMPRRackInventory::RemoveOldSlice(int32 Index)
-{
-    const auto& Rack=Placed[Index];
-    for (const auto& Pair : Rack.CargoByMesh)
-    {
-        auto* Cargo=Pair.Value.Get();
-        const int32 OldCount=PreviousInstanceCounts[Pair.Key];
-        const int32 End=OldCount-WarehouseInventoryFrameSlice::Boundary(OldCount,RackSlice);
-        const int32 Start=OldCount-WarehouseInventoryFrameSlice::Boundary(OldCount,RackSlice+1);
-        if (!Cargo || End==Start) continue;
-        // Remove the tail of the old prefix. Any new instances from earlier
-        // slices already follow that prefix, for either swap or stable removal.
-        TArray<int32> Indices;
-        Indices.Reserve(End-Start);
-        for (int32 I=End-1; I>=Start; --I) Indices.Add(I);
-        Cargo->RemoveInstances(Indices,true);
-    }
-}
-void FMPRRackInventory::AddCargoRange(int32 Index,TConstArrayView<UStaticMesh*> Meshes,int32 Start,int32 End)
-{
-    auto& Rack=Placed[Index];
+        if (Pair.Value->GetInstanceCount()>0) Pair.Value->ClearInstances();
+    const auto& Target=Rack.Stock.VisibleSlots(bPlanView);
+    if (!Support || Target.IsEmpty()) return;
     const auto& Source=Definitions->Racks[Index];
-    auto* Support=Rack.Support.Get();
-    if (!Support || End<=Start) return;
-    const auto& Target=Rack.bShowingPlan?Rack.Stock.PlanSlots:Rack.Stock.Slots;
     TArray<TArray<FTransform>,TInlineAllocator<6>> Batches;
     Batches.SetNum(Meshes.Num());
-    if (Source.IsBin()) Batches[0].Reserve(End-Start);
+    if (Source.IsBin()) Batches[0].Reserve(Target.Num());
     const FQuat OppositeAisle(FVector::UpVector, UE_PI);
-    for (int32 J=Start;J<End;++J)
+    for (int32 I : Target)
     {
-        const int32 I=Target[J];
         FVector Center,Size;
         int32 Level,Column;
         Definitions->SlotGeometry(Source,I,Center,Size,Level,Column,Rack.bShowingPlan);
@@ -426,7 +392,6 @@ void FMPRRackInventory::AddCargoRange(int32 Index,TConstArrayView<UStaticMesh*> 
         }
         Cargo->AddInstances(Batches[MeshIndex],false,true,false);
     }
-    Rack.DrawnSlots.Append(Target.GetData()+Start,End-Start);
 }
 void FMPRRackInventory::SetPlanView(bool bEnable)
 {
@@ -467,18 +432,17 @@ void FMPRRackInventory::Tick(UWorld* World)
         if (auto Complete=MoveTemp(Done)) Complete(false);
         return;
     }
-    const double Deadline=FPlatformTime::Seconds()+.001;
-    // Only reproject previously committed racks. An in-flight rack finishes
-    // its four slices in the same representation before joining this pass.
+    const double FrameStart=FPlatformTime::Seconds();
+    const double Deadline=Pending?WarehouseInventoryFrameSlice::Deadline(1.):FrameStart+.001;
     if (NextViewRack!=INDEX_NONE)
     {
-        while (NextViewRack<Placed.Num() && FPlatformTime::Seconds()<Deadline)
+        // Reserve time for snapshot binding/application during a camera change.
+        const double ViewDeadline=Pending?FrameStart+(Deadline-FrameStart)*.5:Deadline;
+        const int32 First=NextViewRack;
+        while (NextViewRack<Placed.Num() && (NextViewRack==First || FPlatformTime::Seconds()<ViewDeadline))
         {
             const int32 Index=NextViewRack++;
-            auto& Rack=Placed[Index];
-            if ((Pending && Index==NextRack && RackSlice>0) || Rack.bShowingPlan==bPlanView) continue;
-            if (BeginCargoUpdate(Index,false))
-                AddCargoRange(Index,Meshes,0,bPlanView?Rack.Stock.PlanSlots.Num():Rack.Stock.Slots.Num());
+            if (Placed[Index].bShowingPlan!=bPlanView) UpdateCargo(Index,Meshes,false);
         }
         if (NextViewRack==Placed.Num()) NextViewRack=INDEX_NONE;
     }
@@ -486,7 +450,7 @@ void FMPRRackInventory::Tick(UWorld* World)
     if (Resolved.IsEmpty() && !Resolving.IsValid())
         Resolving=Async(EAsyncExecution::ThreadPool,[Map=Definitions,Snapshot=Pending] { return Map->Resolve(*Snapshot); });
     const auto& Levels=World->GetLevels();
-    while (NextLevel<Levels.Num() && FPlatformTime::Seconds()<Deadline)
+    for (bool bFirst=true;NextLevel<Levels.Num() && (bFirst || FPlatformTime::Seconds()<Deadline);bFirst=false)
     {
         auto* Level=Levels[NextLevel];
         if (!Level || NextActor>=Level->Actors.Num()) { ++NextLevel;NextActor=0;continue; }
@@ -496,7 +460,7 @@ void FMPRRackInventory::Tick(UWorld* World)
         for (auto* C : Components)
             if (C->GetStaticMesh() && Definitions->Meshes.Contains(C->GetStaticMesh()->GetFName())) Supports.Add(C);
     }
-    while (NextComponent<Supports.Num() && FPlatformTime::Seconds()<Deadline)
+    for (bool bFirst=true;NextComponent<Supports.Num() && (bFirst || FPlatformTime::Seconds()<Deadline);bFirst=false)
     {
         auto* Support=Supports[NextComponent].Get();
         if (!Support || NextInstance>=Support->GetInstanceCount()) { ++NextComponent;NextInstance=0;continue; }
@@ -509,33 +473,17 @@ void FMPRRackInventory::Tick(UWorld* World)
         Resolved=Resolving.Consume();
     }
     const double ApplyStart=FPlatformTime::Seconds();
-    while (NextRack<Placed.Num() && FPlatformTime::Seconds()<Deadline)
+    const int32 FirstRack=NextRack;
+    while (NextRack<Placed.Num() && (NextRack==FirstRack || FPlatformTime::Seconds()<Deadline))
     {
-        auto& Rack=Placed[NextRack];
-        if (RackSlice==0)
-        {
-            AcceptRack(NextRack);
-            if (!BeginCargoUpdate(NextRack,true)) { ++NextRack; continue; }
-        }
-        const int32 Count=Rack.bShowingPlan?Rack.Stock.PlanSlots.Num():Rack.Stock.Slots.Num();
-        RemoveOldSlice(NextRack);
-        AddCargoRange(NextRack,Meshes,
-            WarehouseInventoryFrameSlice::Boundary(Count,RackSlice),
-            WarehouseInventoryFrameSlice::Boundary(Count,RackSlice+1));
-        if (++RackSlice==WarehouseInventoryFrameSlice::FramesPerRack)
-        {
-            if (Rack.bShowingPlan!=bPlanView && (NextViewRack==INDEX_NONE || NextViewRack>NextRack)) NextViewRack=NextRack;
-            ++NextRack;
-            RackSlice=0;
-        }
-        break;
+        ApplyRack(NextRack++,Meshes);
     }
     ++ApplyFrames;
     MaxApplyMs=FMath::Max(MaxApplyMs,(FPlatformTime::Seconds()-ApplyStart)*1000);
     if (NextRack==Placed.Num())
     {
         const bool bFoundRack=Placed.ContainsByPredicate([](const FPlacedRack& Rack) { return Rack.Found && !Rack.Ambiguous; });
-        UE_LOG(LogTemp,Display,TEXT("MPR_RACK_INVENTORY mapped=%d occupied=%d applyFrames=%d maxApplyMs=%.2f"),Mapped,Occupied,ApplyFrames,MaxApplyMs);
+        UE_LOG(LogTemp,Display,TEXT("MPR_RACK_INVENTORY mapped=%d occupied=%d applyFrames=%d maxApplyMs=%.2f speed=%.2f"),Mapped,Occupied,ApplyFrames,MaxApplyMs,WarehouseInventoryFrameSlice::Speed());
         if (!bFoundRack) UE_LOG(LogTemp,Warning,TEXT("MPR_RACK_INVENTORY could not locate any verified CAD rack"));
         Resolved.Reset();
         Pending.Reset();
@@ -549,10 +497,8 @@ void FMPRRackInventory::SetVisible(bool Visible)
         for (const auto& Pair : Rack.CargoByMesh)
             if (auto* Cargo=Pair.Value.Get()) Cargo->SetVisibility(Visible);
 }
-bool FMPRRackInventory::FPlacedRack::IsCargoVisible(int32 MeshIndex,int32 SlotIndex) const
+bool FMPRRackInventory::FPlacedRack::IsCargoVisible(int32 MeshIndex) const
 {
-    const int32 Count=bShowingPlan?Stock.PlanSlots.Num():Stock.Slots.Num();
-    if (DrawnSlots.Num()<Count && !DrawnSlots.Contains(SlotIndex)) return false;
     const auto* Entry=CargoByMesh.Find(MeshIndex);
     auto* Cargo=Entry?Entry->Get():nullptr;
     return Cargo && Cargo->IsVisible() && !Cargo->bHiddenInGame;
@@ -583,7 +529,7 @@ bool FMPRRackInventory::PickRay(const FVector& Origin,const FVector& Direction,F
             Definitions->SlotGeometry(Definition,I,Center,Size,Level,Column,Rack.bShowingPlan);
             const FBox SlotBounds=FBox::BuildAABB(Center,Size*.5);
             const bool bOccupied=Stock.State==EGHSInventoryState::Occupied;
-            if (bOccupied && !Rack.IsCargoVisible(Definition.CargoMeshIndex(I),I)) continue;
+            if (bOccupied && !Rack.IsCargoVisible(Definition.CargoMeshIndex(I))) continue;
             double Distance;
             if (!GHSTwinSelection::IntersectBox(Origin,Direction,Rack.Pose,bOccupied?SlotBounds:GHSLocationInventory::EmptyPickBounds(SlotBounds),Distance) || Distance>=Closest) continue;
             Closest=Distance;
@@ -620,7 +566,7 @@ bool FMPRRackInventory::Resolve(const FMPRInventoryHit& Hit,FBox& OutBounds) con
     const auto& Stock=Rack.DisplayedSnapshot->Locations[Rack.Stock.StockRows[Hit.SlotIndex]];
     if (Stock.Id!=Hit.LocationId) return false;
     const bool bOccupied=Stock.State==EGHSInventoryState::Occupied;
-    if (bOccupied && !Rack.IsCargoVisible(Definitions->Racks[Hit.OwnerIndex].CargoMeshIndex(Hit.SlotIndex),Hit.SlotIndex)) return false;
+    if (bOccupied && !Rack.IsCargoVisible(Definitions->Racks[Hit.OwnerIndex].CargoMeshIndex(Hit.SlotIndex))) return false;
     FVector Center,Size;
     int32 Level,Column;
     Definitions->SlotGeometry(Definitions->Racks[Hit.OwnerIndex],Hit.SlotIndex,Center,Size,Level,Column,Rack.bShowingPlan);

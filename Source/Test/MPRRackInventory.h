@@ -35,6 +35,7 @@ private:
         TArray<int32> StockRows;
         TArray<int32> PlanSlots;
         TArray<int32> PlanPickSlots;
+        const TArray<int32>& VisibleSlots(bool bPlan) const { return bPlan?PlanSlots:Slots; }
     };
     struct FPlacedRack
     {
@@ -44,10 +45,9 @@ private:
         bool Found=false;
         bool Ambiguous=false;
         FResolvedRack Stock;
-        TArray<int32> DrawnSlots;
         bool bShowingPlan=false;
         TSharedPtr<const FWarehouseLocationSnapshot> DisplayedSnapshot;
-        bool IsCargoVisible(int32 MeshIndex,int32 SlotIndex) const;
+        bool IsCargoVisible(int32 MeshIndex) const;
     };
     TFuture<TSharedPtr<FDefinitions>> LoadingDefinitions;
     TSharedPtr<FDefinitions> Definitions;
@@ -61,16 +61,12 @@ private:
     int32 NextLevel=0,NextActor=0,NextComponent=0,NextInstance=0,NextRack=0;
     int32 Mapped=0,Occupied=0;
     int32 ApplyFrames=0;
-    int32 RackSlice=0;
     int32 NextViewRack=INDEX_NONE;
     double MaxApplyMs=0;
     bool bVisible=true;
     bool bPlanView=false;
 
     void BindInstance(UInstancedStaticMeshComponent* Support,int32 Instance);
-    void AcceptRack(int32 Index);
-    TArray<int32,TInlineAllocator<6>> PreviousInstanceCounts;
-    bool BeginCargoUpdate(int32 Index,bool bSliced);
-    void RemoveOldSlice(int32 Index);
-    void AddCargoRange(int32 Index,TConstArrayView<UStaticMesh*> Meshes,int32 Start,int32 End);
+    void ApplyRack(int32 Index,TConstArrayView<UStaticMesh*> Meshes);
+    void UpdateCargo(int32 Index,TConstArrayView<UStaticMesh*> Meshes,bool bStockChanged);
 };

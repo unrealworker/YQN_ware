@@ -34,7 +34,6 @@ struct FGHSSceneStockDelta
 {
     TSharedRef<TArray<EGHSInventoryState>> States=MakeShared<TArray<EGHSInventoryState>>();
     TArray<int32> Changes;
-    int32 FirstChange=0,EndChange=0,Slice=0;
     int32 MappedCount=0;
     int32 ApplyFrames=0,ChangedInstances=0;
     double MaxSliceMs=0.;
@@ -339,7 +338,7 @@ bool UGHSStorageCapacityComponent::QueueInventorySnapshot(TSharedPtr<const FWare
             const auto OldState=Previous ? (*Previous)[Index] : EGHSInventoryState::Unknown;
             if(OldState!=State) Delta->Changes.Add(Index);
         }
-        // Adjacent changes must belong to the same physical rack before slicing.
+        // Apply adjacent slot changes together so the same rack mask is written once per batch.
         Delta->Changes.Sort([&](int32 Left,int32 Right)
         {
             const FIntPoint A=Bindings->Entries[Left].Instance,B=Bindings->Entries[Right].Instance;
@@ -359,61 +358,65 @@ void UGHSStorageCapacityComponent::TickComponent(float DeltaTime,ELevelTick Tick
     if(SnapshotDiff.IsReady()) PendingSnapshotDelta=SnapshotDiff.Consume();
     if(!PendingSnapshotDelta) return;
     const double Started=FPlatformTime::Seconds();
-    auto& Delta=*PendingSnapshotDelta;
-    auto Refresh=[&](FIntPoint Instance)
+    const double Deadline=WarehouseInventoryFrameSlice::Deadline(1.5);
+    const int32 MaxOperations=WarehouseInventoryFrameSlice::ScaledCount(192);
+    FIntPoint DirtyInstance(INDEX_NONE,INDEX_NONE);
+    auto Flush=[&]()
     {
-        FGroup& Group=Groups[Instance.X];
+        if(DirtyInstance.X==INDEX_NONE) return;
+        FGroup& Group=Groups[DirtyInstance.X];
         auto* Component=Group.Component.Get();
         FTransform Transform;
-        if(Component && Component->GetInstanceTransform(Instance.Y,Transform,true)
-            && RefreshInventoryMask(Group,Instance.Y,Transform,false)) ++Delta.ChangedInstances;
+        if(Component && Component->GetInstanceTransform(DirtyInstance.Y,Transform,true)
+            && RefreshInventoryMask(Group,DirtyInstance.Y,Transform,false)) ++PendingSnapshotDelta->ChangedInstances;
+        DirtyInstance={INDEX_NONE,INDEX_NONE};
     };
-    if(Delta.FirstChange<Delta.Changes.Num())
+    auto Schedule=[&](FIntPoint Instance)
     {
-        const int32 Index=Delta.Changes[Delta.FirstChange];
+        if(DirtyInstance!=Instance) Flush();
+        DirtyInstance=Instance;
+    };
+    auto& Delta=*PendingSnapshotDelta;
+    for(int32 Work=0;NextSnapshotChange<Delta.Changes.Num() && Work<MaxOperations && (Work==0 || FPlatformTime::Seconds()<Deadline);++Work)
+    {
+        const int32 Index=Delta.Changes[NextSnapshotChange];
         const auto& Binding=SnapshotBindings->Entries[Index];
-        using namespace WarehouseInventoryFrameSlice;
-        if(Delta.Slice==0)
-        {
-            Delta.EndChange=Delta.FirstChange+1;
-            while(!Binding.IsZone() && Delta.EndChange<Delta.Changes.Num()
-                && SnapshotBindings->Entries[Delta.Changes[Delta.EndChange]].Instance==Binding.Instance)
-                ++Delta.EndChange;
-        }
+        const auto State=(*Delta.States)[Index];
         if(Binding.IsZone())
         {
             const auto& Pallets=FloorInstancesByCode.FindChecked(*Binding.Code);
-            if(Delta.Slice==0) SnapshotZoneStates.Add(*Binding.Code,(*Delta.States)[Index]);
-            const int32 End=Boundary(Pallets.Num(),Delta.Slice+1);
-            for(int32 I=Boundary(Pallets.Num(),Delta.Slice);I<End;++I) Refresh(Pallets[I]);
+            if(NextZonePallet==0)
+            {
+                const bool bWasOccupied=SnapshotZoneStates.FindRef(*Binding.Code)==EGHSInventoryState::Occupied;
+                SnapshotZoneStates.Add(*Binding.Code,State);
+                if(bWasOccupied==(State==EGHSInventoryState::Occupied)) { ++NextSnapshotChange; continue; }
+            }
+            Schedule(Pallets[NextZonePallet++]);
+            if(NextZonePallet<Pallets.Num()) continue;
+            NextZonePallet=0;
         }
         else
         {
-            const int32 Count=Delta.EndChange-Delta.FirstChange;
-            const int32 Start=Delta.FirstChange+Boundary(Count,Delta.Slice);
-            const int32 End=Delta.FirstChange+Boundary(Count,Delta.Slice+1);
-            for(int32 I=Start;I<End;++I)
+            FBoundInstance& Target=InstancesByLocation.FindChecked(*Binding.Id);
+            if(Target.State!=State)
             {
-                const int32 Changed=Delta.Changes[I];
-                const auto& Entry=SnapshotBindings->Entries[Changed];
-                InstancesByLocation.FindChecked(*Entry.Id).State=(*Delta.States)[Changed];
+                Target.State=State;
+                Schedule(Binding.Instance);
             }
-            if(Start<End) Refresh(Binding.Instance);
         }
-        if(++Delta.Slice==FramesPerRack)
-        {
-            Delta.FirstChange=Delta.EndChange;
-            Delta.Slice=0;
-        }
+        ++NextSnapshotChange;
     }
+    // The UE 5.8 instance-data manager batches SetCustomDataValue changes per component.
+    Flush();
     ++Delta.ApplyFrames;
     Delta.MaxSliceMs=FMath::Max(Delta.MaxSliceMs,(FPlatformTime::Seconds()-Started)*1000.);
-    if(Delta.FirstChange<Delta.Changes.Num()) return;
+    if(NextSnapshotChange<Delta.Changes.Num()) return;
     const int32 MappedCount=Delta.MappedCount;
     UE_LOG(LogTemp,Display,TEXT("GHS_SCENE_SNAPSHOT_APPLIED mapped=%d changed_bindings=%d changed_instances=%d apply_frames=%d max_slice_ms=%.3f"),
         MappedCount,Delta.Changes.Num(),Delta.ChangedInstances,Delta.ApplyFrames,Delta.MaxSliceMs);
     AppliedSnapshotStates=Delta.States;
     PendingSnapshotDelta.Reset();
+    NextSnapshotChange=0;
     SetComponentTickEnabled(false);
     auto Completion=MoveTemp(SnapshotCompletion);
     if(Completion) Completion(MappedCount);
@@ -655,7 +658,7 @@ void UGHSStorageCapacityComponent::ResetForWorld()
     SetComponentTickEnabled(false);
     SnapshotBindings.Reset();AppliedSnapshotStates.Reset();PendingSnapshotDelta.Reset();
     SnapshotCompletion=nullptr;LatestSnapshotRead=FDateTime();
-    SnapshotZoneStates.Empty();
+    SnapshotZoneStates.Empty();NextSnapshotChange=0;NextZonePallet=0;
     RemoveRackJoints();
     for(FGroup& Group:Groups) if(auto* Component=Group.Component.Get())
     {

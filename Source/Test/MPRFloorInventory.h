@@ -41,7 +41,6 @@ private:
     int32 NextActor = 0;
     bool Indexed = false;
     int32 NextZone = 0;
-    int32 ZoneSlice = 0;
     int32 MappedZones = 0;
     int32 UpdatedPallets = 0;
     FDateTime LastRead;
