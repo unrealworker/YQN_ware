@@ -1,8 +1,10 @@
 #include "MPRFloorInventory.h"
+#include "GHSTwinSceneData.h"
 #include "WarehouseLocationSnapshot.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Engine/Level.h"
 #include "Engine/LevelStreaming.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 
@@ -71,6 +73,8 @@ bool MatchesCenter(UHierarchicalInstancedStaticMeshComponent* Component, int32 I
 void FMPRFloorInventory::Bind(UHierarchicalInstancedStaticMeshComponent* Component)
 {
     if (!Component->ComponentHasTag(FloorTag) || Component->NumCustomDataFloats != 5) return;
+    FloorComponents.AddUnique(Component);
+    if (!bVisible) Component->SetVisibility(false);
     for (int32 Index = 0; Index < Component->GetInstanceCount(); ++Index)
     {
         FTransform Pose;
@@ -156,6 +160,7 @@ void FMPRFloorInventory::Tick(UWorld* World)
             if (Target.Ambiguous || !MatchesCenter(Target.Component.Get(), Target.Instance, FVector(PalletX[Side], Bindings[NextZone].Y, 0)))
                 ValidPair = false;
         }
+        DisplayZones[NextZone]=ValidPair?Zone:FZone{};
         if (!ValidPair) continue;
         MappedZones += Zone.HasStockRow;
         const float Value = Zone.Occupied ? 1.f : 0.f;
@@ -174,4 +179,70 @@ void FMPRFloorInventory::Tick(UWorld* World)
         auto Done = MoveTemp(Completion);
         Done(MappedZones);
     }
+}
+
+void FMPRFloorInventory::SetVisible(bool Visible)
+{
+    if (bVisible==Visible) return;
+    bVisible=Visible;
+    for (const auto& Weak : FloorComponents)
+        if (auto* Component=Weak.Get()) Component->SetVisibility(Visible);
+}
+
+bool FMPRFloorInventory::VisibleGeometry(int32 Zone,int32 Side,FTransform& Pose,FBox& LocalBounds) const
+{
+    if (!bVisible || Zone<0 || Zone>=ZoneCount || Side<0 || Side>=2 || !DisplayZones[Zone].HasStockRow) return false;
+    const auto& Pallet=DisplayZones[Zone].Pallets[Side];
+    auto* Component=Pallet.Component.Get();
+    if (!Component || !Component->IsVisible() || Component->bHiddenInGame || Component->GetOwner()->IsHidden() ||
+        !Component->GetStaticMesh() || !Component->GetInstanceTransform(Pallet.Instance,Pose,true) ||
+        !Pose.GetLocation().Equals(FVector(PalletX[Side],Bindings[Zone].Y,0),.1)) return false;
+    const FBox MeshBounds=Component->GetStaticMesh()->GetBoundingBox();
+    LocalBounds=DisplayZones[Zone].Occupied?MeshBounds:GHSLocationInventory::FloorPalletBaseBounds(MeshBounds);
+    return LocalBounds.IsValid!=0;
+}
+
+bool FMPRFloorInventory::PickRay(const FVector& Origin,const FVector& Direction,FMPRInventoryHit& Hit) const
+{
+    int32 BestZone=INDEX_NONE,BestSide=INDEX_NONE;
+    double Closest=Hit.Distance;
+    FBox BestBounds(ForceInit);
+    for (int32 Zone=0;Zone<ZoneCount;++Zone)
+    for (int32 Side=0;Side<2;++Side)
+    {
+        FTransform Pose;
+        FBox LocalBounds(ForceInit);
+        double Distance;
+        if (!VisibleGeometry(Zone,Side,Pose,LocalBounds) ||
+            !GHSTwinSelection::IntersectBox(Origin,Direction,Pose,LocalBounds,Distance) || Distance>=Closest) continue;
+        Closest=Distance;
+        BestZone=Zone;
+        BestSide=Side;
+        BestBounds=LocalBounds.TransformBy(Pose);
+    }
+    if (BestZone==INDEX_NONE) return false;
+    const auto& Binding=Bindings[BestZone];
+    Hit.Distance=Closest;
+    Hit.Bounds=BestBounds;
+    Hit.OwnerIndex=BestZone;
+    Hit.SlotIndex=BestSide;
+    Hit.bFloor=true;
+    Hit.SetMaterial(FString::Printf(TEXT("MPR-FLOOR:%s:%d"),Binding.WmsId,BestSide+1),Binding.Code,Binding.WmsId);
+    const auto& Inventory=Hit.Selection->GetObjectField(TEXT("inventory"));
+    Inventory->SetBoolField(TEXT("area"),true);
+    auto Floor=MakeShared<FJsonObject>();
+    Floor->SetNumberField(TEXT("sequence"),BestSide+1);
+    Floor->SetNumberField(TEXT("palletCount"),2);
+    Inventory->SetObjectField(TEXT("floor"),Floor);
+    return true;
+}
+
+bool FMPRFloorInventory::Resolve(const FMPRInventoryHit& Hit,FBox& OutBounds) const
+{
+    FTransform Pose;
+    FBox LocalBounds(ForceInit);
+    if (!Hit.bFloor || !VisibleGeometry(Hit.OwnerIndex,Hit.SlotIndex,Pose,LocalBounds) ||
+        Hit.LocationId!=Bindings[Hit.OwnerIndex].WmsId) return false;
+    OutBounds=LocalBounds.TransformBy(Pose);
+    return true;
 }

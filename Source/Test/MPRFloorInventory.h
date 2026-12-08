@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Containers/StaticArray.h"
+#include "MPRInventoryHit.h"
 
 class UHierarchicalInstancedStaticMeshComponent;
 struct FWarehouseLocationSnapshot;
@@ -12,6 +13,9 @@ class FMPRFloorInventory
 public:
     bool Queue(const FWarehouseLocationSnapshot& Snapshot, TFunction<void(int32)> OnApplied);
     void Tick(UWorld* World);
+    void SetVisible(bool Visible);
+    bool PickRay(const FVector& Origin,const FVector& Direction,FMPRInventoryHit& InOutNearest) const;
+    bool Resolve(const FMPRInventoryHit& Hit,FBox& OutBounds) const;
 
 private:
     struct FPallet
@@ -28,6 +32,10 @@ private:
     };
     static constexpr int32 ZoneCount = 44;
     TStaticArray<FZone, ZoneCount> Zones;
+    TStaticArray<FZone, ZoneCount> DisplayZones;
+    TArray<TWeakObjectPtr<UHierarchicalInstancedStaticMeshComponent>> FloorComponents;
+    bool bVisible = true;
+    bool VisibleGeometry(int32 Zone,int32 Side,FTransform& Pose,FBox& LocalBounds) const;
     void Bind(UHierarchicalInstancedStaticMeshComponent* Component);
     int32 NextLevel = 0;
     int32 NextActor = 0;

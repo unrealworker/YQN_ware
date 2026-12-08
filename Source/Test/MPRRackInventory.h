@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Async/Future.h"
+#include "MPRInventoryHit.h"
 
 class FJsonObject;
 struct FStreamableHandle;
@@ -20,6 +21,8 @@ public:
     void Tick(UWorld* World);
     void SetVisible(bool Visible);
     TSharedPtr<FJsonObject> Pick(const FVector& Origin, const FVector& Direction) const;
+    bool PickRay(const FVector& Origin,const FVector& Direction,FMPRInventoryHit& InOutNearest) const;
+    bool Resolve(const FMPRInventoryHit& Hit,FBox& OutBounds) const;
     int32 GetMapped() const { return Mapped; }
     int32 GetOccupied() const { return Occupied; }
 

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 
 class APlayerController;
+class FJsonObject;
 class UWorld;
 
 struct TEST_API FGHSTwinPoint
@@ -60,6 +61,11 @@ public:
     FGHSTwinSceneCacheStats GetCacheStats() const;
     /** Catalogue, telemetry, region or layer changes; live device positions resolve separately. */
     uint64 GetRevision() const;
+    /** Register the one selected material from a runtime inventory. Its bounds provider
+     * resolves by stable identity, even when a refresh reorders or removes instances. */
+    void SetMaterialSelection(TSharedPtr<FJsonObject> Selection, TFunction<bool(FBox&)> ResolveVisibleBounds);
+    void ClearMaterialSelection();
+    TSharedPtr<FJsonObject> SelectedMaterialDetails(const FString& Id) const;
     bool Resolve(const FString& Id, FVector& OutLocation, FVector& OutExtent) const;
     bool ResolvePoint(const FString& Id, FVector& OutLocation) const;
     /** Bounds of actual storage geometry, for area views rather than instance selection. */

@@ -1,4 +1,5 @@
 #include "MPRRackInventory.h"
+#include "GHSTwinSceneData.h"
 #include "WarehouseLocationSnapshot.h"
 #include "Async/Async.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -154,12 +155,13 @@ struct FMPRRackInventory::FDefinitions
         {
             const FRack& Rack=Racks[R];
             auto& Match=Result[R];
+            Match.StockRows.Init(INDEX_NONE,Rack.IsBin()?2*9*Levels.Num():Rack.Slots.Num());
             auto Add=[&](int32 SlotIndex,const FWarehouseLocationStock* Stock)
             {
                 ++Match.Mapped;
+                Match.StockRows[SlotIndex]=int32(Stock-Snapshot.Locations.GetData());
                 if (Stock->State!=EGHSInventoryState::Occupied) return;
                 Match.Slots.Add(SlotIndex);
-                Match.StockRows.Add(int32(Stock-Snapshot.Locations.GetData()));
             };
             if (Rack.IsBin())
             {
@@ -291,7 +293,7 @@ void FMPRRackInventory::ApplyRack(int32 Index,UStaticMesh* Mesh,UMaterialInterfa
     Mapped+=Occupancy.Mapped;
     Occupied+=Occupancy.Slots.Num();
     Rack.StockRows=MoveTemp(Occupancy.StockRows);
-    Rack.DisplayedSnapshot=Rack.StockRows.IsEmpty()?nullptr:Pending;
+    Rack.DisplayedSnapshot=Occupancy.Mapped>0?Pending:nullptr;
     auto* Cargo=Rack.Cargo.Get();
     if (Cargo && (!Support || Cargo->GetAttachParent()!=Support))
     {
@@ -409,51 +411,77 @@ void FMPRRackInventory::SetVisible(bool Visible)
     for (auto& Rack : Placed)
         if (auto* Cargo=Rack.Cargo.Get()) Cargo->SetVisibility(Visible);
 }
-TSharedPtr<FJsonObject> FMPRRackInventory::Pick(const FVector& Origin,const FVector& Direction) const
+bool FMPRRackInventory::PickRay(const FVector& Origin,const FVector& Direction,FMPRInventoryHit& Hit) const
 {
-    if (!bVisible || !Definitions) return {};
-    double Closest=TNumericLimits<double>::Max();
-    const FRack* SelectedRack=nullptr;
-    const FWarehouseLocationStock* SelectedStock=nullptr;
-    int32 SelectedLevel=0,SelectedColumn=0;
+    if (!bVisible || !Definitions) return false;
+    double Closest=Hit.Distance;
+    int32 BestRack=INDEX_NONE,BestSlot=INDEX_NONE,BestLevel=0,BestColumn=0;
+    FBox BestBounds(ForceInit);
     for (int32 R=0;R<Placed.Num();++R)
     {
         const auto& Rack=Placed[R];
-        auto* Cargo=Rack.Cargo.Get();
-        if (!Cargo || !Cargo->IsVisible() || Cargo->GetOwner()->IsHidden()) continue;
-        const auto LocalOrigin=Rack.Pose.InverseTransformPosition(Origin);
-        const auto LocalRay=Rack.Pose.InverseTransformVector(Direction)*200000;
-        const auto LocalEnd=LocalOrigin+LocalRay;
-        if (!FMath::LineBoxIntersection(Definitions->Racks[R].LocalBounds,LocalOrigin,LocalEnd,LocalRay)) continue;
-        for (int32 S=0; S<Rack.OccupiedSlots.Num(); ++S)
+        auto* Support=Rack.Support.Get();
+        if (!Rack.DisplayedSnapshot || !Support || !Support->IsVisible() || Support->bHiddenInGame || Support->GetOwner()->IsHidden()) continue;
+        const auto& Definition=Definitions->Racks[R];
+        double Entry;
+        if (!GHSTwinSelection::IntersectBox(Origin,Direction,Rack.Pose,Definition.LocalBounds,Entry) || Entry>=Closest) continue;
+        for (int32 I=0; I<Rack.StockRows.Num(); ++I)
         {
+            if (Rack.StockRows[I]==INDEX_NONE) continue;
+            const auto& Stock=Rack.DisplayedSnapshot->Locations[Rack.StockRows[I]];
             FVector Center,Size;
             int32 Level,Column;
-            Definitions->SlotGeometry(Definitions->Racks[R],Rack.OccupiedSlots[S],Center,Size,Level,Column);
-            const auto Box=FBox::BuildAABB(Center,Size*.5);
-            FVector Hit,Normal;
-            float Time=0;
-            if (!FMath::LineExtentBoxIntersection(Box,LocalOrigin,LocalEnd,FVector::ZeroVector,Hit,Normal,Time) || Time>=Closest) continue;
-            Closest=Time;
-            SelectedRack=&Definitions->Racks[R];
-            SelectedStock=&Rack.DisplayedSnapshot->Locations[Rack.StockRows[S]];
-            SelectedLevel=Level;
-            SelectedColumn=Column;
+            Definitions->SlotGeometry(Definition,I,Center,Size,Level,Column);
+            const FBox SlotBounds=FBox::BuildAABB(Center,Size*.5);
+            const bool bOccupied=Stock.State==EGHSInventoryState::Occupied;
+            if (bOccupied && (!Rack.Cargo.IsValid() || !Rack.Cargo->IsVisible() || Rack.Cargo->bHiddenInGame)) continue;
+            double Distance;
+            if (!GHSTwinSelection::IntersectBox(Origin,Direction,Rack.Pose,bOccupied?SlotBounds:GHSLocationInventory::EmptyPickBounds(SlotBounds),Distance) || Distance>=Closest) continue;
+            Closest=Distance;
+            BestRack=R;
+            BestSlot=I;
+            BestLevel=Level;
+            BestColumn=Column;
+            BestBounds=(bOccupied?SlotBounds:GHSLocationInventory::FloorPalletBaseBounds(SlotBounds)).TransformBy(Rack.Pose);
         }
     }
-    if (!SelectedStock) return {};
-    auto Inventory=MakeShared<FJsonObject>();
-    Inventory->SetStringField(TEXT("warehouseId"),TEXT("66"));
-    Inventory->SetStringField(TEXT("mappingStatus"),TEXT("mapped"));
-    Inventory->SetStringField(TEXT("locationId"),SelectedStock->Id);
-    Inventory->SetStringField(TEXT("locationCode"),SelectedStock->Code);
-    auto Selection=MakeShared<FJsonObject>();
-    Selection->SetStringField(TEXT("kind"),TEXT("material"));
-    Selection->SetStringField(TEXT("id"),TEXT("MPR-LOCATION:")+SelectedStock->Id);
-    Selection->SetStringField(TEXT("cadId"),SelectedRack->Cad);
-    Selection->SetStringField(TEXT("title"),SelectedStock->Code);
-    Selection->SetNumberField(TEXT("level"),SelectedLevel);
-    Selection->SetNumberField(TEXT("column"),SelectedColumn);
-    Selection->SetObjectField(TEXT("inventory"),Inventory);
-    return Selection;
+    if (BestRack==INDEX_NONE) return false;
+    const auto& Rack=Placed[BestRack];
+    const auto& Stock=Rack.DisplayedSnapshot->Locations[Rack.StockRows[BestSlot]];
+    Hit.OwnerIndex=BestRack;
+    Hit.SlotIndex=BestSlot;
+    Hit.bFloor=false;
+    Hit.Bounds=BestBounds;
+    Hit.Distance=Closest;
+    Hit.SetMaterial(TEXT("MPR-LOCATION:")+Stock.Id,Stock.Code,Stock.Id);
+    Hit.Selection->SetStringField(TEXT("cadId"),Definitions->Racks[BestRack].Cad);
+    Hit.Selection->SetNumberField(TEXT("level"),BestLevel);
+    Hit.Selection->SetNumberField(TEXT("column"),BestColumn);
+    return true;
+}
+
+bool FMPRRackInventory::Resolve(const FMPRInventoryHit& Hit,FBox& OutBounds) const
+{
+    if (Hit.bFloor || !bVisible || !Definitions || !Placed.IsValidIndex(Hit.OwnerIndex)) return false;
+    const auto& Rack=Placed[Hit.OwnerIndex];
+    auto* Support=Rack.Support.Get();
+    if (!Support || !Support->IsVisible() || Support->bHiddenInGame || Support->GetOwner()->IsHidden() ||
+        !Rack.DisplayedSnapshot || !Rack.StockRows.IsValidIndex(Hit.SlotIndex) || Rack.StockRows[Hit.SlotIndex]==INDEX_NONE) return false;
+    const auto& Stock=Rack.DisplayedSnapshot->Locations[Rack.StockRows[Hit.SlotIndex]];
+    if (Stock.Id!=Hit.LocationId) return false;
+    const bool bOccupied=Stock.State==EGHSInventoryState::Occupied;
+    if (bOccupied && (!Rack.Cargo.IsValid() || !Rack.Cargo->IsVisible() || Rack.Cargo->bHiddenInGame)) return false;
+    FVector Center,Size;
+    int32 Level,Column;
+    Definitions->SlotGeometry(Definitions->Racks[Hit.OwnerIndex],Hit.SlotIndex,Center,Size,Level,Column);
+    const FBox SlotBounds=FBox::BuildAABB(Center,Size*.5);
+    OutBounds=(bOccupied?SlotBounds:GHSLocationInventory::FloorPalletBaseBounds(SlotBounds)).TransformBy(Rack.Pose);
+    return true;
+}
+
+TSharedPtr<FJsonObject> FMPRRackInventory::Pick(const FVector& Origin,const FVector& Direction) const
+{
+    FMPRInventoryHit Hit;
+    PickRay(Origin,Direction,Hit);
+    return Hit.Selection;
 }

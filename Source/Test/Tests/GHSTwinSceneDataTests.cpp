@@ -354,4 +354,36 @@ bool FGHSTwinBootstrapLive::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGHSTwinRuntimeMaterialTest,"GHS.Twin.SceneData.RuntimeMaterialSelection",
+    GHSTwinSceneDataTests::Flags)
+bool FGHSTwinRuntimeMaterialTest::RunTest(const FString&)
+{
+    FGHSTwinSceneData Service;
+    const FString Id=TEXT("MPR-LOCATION:17");
+    const auto Detail=MakeShared<FJsonObject>();
+    Detail->SetStringField(TEXT("id"),Id);
+    Detail->SetStringField(TEXT("kind"),TEXT("material"));
+    FBox Current(FVector(100,200,300),FVector(140,260,380));
+    bool Visible=true;
+    Service.SetMaterialSelection(Detail,[&](FBox& Out){Out=Current;return Visible;});
+    FVector Center,Extent,Anchor;
+    TestTrue(TEXT("A runtime material resolves as warehouse storage"),Service.IsStorageObject(Id) && Service.IsObjectVisible(Id));
+    TestTrue(TEXT("Focus and selection box use the live instance geometry"),Service.Resolve(Id,Center,Extent)
+        && Center.Equals(Current.GetCenter()) && Extent.Equals(Current.GetExtent()));
+    Current=Current.ShiftBy(FVector(0,0,100));
+    TestTrue(TEXT("Selected pin follows the actual instance after movement"),Service.ResolvePoint(Id,Anchor)
+        && Anchor.Equals(Current.GetCenter()+FVector(0,0,Current.GetExtent().Z+80)));
+    auto Snapshot=GHSTwinSceneDataTests::Parse(Service.SnapshotJson(Id));
+    if (!TestTrue(TEXT("Selection snapshot contains the clicked detail"),Snapshot.IsValid() && Snapshot->HasTypedField<EJson::Object>(TEXT("selection"))))
+        return false;
+    TestEqual(TEXT("Snapshot preserves the stock identity"),Snapshot->GetObjectField(TEXT("selection"))->GetStringField(TEXT("id")),Id);
+    Visible=false;
+    TestFalse(TEXT("A removed or hidden item loses its focus target"),Service.Resolve(Id,Center,Extent));
+    TestFalse(TEXT("A removed item loses its details"),Service.SelectedMaterialDetails(Id).IsValid());
+    Service.ClearMaterialSelection();
+    TestFalse(TEXT("Deselecting removes the temporary storage identity"),Service.IsStorageObject(Id));
+    TestTrue(TEXT("Selection did not discover the world or build records"),Service.GetCacheStats().WorldScans==0 && Service.GetCacheStats().StorageRecordsBuilt==0);
+    return true;
+}
+
 #endif

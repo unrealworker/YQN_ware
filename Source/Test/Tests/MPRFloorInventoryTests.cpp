@@ -54,12 +54,26 @@ bool FMPRFloorZoneOccupancy::RunTest(const FString&)
     TestFalse(TEXT("No initial cargo"), Visible(0) || Visible(1) || Visible(2));
     TestTrue(TEXT("Verified occupied zone updates both physical pallets only"),
         Submit(Full) && Mapped == 1 && Visible(0) && Visible(1) && !Visible(2));
+    const FVector FloorRay(-17918.684,370.075,500);
+    FMPRInventoryHit FloorHit;
+    TestTrue(TEXT("Floor returns an occupied pallet's real bounds"),Inventory.PickRay(FloorRay,-FVector::ZAxisVector,FloorHit) &&
+        FloorHit.bFloor && FloorHit.LocationId==TEXT("781723") && FloorHit.SlotIndex==0 && FloorHit.Bounds.GetSize().Z>17.);
+    FBox Current(ForceInit);
+    TestTrue(TEXT("Selected floor pallet is resolvable"),Inventory.Resolve(FloorHit,Current) && Current.Equals(FloorHit.Bounds,.01));
+    FMPRInventoryHit Nearer;
+    Nearer.Distance=1;
+    TestFalse(TEXT("Further floor cannot mask a closer rack"),Inventory.PickRay(FloorRay,-FVector::ZAxisVector,Nearer));
+    Inventory.SetVisible(false);
+    TestFalse(TEXT("Layer hide drops floor selection bounds"),Inventory.Resolve(FloorHit,Current));
+    Inventory.SetVisible(true);
     TestFalse(TEXT("Conflicting zone identity refuses the refresh"), Submit(Full.Replace(TEXT("221"), TEXT("220"))));
     TestTrue(TEXT("Failed refresh retains current cargo"), Visible(0) && Visible(1));
     TestTrue(TEXT("Successful empty zone clears both physical pallets"),
         Submit(Full.Replace(TEXT("23,"), TEXT("0,"))) && Mapped == 1 && !Visible(0) && !Visible(1));
+    TestTrue(TEXT("Only empty pallet base stays selectable"),Inventory.Resolve(FloorHit,Current) && Current.GetSize().Z<=17.01);
     TestTrue(TEXT("Disappearing zone clears previous contents"),
         Submit(Full) && Submit(TEXT("")) && Mapped == 0 && !Visible(0) && !Visible(1));
+    TestFalse(TEXT("Removed WMS row drops selected pallet"),Inventory.Resolve(FloorHit,Current));
     GEngine->DestroyWorldContext(World);
     World->DestroyWorld(false);
     return true;

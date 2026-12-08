@@ -271,10 +271,22 @@ function hasLocation(query){
  if(liveClient)return [...liveIdentities()].some(r=>r.id===query||r.code.toLowerCase()===key);
  return ghsScene()&&!!index&&(byId.has(query)||index.locations.some(l=>l.code.toLowerCase()===key));
 }
+function floorBinding(detail){
+ if(detail?.kind!=='material'||!acceptsSceneInventory(detail.inventory))return null;
+ if(ghsScene()){
+  const data=root.GHSFloorZones;
+  if(!data?.instances||!Object.hasOwn(data.instances,detail.cadId))return null;
+  const pallet=data.instances[detail.cadId];
+  const zone=data.zones?.[pallet.zoneCode];
+  return {code:pallet.zoneCode,sequence:pallet.sequence,...zone,areaId:'513',valid:data.schemaVersion===1};
+ }
+ const inventory=detail.inventory;
+ if(inventory?.area!==true||!inventory.floor)return null;
+ const {sequence,palletCount}=inventory.floor;
+ return {code:inventory.locationCode,locationId:inventory.locationId,sequence:String(sequence).padStart(2,'0'),palletCount,areaId:'221',valid:inventory.mappingStatus==='mapped'};
+}
 function isFloorSelection(detail){
- if(!ghsScene())return false;
- const instances=root.GHSFloorZones&&root.GHSFloorZones.instances;
- return !!(detail&&detail.kind==='material'&&instances&&Object.hasOwn(instances,detail.cadId));
+ return !!floorBinding(detail);
 }
 function floorLoading(key,message,id){
  const error=errors.get(key);
@@ -286,12 +298,13 @@ function floorPanel(options){
  return root.TwinFloorInventory.render(options,{esc,num,beijing,overviewGlyph,locationGlyph,invAction,kv});
 }
 function renderFloorZone(detail){
- if(!ghsScene()||!isFloorSelection(detail))return noBinding;
- const data=root.GHSFloorZones,pallet=data.instances[detail.cadId],zone=data.zones[pallet.zoneCode];
- if(liveClient||!root.GHSInventorySummary){
-  const result=liveClient?floorStock(pallet.zoneCode,zone):{state:'loading'};
-  return floorPanel({...result,code:pallet.zoneCode,sequence:pallet.sequence,palletCount:zone?.palletCount});
+ const binding=floorBinding(detail);
+ if(!binding)return noBinding;
+ if(liveClient||!ghsScene()||!root.GHSInventorySummary){
+  const result=liveClient?floorStock(binding):{state:'loading'};
+  return floorPanel({...result,code:binding.code,sequence:binding.sequence,palletCount:binding.palletCount});
  }
+ const data=root.GHSFloorZones,pallet=data.instances[detail.cadId],zone=data.zones[pallet.zoneCode];
  let html='<button class="back" data-action="back">返回</button><header class="page-head"><h1>地堆区库存</h1><p>'+esc(pallet.zoneCode)+'</p></header>';
  if(data.schemaVersion!==1||!root.GHSInventorySummary||data.snapshotId!==root.GHSInventorySummary.snapshotId||!zone)
   return html+'<p role="status">地堆区索引与库存快照未通过校验。</p>';
@@ -437,14 +450,15 @@ function findLiveFloorZone(code,retry=false){
   return exact.length===1?exact[0].id:null;
  },retry);
 }
-function floorStock(code,zone,refresh=false){
- if(root.GHSFloorZones.schemaVersion!==1||!code||!Number.isInteger(zone?.palletCount)||zone.palletCount<1){
+function floorStock(zone,refresh=false){
+ const code=zone.code;
+ if(!zone.valid||!code||!Number.isInteger(zone.palletCount)||zone.palletCount<1){
   liveState.floorZone=idle();liveState.detail=idle();
   return {state:'error',error:'地堆区绑定未通过校验。'};
  }
  let id=zone.locationId;
  if(!id){
-  if(!liveClient.lookupLocations)return {state:'error',error:'该地堆区未绑定库存库位。'};
+  if(!ghsScene()||!liveClient.lookupLocations)return {state:'error',error:'该地堆区未绑定库存库位。'};
   const match=findLiveFloorZone(code,refresh);
   if(refresh)match.refreshDetail=true;
   if(match.status!=='ready'||!match.data){
@@ -462,14 +476,14 @@ function floorStock(code,zone,refresh=false){
  if(request.status==='error')return {state:'error',error:errorText('全区库存',request.error)};
  if(request.status!=='ready')return {state:'loading'};
  const {location,source}=request.data;
- if(location?.id!==id||location.code!==code)return {state:'error',error:'接口返回的库位 ID 或编码与所选档案不一致。'};
- if(String(location.fields?.warehouse_area_id)!=='513')return {state:'error',error:'接口返回的库区与地堆区绑定不一致。'};
+ if(location?.id!==id||location.code!==code||(location.warehouseId!=null&&String(location.warehouseId)!==warehouseId()))return {state:'error',error:'接口返回的库位 ID 或编码与所选档案不一致。'};
+ if(String(location.fields?.warehouse_area_id)!==zone.areaId)return {state:'error',error:'接口返回的库区与地堆区绑定不一致。'};
  return {state:'ready',locationId:id,location,source};
 }
 function retryFloorZone(detail){
- if(!liveClient||!isFloorSelection(detail))return;
- const {instances,zones}=root.GHSFloorZones,code=instances[detail.cadId].zoneCode;
- floorStock(code,zones[code],true);changed();
+ const binding=floorBinding(detail);
+ if(!liveClient||!binding)return;
+ floorStock(binding,true);changed();
 }
 function errorText(description,error={}){
  if(error.status===404)return '接口未找到该库位。';
@@ -654,9 +668,9 @@ function preloadView(page,detail,filters){
   else if(page==='inventory')loadListView(filters);
   return;
  }
- if(isFloorSelection(detail)){
-  const {instances,zones}=root.GHSFloorZones,code=instances[detail.cadId].zoneCode;
-  floorStock(code,zones[code]);
+ const floor=floorBinding(detail);
+ if(floor){
+  floorStock(floor);
   return;
  }
  if(detail.kind!=='inventory-location'&&!(acceptsSceneInventory(detail.inventory)&&['rack','material'].includes(detail.kind)))return;

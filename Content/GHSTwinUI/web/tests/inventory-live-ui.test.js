@@ -364,6 +364,20 @@ test('floor selections check both area ID and code before rendering area totals'
  assert.match(result,/更新时间<\/span><strong>—/);
  assert.match(result,/库存总量（件）/);assert.match(result,/>527</);
 });
+test('MPR floor pallets reuse their own zone stock when opened after preloading',async()=>{
+ const request=pending(),reads=[];
+ const ui=view({warehouseId:'66',detail:id=>{reads.push(id);return request.promise;}},{location:{search:'?liveInventory=1&warehouseId=66'}});
+ const inventory={warehouseId:'66',mappingStatus:'mapped',area:true,locationId:'731',locationCode:'MPR-F',floor:{sequence:2,palletCount:2}};
+ const selected={kind:'material',inventory};
+ assert.equal(ui.isFloorSelection({...selected,inventory:{...inventory,warehouseId:'108'}}),false);
+ ui.preloadView('inventory',selected);
+ assert.match(ui.renderFloorZone(selected),/正在读取/);
+ const result=detail('731','MPR-F',29,'221');result.location.warehouseId='66';
+ request.resolve(result);await finish();
+ const html=ui.renderFloorZone(selected);
+ assert.match(html,/全区合计/);assert.match(html,/>29</);assert.match(html,/>02</);
+ assert.deepEqual(reads,['731']);
+});
 test('preloading a selected detail reuses a completed read',async()=>{
  let calls=0;
  const inventory=view({detail:async id=>{calls++;return detail(id,'A',599);}});

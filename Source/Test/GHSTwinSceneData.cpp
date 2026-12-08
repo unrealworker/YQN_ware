@@ -351,6 +351,17 @@ struct FGHSTwinSceneData::FImpl
     TArray<FRecord> Devices;
     TMap<FString,int32> DeviceById;
     mutable TMap<FString,FRecord> MaterialSelections;
+    struct FRuntimeMaterial
+    {
+        FString Id;
+        TSharedPtr<FJsonObject> Details;
+        TFunction<bool(FBox&)> ResolveBounds;
+    };
+    TOptional<FRuntimeMaterial> RuntimeMaterial;
+    bool IsRuntimeMaterial(const FString& Id) const
+    {
+        return RuntimeMaterial.IsSet() && RuntimeMaterial->Id==Id;
+    }
     struct FSearchDocument
     {
         FGHSTwinSearchResult Result;
@@ -936,6 +947,7 @@ FGHSTwinSceneData::~FGHSTwinSceneData() { Impl->Detach(); Impl->RestoreVisibilit
 
 void FGHSTwinSceneData::Refresh(UWorld* World,bool bBootstrapLegacyComponents)
 {
+    if(!World) ClearMaterialSelection();
     if(Impl->World.Get()!=World)
     {
         Impl->Detach(); Impl->RestoreVisibility();
@@ -1115,13 +1127,12 @@ FString FGHSTwinSceneData::SnapshotJson(const FString& SelectedId) const
     }
     if(SelectedId.IsEmpty()) return Impl->CachedSnapshotBase;
     FString Selection=TEXT("null");
-    if(const auto* Selected=Impl->Find(SelectedId))
+    if(const auto Object=SelectedMaterialDetails(SelectedId))
     {
-        const auto Object=Impl->Json(*Selected);
         if(Impl->CachedSelectionObject!=Object)
         {
             Impl->CachedSelectionJson.Empty();
-            FJsonSerializer::Serialize(Object,TJsonWriterFactory<TCHAR,TCondensedJsonPrintPolicy<TCHAR>>::Create(&Impl->CachedSelectionJson));
+            FJsonSerializer::Serialize(Object.ToSharedRef(),TJsonWriterFactory<TCHAR,TCondensedJsonPrintPolicy<TCHAR>>::Create(&Impl->CachedSelectionJson));
             Impl->CachedSelectionObject=Object; ++Impl->Stats.SnapshotSerializations;
         }
         Selection=Impl->CachedSelectionJson;
@@ -1135,8 +1146,43 @@ bool FGHSTwinSceneData::BuildSnapshotIfChanged(const FString& SelectedId,FString
     if(!bForce && Impl->bHasSentSnapshot && Current==Impl->LastSentSnapshot) { OutJson.Empty(); return false; }
     Impl->LastSentSnapshot=Current; Impl->bHasSentSnapshot=true; OutJson=MoveTemp(Current); return true;
 }
+void FGHSTwinSceneData::SetMaterialSelection(TSharedPtr<FJsonObject> Selection,TFunction<bool(FBox&)> ResolveVisibleBounds)
+{
+    FString Id;
+    if (!Selection || !ResolveVisibleBounds || !Selection->TryGetStringField(TEXT("id"),Id) || Id.IsEmpty())
+    {
+        ClearMaterialSelection();
+        return;
+    }
+    Impl->RuntimeMaterial.Emplace(FImpl::FRuntimeMaterial{MoveTemp(Id), MoveTemp(Selection), MoveTemp(ResolveVisibleBounds)});
+    ++Impl->Revision;
+}
+
+void FGHSTwinSceneData::ClearMaterialSelection()
+{
+    if (!Impl->RuntimeMaterial.IsSet()) return;
+    Impl->RuntimeMaterial.Reset();
+    ++Impl->Revision;
+}
+
+TSharedPtr<FJsonObject> FGHSTwinSceneData::SelectedMaterialDetails(const FString& Id) const
+{
+    if (Impl->IsRuntimeMaterial(Id))
+        return IsObjectVisible(Id) ? Impl->RuntimeMaterial->Details : nullptr;
+    if (const auto* Record=Impl->Find(Id)) return Impl->Json(*Record);
+    return nullptr;
+}
+
 bool FGHSTwinSceneData::Resolve(const FString& Id,FVector& OutLocation,FVector& OutExtent) const
 {
+    if (Impl->IsRuntimeMaterial(Id))
+    {
+        FBox Bounds(ForceInit);
+        if (!Impl->RuntimeMaterial->ResolveBounds(Bounds) || !Bounds.IsValid) return false;
+        OutLocation=Bounds.GetCenter();
+        OutExtent=Bounds.GetExtent();
+        return true;
+    }
     const auto* Record=Impl->Find(Id);
     if (!Record && Id.StartsWith(TEXT("DOCK-")))
         Record=Impl->Devices.FindByPredicate([&Id](const FImpl::FRecord& Candidate) { return Candidate.DockId==Id && Candidate.Actor.IsValid(); });
@@ -1344,10 +1390,16 @@ void FGHSTwinSceneData::CaptureVisibilityOverrides()
 
 bool FGHSTwinSceneData::IsStorageObject(const FString& Id) const
 {
+    if (Impl->IsRuntimeMaterial(Id)) return true;
     const auto* R=Impl->Find(Id);return R && (R->Kind==TEXT("rack") || R->Kind==TEXT("material"));
 }
 bool FGHSTwinSceneData::IsObjectVisible(const FString& Id) const
 {
+    if (Impl->IsRuntimeMaterial(Id))
+    {
+        FVector Center,Extent;
+        return Impl->bRacksVisible && Resolve(Id,Center,Extent);
+    }
     const auto* R=Impl->Find(Id);
     if(!R || !R->Actor.IsValid() || R->Actor->IsHidden() || !R->Component.IsValid()
         || !R->Component->IsVisible() || R->Component->bHiddenInGame) return false;

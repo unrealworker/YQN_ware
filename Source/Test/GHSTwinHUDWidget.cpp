@@ -2,6 +2,7 @@
 #include "GHSInventoryApi.h"
 #include "MPRFloorInventory.h"
 #include "MPRRackInventory.h"
+#include "MPRInventoryHit.h"
 #include "GHSWarehouseRegistry.h"
 #include "GHSGlobeNavigation.h"
 #include "Kismet/GameplayStatics.h"
@@ -285,7 +286,7 @@ void UGHSTwinHUDWidget::NativeConstruct()
     NextRefresh=GetWorld()->GetTimeSeconds()+2;
     UE_LOG(LogTemp,Display,TEXT("GHS_TWIN_UI_STARTED %s"),*GetWorld()->GetMapName());
 }
-void UGHSTwinHUDWidget::NativeDestruct() { CloseDevicePreview(); RemoveReplayExitLayer(); InventoryApi.Reset(); MPRFloorInventory.Reset(); MPRRackInventory.Reset(); MPRInventorySelection.Reset(); SceneData.Refresh(nullptr); PreviousPositions.Empty(); LabelAges.Empty(); Labels.Empty(); VisibleLabels.Empty(); PreviousVisibleLabels.Empty(); Super::NativeDestruct(); }
+void UGHSTwinHUDWidget::NativeDestruct() { CloseDevicePreview(); RemoveReplayExitLayer(); InventoryApi.Reset(); SceneData.ClearMaterialSelection(); MPRFloorInventory.Reset(); MPRRackInventory.Reset(); SceneData.Refresh(nullptr); PreviousPositions.Empty(); LabelAges.Empty(); Labels.Empty(); VisibleLabels.Empty(); PreviousVisibleLabels.Empty(); Super::NativeDestruct(); }
 
 void UGHSTwinHUDWidget::ReceiveInventoryResponse(const FString& Operation, const TSharedRef<FJsonObject>& Envelope)
 {
@@ -313,7 +314,7 @@ FString UGHSTwinHUDWidget::GetSnapshot() const
         Data->SetStringField(TEXT("warehouseId"),ActiveWarehouseId);Data->SetStringField(TEXT("warehouse"),WarehouseBrand);
         Data->SetStringField(TEXT("mapName"),GetWorld()?GetWorld()->GetMapName():FString());
         Data->SetArrayField(TEXT("equipment"),{});Data->SetArrayField(TEXT("facilities"),{});
-        if (MPRInventorySelection) Data->SetObjectField(TEXT("selection"), MPRInventorySelection);
+        if (auto Selection=SceneData.SelectedMaterialDetails(SelectedId)) Data->SetObjectField(TEXT("selection"), Selection);
         FString Json;FJsonSerializer::Serialize(Data,TJsonWriterFactory<>::Create(&Json));return Json;
     }
     auto Snapshot=MakeShared<FJsonObject>();Snapshot->SetStringField(TEXT("mode"),TEXT("roof-inspection"));
@@ -362,7 +363,8 @@ void UGHSTwinHUDWidget::ApplySceneLayers()
     if (MPRRackInventory)
     {
         MPRRackInventory->SetVisible(bRacks);
-        if (!bRacks && MPRInventorySelection) ClearSelection();
+        MPRFloorInventory->SetVisible(bRacks);
+        if (!bRacks && !SelectedId.IsEmpty()) ClearSelection();
     }
     if(!UsesGHSScene()) return;
     SceneData.ApplyLayers(bEquipment,bRacks);
@@ -790,7 +792,7 @@ bool UGHSTwinHUDWidget::SelectObject(const FString& Id,bool bFocus)
     PushSnapshot(true);
     return true;
 }
-void UGHSTwinHUDWidget::ClearSelection() { PendingInteriorAction.Empty(); PendingInteriorId.Empty(); SelectedId.Empty(); MPRInventorySelection.Reset(); ActiveRegionId.Empty(); POICadence.Invalidate(); bSelectedScreenBoundsValid=false; PushSnapshot(); if(Panel) Panel->Evaluate(TEXT("window.twinClearSelection && window.twinClearSelection();")); }
+void UGHSTwinHUDWidget::ClearSelection() { PendingInteriorAction.Empty(); PendingInteriorId.Empty(); SelectedId.Empty(); SceneData.ClearMaterialSelection(); ActiveRegionId.Empty(); POICadence.Invalidate(); bSelectedScreenBoundsValid=false; PushSnapshot(); if(Panel) Panel->Evaluate(TEXT("window.twinClearSelection && window.twinClearSelection();")); }
 UGHSWarehouseRoofComponent* UGHSTwinHUDWidget::Roof() const
 {
     const auto* PC=Cast<AGHSWarehousePlayerController>(GetOwningPlayer());
@@ -973,6 +975,23 @@ bool UGHSTwinHUDWidget::HandleChromeClick(FVector2D Position)
     { TogglePanel(); return true; }
     return false;
 }
+bool UGHSTwinHUDWidget::PickMaterialOrDevice(FVector2D ScreenPosition,FString& OutId)
+{
+    if (!MPRRackInventory) return SceneData.Pick(GetOwningPlayer(),ScreenPosition,OutId);
+    FVector Origin,Direction;
+    if (!GetOwningPlayer()->DeprojectScreenPositionToWorld(ScreenPosition.X,ScreenPosition.Y,Origin,Direction)) return false;
+    FMPRInventoryHit Hit;
+    MPRRackInventory->PickRay(Origin,Direction,Hit);
+    MPRFloorInventory->PickRay(Origin,Direction,Hit);
+    if (!Hit.Selection) return false;
+    OutId=Hit.Selection->GetStringField(TEXT("id"));
+    SceneData.SetMaterialSelection(Hit.Selection,[this,Hit](FBox& Bounds)
+    {
+        return Hit.bFloor ? MPRFloorInventory->Resolve(Hit,Bounds) : MPRRackInventory->Resolve(Hit,Bounds);
+    });
+    return true;
+}
+
 bool UGHSTwinHUDWidget::HandleSceneClick(FVector2D Position)
 {
     if(HandleChromeClick(Position)) return true;
@@ -1000,22 +1019,7 @@ bool UGHSTwinHUDWidget::HandleSceneClick(FVector2D Position)
         // Bounds-based equipment picking must never run through an opaque or dissolving roof.
         return true;
     }
-    if (MPRRackInventory)
-    {
-        FVector Origin,Direction;
-        if (GetOwningPlayer()->DeprojectScreenPositionToWorld(Position.X,Position.Y,Origin,Direction))
-        {
-            if (auto Selection=MPRRackInventory->Pick(Origin,Direction))
-            {
-                SelectedId=Selection->GetStringField(TEXT("id"));
-                MPRInventorySelection=MoveTemp(Selection);
-                PushSnapshot(true);
-            }
-            else if (MPRInventorySelection) ClearSelection();
-        }
-        return true;
-    }
-    if(!UsesGHSScene()) return true;
+    if(!UsesGHSScene() && !MPRRackInventory) return true;
     for(int32 I=VisibleLabels.Num()-1; I>=0; --I) if(Inside(LogicalPosition,Labels[VisibleLabels[I]].Position,Labels[VisibleLabels[I]].Size))
     {
         const auto& Label=Labels[VisibleLabels[I]];
@@ -1028,7 +1032,7 @@ bool UGHSTwinHUDWidget::HandleSceneClick(FVector2D Position)
         }
         return SelectObject(Label.Id);
     }
-    FString Id; if(SceneData.Pick(GetOwningPlayer(),Position,Id)) return SelectObject(Id);
+    FString Id; if(PickMaterialOrDevice(Position,Id)) return SelectObject(Id);
     ClearSelection(); return true;
 }
 void UGHSTwinHUDWidget::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
@@ -1175,7 +1179,8 @@ void UGHSTwinHUDWidget::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
     }
     if(bReplayPOIs) ClearReplayPOIs();
     UpdateWarehousePOI();
-    if(!UsesGHSScene()) return;
+    if(!UsesGHSScene() && !MPRRackInventory) return;
+    if(MPRRackInventory && !SelectedId.IsEmpty() && !SceneData.IsObjectVisible(SelectedId)) ClearSelection();
     UpdateSelectedScreenBounds();
     if(!bInterior || !bShowPOIs || !GetOwningPlayer())
     { DeviceHover={};LastHoverPointer.Reset();VisibleLabels.Reset();PreviousVisibleLabels.Reset();PreviousPositions.Reset();LabelAges.Reset();return; }
@@ -1276,7 +1281,16 @@ void UGHSTwinHUDWidget::RebuildPOICandidates(bool bAggregate)
     ++CandidateBuildCount;
     auto Points=SceneData.Points();
     if(!SelectedId.IsEmpty() && !Points.ContainsByPredicate([this](const FGHSTwinPoint& P){return P.Id==SelectedId;}))
-    { FVector Location; if(SceneData.ResolvePoint(SelectedId,Location)) Points.Add({SelectedId,TEXT("选中物料"),TEXT("material"),TEXT("scene"),Location,false}); }
+    {
+        FVector Location;
+        if(SceneData.ResolvePoint(SelectedId,Location))
+        {
+            const auto Selection=SceneData.SelectedMaterialDetails(SelectedId);
+            const bool bFloor=Selection ? Selection->GetStringField(TEXT("type"))==TEXT("floor")
+                                        : SceneData.LocationLabel(SelectedId).Contains(TEXT("地堆"));
+            Points.Add({SelectedId,bFloor?TEXT("地堆物料"):TEXT("货架物料"),TEXT("material"),TEXT("scene"),Location,false});
+        }
+    }
     if(bAggregate)
     {
         TMap<FString,FGHSTwinPoint> Groups; TMap<FString,int32> Counts; TArray<FGHSTwinPoint> Chosen;
@@ -1298,7 +1312,7 @@ void UGHSTwinHUDWidget::RebuildPOICandidates(bool bAggregate)
         FLabel L;L.Id=P.Id;L.Text=P.Title;L.Kind=P.Kind;L.Status=P.Status;L.WorldLocation=P.Location;L.bAlert=P.bAlert;
         L.bRegion=P.Id.StartsWith(TEXT("REGION:"));L.bGroup=P.Id.StartsWith(TEXT("GROUP:"));
 
-        L.DisplayTitle=L.bRegion || L.bGroup?L.Text:L.Id.Len()<22?L.Id:TEXT("货架物料");
+        L.DisplayTitle=L.bRegion || L.bGroup || L.Kind==TEXT("material") ? L.Text : L.Id.Len()<22?L.Id:TEXT("货架物料");
         L.State=TEXT("待接入");L.Accent=C(TEXT("8490A2"));
         if(L.Status==TEXT("running") || L.Status==TEXT("charging")) {L.State=L.Status==TEXT("charging")?TEXT("充电中"):TEXT("运行");L.Accent=C(TEXT("087B68"));}
         else if(L.Status==TEXT("fault")) {L.State=TEXT("故障");L.Accent=C(TEXT("B53743"));}

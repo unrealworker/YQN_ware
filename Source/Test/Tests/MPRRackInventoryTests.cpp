@@ -73,15 +73,21 @@ bool FMPRRackSlotOccupancy::RunTest(const FString&)
     TestEqual(TEXT("Both WMS identities mapped"),Inventory.GetMapped(),2);
     TestEqual(TEXT("Only one occupied slot"),Inventory.GetOccupied(),1);
     TestEqual(TEXT("One visible load"),CargoCount(),1);
+    FMPRInventoryHit RackHit;
+    TestTrue(TEXT("Shared ray hit includes live bounds"),Inventory.PickRay(Pose.TransformPosition(FVector(116.84,-400,35.56)),Pose.TransformVector(FVector::YAxisVector),RackHit));
+    FBox Current(ForceInit);
+    TestTrue(TEXT("Focus and overlay resolve the selected cargo world box"),Inventory.Resolve(RackHit,Current) && Current.Equals(RackHit.Bounds,.01));
     auto Hit=PickFirst();
     if (!TestTrue(TEXT("Rotated rack cargo is selectable"),Hit.IsValid())) return false;
     TestEqual(TEXT("Selection uses correct WMS location ID"),Hit->GetObjectField(TEXT("inventory"))->GetStringField(TEXT("locationId")),FString(TEXT("149792")));
     Inventory.SetVisible(false);
+    TestFalse(TEXT("Hidden material no longer supplies overlay bounds"),Inventory.Resolve(RackHit,Current));
     TestFalse(TEXT("Hidden cargo cannot be selected"),PickFirst().IsValid());
     Inventory.SetVisible(true);
     if (!TestTrue(TEXT("Refresh moves stock to other slot"),Apply(0,5))) return false;
     TestEqual(TEXT("Refresh leaves one instance"),CargoCount(),1);
     TestFalse(TEXT("Cleared slot no longer selectable"),PickFirst().IsValid());
+    TestTrue(TEXT("Cleared slot resolves to the same pallet base bounds as GHS"),Inventory.Resolve(RackHit,Current) && Current.GetSize().Z<=17.01);
     if (!TestTrue(TEXT("All-empty refresh succeeds"),Apply(0,0))) return false;
     TestEqual(TEXT("Refresh removes last cargo"),CargoCount(),0);
 
