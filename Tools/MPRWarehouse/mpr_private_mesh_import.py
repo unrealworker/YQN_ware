@@ -37,6 +37,7 @@ def import_mesh(u,row,destination,*,replace=False,reference_slots=None,materials
         for i,(slot,role) in enumerate(zip(slots,roles)):
             mat=None
             for candidate in (f'/Game/MPRWarehouse/Materials/MI_MPR_HISM_M_Zcool_{role}',f'/Game/GHSZcoolSmartFactory/Materials/M_Zcool_{role}'):
+                if not u.EditorAssetLibrary.does_asset_exist(candidate):continue
                 value=u.EditorAssetLibrary.load_asset(candidate)
                 if value and u.MaterialEditingLibrary.has_material_usage(value,u.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES):mat=value;break
             assert mat,role

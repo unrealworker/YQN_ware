@@ -35,7 +35,6 @@ bool FMPRRackSlotOccupancy::RunTest(const FString&)
     Support->RegisterComponent();
     Support->AddInstance(Pose,true);
     FMPRRackInventory Inventory;
-    FlushAsyncLoading();
 
     auto CargoCount=[&]
     {
@@ -57,6 +56,7 @@ bool FMPRRackSlotOccupancy::RunTest(const FString&)
         while (!Completed.IsSet() && FPlatformTime::Seconds()<Deadline)
         {
             Inventory.Tick(World);
+            if (IsAsyncLoading()) FlushAsyncLoading();
             if (!Completed.IsSet()) FPlatformProcess::SleepNoStats(.001f);
         }
         return Completed.Get(false);
@@ -90,6 +90,28 @@ bool FMPRRackSlotOccupancy::RunTest(const FString&)
     TestTrue(TEXT("Cleared slot resolves to the same pallet base bounds as GHS"),Inventory.Resolve(RackHit,Current) && Current.GetSize().Z<=17.01);
     if (!TestTrue(TEXT("All-empty refresh succeeds"),Apply(0,0))) return false;
     TestEqual(TEXT("Refresh removes last cargo"),CargoCount(),0);
+
+    const FString LowAndTall=TEXT("{\"location_id\":\"149793\",\"location_code\":\"MPR-R38-01-02\",\"warehouse_area_id\":\"425\",\"inventory\":{\"quantity\":12,\"inventory_record_count\":1}},")
+        TEXT("{\"location_id\":\"149795\",\"location_code\":\"MPR-R38-01-04\",\"warehouse_area_id\":\"425\",\"inventory\":{\"quantity\":7,\"inventory_record_count\":1}}");
+    if (!TestTrue(TEXT("A multilevel rack can hold low and tall loads together"),ApplyRows(LowAndTall))) return false;
+    TestEqual(TEXT("Each occupied position has one load"),CargoCount(),2);
+    TSet<FName> PalletMeshes;
+    TInlineComponentArray<UInstancedStaticMeshComponent*> PalletComponents(Owner);
+    for (auto* Component : PalletComponents)
+    {
+        if (!Component->ComponentHasTag(TEXT("MPRInventoryRackCargo")) || !Component->GetInstanceCount()) continue;
+        FTransform Instance;
+        if (!Component->GetInstanceTransform(0,Instance,true)) return false;
+        TestTrue(TEXT("Each measured pallet is placed at native scale"),Instance.GetScale3D().Equals(FVector::OneVector,.001));
+        PalletMeshes.Add(Component->GetStaticMesh()->GetFName());
+    }
+    TestTrue(TEXT("Each height uses its own original mesh"),PalletMeshes.Contains(TEXT("SM_MPR_RackLoad_H553800")) &&
+        PalletMeshes.Contains(TEXT("SM_MPR_RackLoad_H1930400")));
+    auto UpperHit=Inventory.Pick(Pose.TransformPosition(FVector(116.84,-400,316.3201)),Pose.TransformVector(FVector::YAxisVector));
+    if (!TestTrue(TEXT("Upper load is selectable on mixed rack"),UpperHit.IsValid())) return false;
+    TestEqual(TEXT("The selected load is still bound to its WMS slot"),UpperHit->GetStringField(TEXT("locationCode")),FString(TEXT("MPR-R38-01-04")));
+    if (!TestTrue(TEXT("Clear mixed rack"),Apply(0,0))) return false;
+    TestEqual(TEXT("All height groups were emptied"),CargoCount(),0);
 
     FString Text;
     TSharedPtr<FJsonObject> Bins;
@@ -128,6 +150,24 @@ bool FMPRRackSlotOccupancy::RunTest(const FString&)
         TEXT("{\"location_id\":\"%s\",\"location_code\":\"%s\",\"warehouse_area_id\":\"%s\",\"inventory\":{\"quantity\":3,\"inventory_record_count\":1}}"),Id,*Code,*Area); };
     if (!TestTrue(TEXT("Both small bins map"),ApplyRows(Row(TEXT("900001"),LeftCode)+TEXT(",")+Row(TEXT("900002"),RightCode)))) return false;
     TestEqual(TEXT("Only two bins occupied"),CargoCount(),2);
+    TInlineComponentArray<UInstancedStaticMeshComponent*> CargoComponents(Owner);
+    const auto MatchedCargo = CargoComponents.FindByPredicate([&](const auto* Component) {
+        return Component->ComponentHasTag(TEXT("MPRInventoryRackCargo")) && Component->GetAttachParent()==BinSupport;
+    });
+    if (!TestNotNull(TEXT("Small carton component on this rack"),MatchedCargo)) return false;
+    UStaticMesh* CartonMesh=(*MatchedCargo)->GetStaticMesh();
+    if (!TestNotNull(TEXT("Small carton mesh exists"),CartonMesh)) return false;
+    TestEqual(TEXT("Uses the original F20 carton geometry"),CartonMesh->GetFName(),FName(TEXT("SM_MPR_F20_Carton")));
+    TestEqual(TEXT("Body, packing tape and label keep their materials"),CartonMesh->GetStaticMaterials().Num(),3);
+    for (int32 Index=0;Index<2;++Index)
+    {
+        FTransform WorldPose;
+        if (!(*MatchedCargo)->GetInstanceTransform(Index,WorldPose,true)) return false;
+        const FTransform Local=WorldPose.GetRelativeTransform(BinPose);
+        const FVector LabelNormal=Local.TransformVectorNoScale(-FVector::YAxisVector);
+        TestTrue(TEXT("Label faces its own aisle"),LabelNormal.Y*Local.GetLocation().Y>0.);
+        TestTrue(TEXT("Carton keeps its CAD dimensions"),Local.GetScale3D().Equals(FVector::OneVector,.001));
+    }
     const auto& Heights=Bins->GetArrayField(TEXT("levels"));
     auto PickBin=[&](int Side,int Level,double X,const FString& Code)
     {

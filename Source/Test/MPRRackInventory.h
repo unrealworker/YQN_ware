@@ -8,7 +8,6 @@ class FJsonObject;
 struct FStreamableHandle;
 class UInstancedStaticMeshComponent;
 class UStaticMesh;
-class UMaterialInterface;
 struct FWarehouseLocationSnapshot;
 
 /** Projects only the WMS slots verified against a placed MPR rack and its beams. */
@@ -37,13 +36,14 @@ private:
     struct FPlacedRack
     {
         TWeakObjectPtr<UInstancedStaticMeshComponent> Support;
-        TWeakObjectPtr<UInstancedStaticMeshComponent> Cargo;
+        TMap<int32,TWeakObjectPtr<UInstancedStaticMeshComponent>> CargoByMesh;
         FTransform Pose;
         bool Found=false;
         bool Ambiguous=false;
         TArray<int32> OccupiedSlots;
         TArray<int32> StockRows;
         TSharedPtr<const FWarehouseLocationSnapshot> DisplayedSnapshot;
+        bool IsCargoVisible(int32 MeshIndex) const;
     };
     TFuture<TSharedPtr<FDefinitions>> LoadingDefinitions;
     TSharedPtr<FDefinitions> Definitions;
@@ -61,5 +61,5 @@ private:
     bool bVisible=true;
 
     void BindInstance(UInstancedStaticMeshComponent* Support,int32 Instance);
-    void ApplyRack(int32 Index,UStaticMesh* Mesh,UMaterialInterface* Material);
+    void ApplyRack(int32 Index,TConstArrayView<UStaticMesh*> Meshes);
 };

@@ -10,7 +10,6 @@
 #include "Engine/StreamableManager.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
-#include "Materials/MaterialInterface.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
@@ -18,14 +17,12 @@
 
 namespace
 {
-const FSoftObjectPath CargoPath(TEXT("/Game/GHSOrderReplay/Meshes/SM_Replay_CargoRack_A1_L1_C2.SM_Replay_CargoRack_A1_L1_C2"));
-const FSoftObjectPath BinMeshPath(TEXT("/Engine/BasicShapes/Cube.Cube"));
-const FSoftObjectPath BinMaterialPath(TEXT("/Game/GHSZcoolSmartFactory/Materials/M_Zcool_Cargo.M_Zcool_Cargo"));
+const FSoftObjectPath BinMeshPath(TEXT("/Game/MPRWarehouse/Inventory/SM_MPR_F20_Carton.SM_MPR_F20_Carton"));
 struct FSlot
 {
     FString Id,Code,Area;
     FVector Center,Size;
-    int32 Level=0,Column=0;
+    int32 Level=0,Column=0,MeshIndex=INDEX_NONE;
 };
 struct FRack
 {
@@ -40,6 +37,7 @@ struct FRack
     int32 First=0;
     int32 PositionDigits=2;
     bool IsBin() const { return First>0; }
+    int32 CargoMeshIndex(int32 Slot) const { return IsBin()?0:Slots[Slot].MeshIndex; }
 };
 bool ReadVector(const FJsonObject& Object,const TCHAR* Key,FVector& Out)
 {
@@ -59,6 +57,7 @@ struct FMPRRackInventory::FDefinitions
     FVector BinSize;
     double Pitch=0;
     TArray<double> Levels;
+    TArray<FSoftObjectPath> CargoPaths{BinMeshPath};
 
     void AddRack(FRack&& Rack)
     {
@@ -204,6 +203,7 @@ struct FMPRRackInventory::FDefinitions
             !Root->TryGetArrayField(TEXT("racks"),Rows) || Rows->IsEmpty()) return {};
         auto Result=MakeShared<FDefinitions>();
         TSet<FString> Ids,Codes,CadIds;
+        TMap<int32,int32> MeshByHeight;
         for (const auto& Value : *Rows)
         {
             const auto Row=Value->AsObject();
@@ -228,6 +228,14 @@ struct FMPRRackInventory::FDefinitions
                     !ReadVector(*Slot,TEXT("center"),Item.Center) || !ReadVector(*Slot,TEXT("size"),Item.Size) || Item.Size.GetMin()<=0) return {};
                 Ids.Add(Item.Id);
                 Codes.Add(Item.Code);
+                const int32 HeightKey=FMath::RoundToInt(Item.Size.Z*10000);
+                int32& MeshIndex=MeshByHeight.FindOrAdd(HeightKey,INDEX_NONE);
+                if (MeshIndex==INDEX_NONE)
+                {
+                    const FString Name=FString::Printf(TEXT("SM_MPR_RackLoad_H%d"),HeightKey);
+                    MeshIndex=Result->CargoPaths.Emplace(TEXT("/Game/MPRWarehouse/Inventory/")+Name+TEXT(".")+Name);
+                }
+                Item.MeshIndex=MeshIndex;
                 Rack.LocalBounds+=FBox::BuildAABB(Item.Center,Item.Size*.5);
                 Rack.Slots.Add(MoveTemp(Item));
             }
@@ -241,20 +249,18 @@ struct FMPRRackInventory::FDefinitions
 FMPRRackInventory::FMPRRackInventory()
 {
     LoadingDefinitions=Async(EAsyncExecution::ThreadPool,&FDefinitions::Load);
-    LoadingMesh=UAssetManager::GetStreamableManager().RequestAsyncLoad(TArray<FSoftObjectPath>{CargoPath,BinMeshPath,BinMaterialPath});
 }
 FMPRRackInventory::~FMPRRackInventory()
 {
     for (auto& Rack : Placed)
-        if (auto* Cargo=Rack.Cargo.Get()) Cargo->DestroyComponent();
+        for (auto& Pair : Rack.CargoByMesh)
+            if (auto* Cargo=Pair.Value.Get()) Cargo->DestroyComponent();
 }
 void FMPRRackInventory::Queue(TSharedPtr<const FWarehouseLocationSnapshot> Snapshot,TFunction<void(bool)> Completion)
 {
     check(!Pending && Snapshot && Snapshot->WarehouseId==TEXT("66") && Completion);
     if (!Definitions && !LoadingDefinitions.IsValid())
         LoadingDefinitions=Async(EAsyncExecution::ThreadPool,&FDefinitions::Load);
-    if (!LoadingMesh || (LoadingMesh->HasLoadCompleted() && (!CargoPath.ResolveObject() || !BinMeshPath.ResolveObject() || !BinMaterialPath.ResolveObject())))
-        LoadingMesh=UAssetManager::GetStreamableManager().RequestAsyncLoad(TArray<FSoftObjectPath>{CargoPath,BinMeshPath,BinMaterialPath});
     Pending=MoveTemp(Snapshot);
     Done=MoveTemp(Completion);
     Mapped=Occupied=0;
@@ -283,7 +289,7 @@ void FMPRRackInventory::BindInstance(UInstancedStaticMeshComponent* Support,int3
         Target.Pose=Pose;
     }
 }
-void FMPRRackInventory::ApplyRack(int32 Index,UStaticMesh* Mesh,UMaterialInterface* Material)
+void FMPRRackInventory::ApplyRack(int32 Index,TConstArrayView<UStaticMesh*> Meshes)
 {
     const auto& Source=Definitions->Racks[Index];
     auto& Rack=Placed[Index];
@@ -294,52 +300,56 @@ void FMPRRackInventory::ApplyRack(int32 Index,UStaticMesh* Mesh,UMaterialInterfa
     Occupied+=Occupancy.Slots.Num();
     Rack.StockRows=MoveTemp(Occupancy.StockRows);
     Rack.DisplayedSnapshot=Occupancy.Mapped>0?Pending:nullptr;
-    auto* Cargo=Rack.Cargo.Get();
-    if (Cargo && (!Support || Cargo->GetAttachParent()!=Support))
+    bool bNeedsRebuild=false;
+    for (auto It=Rack.CargoByMesh.CreateIterator();It;++It)
     {
-        Cargo->DestroyComponent();
-        Cargo=nullptr;
+        auto* Cargo=It.Value().Get();
+        if (Cargo && Support && Cargo->GetAttachParent()==Support) continue;
+        if (Cargo) Cargo->DestroyComponent();
+        It.RemoveCurrent();
+        bNeedsRebuild=true;
     }
-    const bool bUnchanged=Cargo && Occupancy.Slots==Rack.OccupiedSlots;
+    const bool bUnchanged=!bNeedsRebuild && Occupancy.Slots==Rack.OccupiedSlots;
     Rack.OccupiedSlots=MoveTemp(Occupancy.Slots);
     if (bUnchanged) return;
-    if (Rack.OccupiedSlots.IsEmpty())
-    {
-        if (Cargo) Cargo->ClearInstances();
-        return;
-    }
-    if (!Cargo)
-    {
-        AActor* Owner=Support->GetOwner();
-        Cargo=NewObject<UInstancedStaticMeshComponent>(Owner,NAME_None,RF_Transient);
-        Cargo->SetupAttachment(Support);
-        Cargo->SetMobility(EComponentMobility::Movable);
-        Cargo->ComponentTags.Add(TEXT("MPRInventoryRackCargo"));
-        Cargo->ComponentTags.Add(FName(*Source.Cad));
-        Cargo->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-        Cargo->SetCanEverAffectNavigation(false);
-        Cargo->SetGenerateOverlapEvents(false);
-        Cargo->SetStaticMesh(Mesh);
-        if (Material) Cargo->SetMaterial(0,Material);
-        Cargo->SetVisibility(bVisible);
-        Owner->AddInstanceComponent(Cargo);
-        Cargo->RegisterComponent();
-        Rack.Cargo=Cargo;
-    }
-    else Cargo->ClearInstances();
-    const auto Bounds=Mesh->GetBoundingBox();
-    TArray<FTransform> Transforms;
-    Transforms.Reserve(Rack.OccupiedSlots.Num());
+    for (const auto& Pair : Rack.CargoByMesh) Pair.Value->ClearInstances();
+    if (Rack.OccupiedSlots.IsEmpty()) return;
+    TArray<TArray<FTransform>,TInlineAllocator<6>> Batches;
+    Batches.SetNum(Meshes.Num());
+    if (Source.IsBin()) Batches[0].Reserve(Rack.OccupiedSlots.Num());
+    const FQuat OppositeAisle(FVector::UpVector, UE_PI);
     for (int32 I : Rack.OccupiedSlots)
     {
         FVector Center,Size;
         int32 Level,Column;
         Definitions->SlotGeometry(Source,I,Center,Size,Level,Column);
-        const FVector Scale=Size/Bounds.GetSize();
-        const FTransform Local(FQuat::Identity,Center-Bounds.GetCenter()*Scale,Scale);
-        Transforms.Add(Local*Rack.Pose);
+        const FQuat Rotation = Source.IsBin() && Center.Y > 0 ? OppositeAisle : FQuat::Identity;
+        Batches[Source.CargoMeshIndex(I)].Add(FTransform(Rotation,Center)*Rack.Pose);
     }
-    Cargo->AddInstances(Transforms,false,true,false);
+    for (int32 MeshIndex=0;MeshIndex<Batches.Num();++MeshIndex)
+    {
+        if (Batches[MeshIndex].IsEmpty()) continue;
+        auto& Component=Rack.CargoByMesh.FindOrAdd(MeshIndex);
+        auto* Cargo=Component.Get();
+        if (!Cargo)
+        {
+            AActor* Owner=Support->GetOwner();
+            Cargo=NewObject<UInstancedStaticMeshComponent>(Owner,NAME_None,RF_Transient);
+            Cargo->SetupAttachment(Support);
+            Cargo->SetMobility(EComponentMobility::Movable);
+            Cargo->ComponentTags.Add(TEXT("MPRInventoryRackCargo"));
+            Cargo->ComponentTags.Add(FName(*Source.Cad));
+            Cargo->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Cargo->SetCanEverAffectNavigation(false);
+            Cargo->SetGenerateOverlapEvents(false);
+            Cargo->SetStaticMesh(Meshes[MeshIndex]);
+            Cargo->SetVisibility(bVisible);
+            Owner->AddInstanceComponent(Cargo);
+            Cargo->RegisterComponent();
+            Component=Cargo;
+        }
+        Cargo->AddInstances(Batches[MeshIndex],false,true,false);
+    }
 }
 void FMPRRackInventory::Tick(UWorld* World)
 {
@@ -350,13 +360,25 @@ void FMPRRackInventory::Tick(UWorld* World)
         Definitions=LoadingDefinitions.Consume();
         if (Definitions) Placed.SetNum(Definitions->Racks.Num());
     }
+    if (Definitions && !LoadingMesh)
+        LoadingMesh=UAssetManager::GetStreamableManager().RequestAsyncLoad(Definitions->CargoPaths);
     if (LoadingMesh && !LoadingMesh->HasLoadCompleted()) return;
-    auto* Mesh=Cast<UStaticMesh>(CargoPath.ResolveObject());
-    auto* Bin=Cast<UStaticMesh>(BinMeshPath.ResolveObject());
-    auto* Material=Cast<UMaterialInterface>(BinMaterialPath.ResolveObject());
-    if (!Definitions || !Mesh || !Bin || !Material || Mesh->GetBoundingBox().GetSize().GetMin()<=0)
+    TArray<UStaticMesh*,TInlineAllocator<6>> Meshes;
+    if (Definitions && LoadingMesh)
+        for (const auto& Path : Definitions->CargoPaths)
+        {
+            auto* CargoMesh=Cast<UStaticMesh>(Path.ResolveObject());
+            if (!CargoMesh || CargoMesh->GetBoundingBox().GetSize().GetMin()<=0)
+            {
+                UE_LOG(LogTemp,Error,TEXT("MPR_RACK_INVENTORY invalid cargo mesh %s"),*Path.ToString());
+                break;
+            }
+            Meshes.Add(CargoMesh);
+        }
+    if (!Definitions || Meshes.Num()!=Definitions->CargoPaths.Num())
     {
         UE_LOG(LogTemp,Error,TEXT("MPR_RACK_INVENTORY missing or invalid binding file or cargo asset"));
+        LoadingMesh.Reset();
         Pending.Reset();
         auto Complete=MoveTemp(Done); Complete(false);
         return;
@@ -390,8 +412,7 @@ void FMPRRackInventory::Tick(UWorld* World)
     const double ApplyStart=FPlatformTime::Seconds();
     while (NextRack<Placed.Num() && FPlatformTime::Seconds()<Deadline)
     {
-        const bool IsBin=Definitions->Racks[NextRack].IsBin();
-        ApplyRack(NextRack++,IsBin?Bin:Mesh,IsBin?Material:nullptr);
+        ApplyRack(NextRack++,Meshes);
     }
     ++ApplyFrames;
     MaxApplyMs=FMath::Max(MaxApplyMs,(FPlatformTime::Seconds()-ApplyStart)*1000);
@@ -409,7 +430,14 @@ void FMPRRackInventory::SetVisible(bool Visible)
 {
     bVisible=Visible;
     for (auto& Rack : Placed)
-        if (auto* Cargo=Rack.Cargo.Get()) Cargo->SetVisibility(Visible);
+        for (const auto& Pair : Rack.CargoByMesh)
+            if (auto* Cargo=Pair.Value.Get()) Cargo->SetVisibility(Visible);
+}
+bool FMPRRackInventory::FPlacedRack::IsCargoVisible(int32 MeshIndex) const
+{
+    const auto* Entry=CargoByMesh.Find(MeshIndex);
+    auto* Cargo=Entry?Entry->Get():nullptr;
+    return Cargo && Cargo->IsVisible() && !Cargo->bHiddenInGame;
 }
 bool FMPRRackInventory::PickRay(const FVector& Origin,const FVector& Direction,FMPRInventoryHit& Hit) const
 {
@@ -434,7 +462,7 @@ bool FMPRRackInventory::PickRay(const FVector& Origin,const FVector& Direction,F
             Definitions->SlotGeometry(Definition,I,Center,Size,Level,Column);
             const FBox SlotBounds=FBox::BuildAABB(Center,Size*.5);
             const bool bOccupied=Stock.State==EGHSInventoryState::Occupied;
-            if (bOccupied && (!Rack.Cargo.IsValid() || !Rack.Cargo->IsVisible() || Rack.Cargo->bHiddenInGame)) continue;
+            if (bOccupied && !Rack.IsCargoVisible(Definition.CargoMeshIndex(I))) continue;
             double Distance;
             if (!GHSTwinSelection::IntersectBox(Origin,Direction,Rack.Pose,bOccupied?SlotBounds:GHSLocationInventory::EmptyPickBounds(SlotBounds),Distance) || Distance>=Closest) continue;
             Closest=Distance;
@@ -470,7 +498,7 @@ bool FMPRRackInventory::Resolve(const FMPRInventoryHit& Hit,FBox& OutBounds) con
     const auto& Stock=Rack.DisplayedSnapshot->Locations[Rack.StockRows[Hit.SlotIndex]];
     if (Stock.Id!=Hit.LocationId) return false;
     const bool bOccupied=Stock.State==EGHSInventoryState::Occupied;
-    if (bOccupied && (!Rack.Cargo.IsValid() || !Rack.Cargo->IsVisible() || Rack.Cargo->bHiddenInGame)) return false;
+    if (bOccupied && !Rack.IsCargoVisible(Definitions->Racks[Hit.OwnerIndex].CargoMeshIndex(Hit.SlotIndex))) return false;
     FVector Center,Size;
     int32 Level,Column;
     Definitions->SlotGeometry(Definitions->Racks[Hit.OwnerIndex],Hit.SlotIndex,Center,Size,Level,Column);

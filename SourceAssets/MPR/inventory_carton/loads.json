@@ -1,0 +1,239 @@
+[
+  {
+    "name": "SM_MPR_F20_Carton",
+    "bounds_m": [
+      [
+        -0.1778,
+        0.1778
+      ],
+      [
+        -0.2667,
+        0.2667
+      ],
+      [
+        -0.17145,
+        0.17145
+      ]
+    ],
+    "section_roles": [
+      [
+        "Cargo",
+        "CargoSeam",
+        "Charcoal"
+      ],
+      [
+        "Cargo",
+        "CargoSeam",
+        "Charcoal"
+      ],
+      [
+        "Cargo"
+      ]
+    ],
+    "triangles": [
+      50,
+      18,
+      12
+    ]
+  },
+  {
+    "name": "SM_MPR_RackLoad_H542002",
+    "bounds_m": [
+      [
+        -0.508,
+        0.508
+      ],
+      [
+        -0.5334,
+        0.5334
+      ],
+      [
+        -0.271001,
+        0.271001
+      ]
+    ],
+    "section_roles": [
+      [
+        "Cobalt",
+        "Cargo",
+        "CargoSeam",
+        "Charcoal"
+      ],
+      [
+        "Cobalt",
+        "Cargo",
+        "CargoSeam",
+        "Charcoal"
+      ],
+      [
+        "Cobalt",
+        "Cargo"
+      ]
+    ],
+    "triangles": [
+      604,
+      240,
+      108
+    ]
+  },
+  {
+    "name": "SM_MPR_RackLoad_H553800",
+    "bounds_m": [
+      [
+        -0.508,
+        0.508
+      ],
+      [
+        -0.5334,
+        0.5334
+      ],
+      [
+        -0.27690000000000003,
+        0.27690000000000003
+      ]
+    ],
+    "section_roles": [
+      [
+        "Cobalt",
+        "Cargo",
+        "CargoSeam",
+        "Charcoal"
+      ],
+      [
+        "Cobalt",
+        "Cargo",
+        "CargoSeam",
+        "Charcoal"
+      ],
+      [
+        "Cobalt",
+        "Cargo"
+      ]
+    ],
+    "triangles": [
+      604,
+      240,
+      108
+    ]
+  },
+  {
+    "name": "SM_MPR_RackLoad_H635000",
+    "bounds_m": [
+      [
+        -0.508,
+        0.508
+      ],
+      [
+        -0.5334,
+        0.5334
+      ],
+      [
+        -0.3175,
+        0.3175
+      ]
+    ],
+    "section_roles": [
+      [
+        "Cobalt",
+        "Cargo",
+        "CargoSeam",
+        "Charcoal"
+      ],
+      [
+        "Cobalt",
+        "Cargo",
+        "CargoSeam",
+        "Charcoal"
+      ],
+      [
+        "Cobalt",
+        "Cargo"
+      ]
+    ],
+    "triangles": [
+      604,
+      240,
+      108
+    ]
+  },
+  {
+    "name": "SM_MPR_RackLoad_H711200",
+    "bounds_m": [
+      [
+        -0.508,
+        0.508
+      ],
+      [
+        -0.5334,
+        0.5334
+      ],
+      [
+        -0.3556,
+        0.3556
+      ]
+    ],
+    "section_roles": [
+      [
+        "Cobalt",
+        "Cargo",
+        "CargoSeam",
+        "Charcoal"
+      ],
+      [
+        "Cobalt",
+        "Cargo",
+        "CargoSeam",
+        "Charcoal"
+      ],
+      [
+        "Cobalt",
+        "Cargo"
+      ]
+    ],
+    "triangles": [
+      604,
+      240,
+      108
+    ]
+  },
+  {
+    "name": "SM_MPR_RackLoad_H1930400",
+    "bounds_m": [
+      [
+        -0.508,
+        0.508
+      ],
+      [
+        -0.5334,
+        0.5334
+      ],
+      [
+        -0.9652000000000001,
+        0.9652000000000001
+      ]
+    ],
+    "section_roles": [
+      [
+        "Cobalt",
+        "Cargo",
+        "CargoSeam",
+        "Charcoal"
+      ],
+      [
+        "Cobalt",
+        "Cargo",
+        "CargoSeam",
+        "Charcoal"
+      ],
+      [
+        "Cobalt",
+        "Cargo"
+      ]
+    ],
+    "triangles": [
+      1404,
+      528,
+      300
+    ]
+  }
+]
