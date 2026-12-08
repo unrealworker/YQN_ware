@@ -26,13 +26,22 @@ function setup(){
     inventory_record_count:qty?1:0,sku_count:qty?1:0,inventory_updated_at_utc8:qty?'2040-06-01T09:00:00+08:00':null,
     items:qty?[{...amounts,sku,inventory_item_id:'12345',updated_at_utc8:'2040-06-01T09:00:00+08:00'}]:[]}};
  }
+ async function cache(result){
+  await tick();
+  const {inventory,...source}=result;
+  const {items,location_id,location_code,warehouse_area_id,...stock}=inventory;
+  const command=app.commands.filter(c=>c.operation==='locationSnapshot'&&c.locationId===location_id).at(-1);
+  assert.ok(command,'the first scene selection reads its native snapshot');
+  assert.equal(command.warehouseId,'108');
+  await reply(command,{...source,location:{location_id,location_code,warehouse_area_id,inventory:stock}});
+ }
  const text=()=>app.html().replace(/<[^>]+>/g,' ').replace(/\s+/g,' ');
- return {app,zones,select,requests,latest,reply,data,text};
+ return {app,zones,select,requests,latest,reply,data,cache,text};
 }
 
 test('floor detail follows the selected pallet within a zone, rejects late zones, and retries as an empty zone',async()=>{
- const {app,zones,select,requests,latest,reply,data,text}=setup();
- select('TEST-A');const first=await latest('TEST-A');select('TEST-A','02');
+ const {app,zones,select,requests,latest,reply,data,cache,text}=setup();
+ select('TEST-A');await cache(data('TEST-A','TEST-APPLE',734));const first=await latest('TEST-A');select('TEST-A','02');
  assert.match(app.html(),/data-read-state="loading"/);
  assert.ok(text().includes('TEST-A'));assert.match(text(),/02/);assert.match(text(),/读取/);
  assert.equal(requests().length,1);
@@ -42,9 +51,10 @@ test('floor detail follows the selected pallet within a zone, rejects late zones
  assert.match(text(),/全区/);assert.match(text(),/未提供/);
  select('TEST-A');await tick();assert.match(text(),/01/);assert.equal(requests().length,1);
 
- select('TEST-B');const late=await latest('TEST-B');select('TEST-C','02');await tick();
+ select('TEST-B');await cache(data('TEST-B','LATE-PLUM',938));const late=await latest('TEST-B');select('TEST-C','02');await tick();
  assert.match(text(),/TEST-C/);assert.doesNotMatch(text(),/TEST-APPLE|734|TEST-A/);
  await reply(late,data('TEST-B','LATE-PLUM',938));assert.doesNotMatch(text(),/LATE-PLUM|938|TEST-B/);
+ await cache(data('TEST-C','UNLOADED-SKU',1));
  const failed=await latest('TEST-C');await reply(failed,{detail:{code:'test_unavailable'}},503);
  assert.match(app.html(),/data-read-state="error"/);
  assert.match(text(),/失败|暂不可用/);assert.match(text(),/TEST-C/);assert.doesNotMatch(text(),/无库存记录|LATE-PLUM|TEST-APPLE/);
@@ -59,7 +69,7 @@ test('floor detail follows the selected pallet within a zone, rejects late zones
 });
 
 test('collapsed floor selection completes its code lookup and detail read before manual expansion',async()=>{
- const {app,zones,select,requests,reply,data,text}=setup();
+ const {app,zones,select,requests,reply,data,cache,text}=setup();
  const code='TEST-C';
  zones[code].locationId=null;
  app.window.twinSetVisibility(false);
@@ -68,9 +78,10 @@ test('collapsed floor selection completes its code lookup and detail read before
  const lookup=app.commands.find(c=>c.operation==='lookupLocations');
  assert.equal(lookup?.query,code);
  await reply(lookup,{warehouse_id:'108',locations:[{location_id:'8200',location_code:code}]});
+ const result=data(code,'FLOOR-READY',321);result.inventory.location_id='8200';
+ await cache(result);
  app.advance(5000);await tick();
  const detail=requests().at(-1);assert.equal(detail?.locationId,'8200');
- const result=data(code,'FLOOR-READY',321);result.inventory.location_id='8200';
  await reply(detail,result);
  assert.equal(app.window.twinGetPerformance().domWrites,writes);
  assert.equal(app.window.twinGetPerformance().visible,false);
@@ -80,7 +91,7 @@ test('collapsed floor selection completes its code lookup and detail read before
 });
 
 test('retry resolves an unbound floor code again after ambiguous candidates or a mismatched detail',async()=>{
- const {app,zones,select,requests,reply,data,text}=setup();
+ const {app,zones,select,requests,reply,data,cache,text}=setup();
  const code='TEST-A';
  zones[code].locationId=null;
  const lookups=()=>app.commands.filter(c=>c.operation==='lookupLocations');
@@ -107,11 +118,13 @@ test('retry resolves an unbound floor code again after ambiguous candidates or a
  await retry();await resolveCandidates(['8110']);
  const wrong=data(code,'STALE-PLUM',993);
  Object.assign(wrong.inventory,{location_id:'8110',location_code:'OTHER-ZONE'});
+ await cache(wrong);
  await reply(await nextDetail('8110'),wrong);
  assert.match(app.html(),/不一致/);assert.doesNotMatch(text(),/STALE-PLUM|993/);
  await retry();await resolveCandidates(['8111']);
  const correct=data(code,'FRESH-PEAR',549);
  correct.inventory.location_id='8111';
+ await cache(correct);
  await reply(await nextDetail('8111'),correct);
  assert.match(app.html(),/data-read-state="ready"/);
  assert.match(text(),/FRESH-PEAR/);assert.match(text(),/549/);

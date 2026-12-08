@@ -115,7 +115,9 @@ function parse(command, data,warehouseId='108') {
     const record = location(data.location,false,warehouseId);
     requireData(record.id === command.locationId);
     source.inventoryUpdatedAtMax = record.updatedAtMax;
-    return {location:record,mappingStatus:'mapped',source,itemsStatus:'unloaded'};
+    return record.recordCount===0
+      ? {location:{...record,items:[]},mappingStatus:'mapped',source,itemsStatus:'ready'}
+      : {location:record,mappingStatus:'mapped',source,itemsStatus:'unloaded'};
   }
   if (command.operation === 'page') {
     requireData(command.stateFilter === undefined || pageStates.has(command.stateFilter));
@@ -383,13 +385,24 @@ function createClient({send, warehouseId='108', now=Date.now, setTimer=setTimeou
   function detail(locationId, options) {
     if (!validId(locationId)) return Promise.reject(failure('invalid_location_id',400));
     if(!supported)return Promise.reject(failure('unsupported_warehouse',400));
-    const cached=cachedLocation(locationId);
-    if(cached && cached.location.recordCount===0){
-      const complete=hasItems(cached)?cached:{...cached,location:{...cached.location,items:[]},itemsStatus:'ready'};
-      rememberLocation(complete);
-      return Promise.resolve(complete);
+    const current=generation;
+    function readCurrent(){
+      if(current!==generation)throw failure('inventory_source_changed');
+      // A newer page may have arrived while the native cache was being read.
+      const cached=cachedLocation(locationId);
+      if(cached && cached.location.recordCount===0){
+        const complete=hasItems(cached)?cached:{...cached,location:{...cached.location,items:[]},itemsStatus:'ready'};
+        rememberLocation(complete);
+        return Promise.resolve(complete);
+      }
+      return request({operation:'detail',locationId},options);
     }
-    return request({operation:'detail',locationId},options);
+    if(cachedLocation(locationId))return readCurrent();
+    // A scene selection can precede every browser page read. Ask the native
+    // snapshot first so its proven empty locations never need a WMS request.
+    return locationSnapshot(locationId).catch(error=>{
+      if(!['inventory_snapshot_unavailable','inventory_snapshot_location_missing'].includes(error.code))throw error;
+    }).then(readCurrent);
   }
   function cachedLocation(locationId) {
     if(!supported||!validId(locationId))return undefined;

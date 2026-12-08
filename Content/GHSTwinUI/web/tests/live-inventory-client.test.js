@@ -13,6 +13,76 @@ const item = {...qty,inventory_item_id:'5',sku:'0007',updated_at_utc8:null};
 const detailCommand = {operation:'detail',locationId:row.location_id};
 const response = (values=stats, items=[item]) => ({...common,inventory:{...row,...values,items}});
 
+test('a cold empty scene selection resolves from its basic snapshot without a detail read',async()=>{
+ const {client,sent,reply}=harness();
+ const empty={...Object.fromEntries(Object.keys(qty).map(k=>[k,null])),inventory_record_count:0,sku_count:0,inventory_updated_at_utc8:null};
+ const read=client.detail(row.location_id);
+ assert.deepEqual(sent.map(command=>command.operation),['locationSnapshot']);
+ reply({...common,location:{...row,inventory:empty}});
+ const result=await read;
+ assert.equal(result.itemsStatus,'ready');assert.deepEqual(result.location.items,[]);
+ assert.equal(result.location.quantity,0);assert.equal(sent.length,1);
+ assert.equal(client.cachedLocation(row.location_id),result);
+});
+
+test('a snapshot proves no item rows only when the record count is zero',()=>{
+ const zero={...Object.fromEntries(Object.keys(qty).map(k=>[k,0])),inventory_record_count:0,sku_count:0,inventory_updated_at_utc8:null};
+ const command={operation:'locationSnapshot',locationId:row.location_id};
+ const result=parse(command,{...common,location:{...row,inventory:zero}});
+ assert.equal(result.itemsStatus,'ready');assert.deepEqual(result.location.items,[]);
+ const withRows=parse(command,{...common,location:{...row,inventory:{...zero,inventory_record_count:1,sku_count:1}}});
+ assert.equal(withRows.itemsStatus,'unloaded');assert.equal(withRows.location.items,undefined);
+});
+
+test('a cold nonempty selection reads the snapshot once and retains the existing SKU request',async()=>{
+ const {client,sent,reply,advance}=harness();
+ const read=client.detail(row.location_id),same=client.locationSnapshot(row.location_id);
+ assert.equal(sent.length,1);
+ reply({...common,location:{...row,inventory:stats}});await same;await advance(0);
+ assert.deepEqual(sent.map(command=>command.operation),['locationSnapshot','detail']);
+ reply(response());assert.equal((await read).location.items[0].sku,'0007');
+});
+
+test('a native snapshot cache miss falls back to the original detail path but invalid data does not',async()=>{
+ for(const code of ['inventory_snapshot_unavailable','inventory_snapshot_location_missing']){
+  const {client,sent,reply,advance}=harness();
+  const read=client.detail(row.location_id);
+  client.receive({requestId:sent[0].requestId,ok:false,status:503,error:code});await advance(0);
+  assert.deepEqual(sent.map(command=>command.operation),['locationSnapshot','detail']);
+  reply(response());assert.equal((await read).location.items.length,1);
+ }
+ const {client,sent,reply}=harness();
+ const read=client.detail(row.location_id);
+ reply({...common,warehouse_id:'66',location:{...row,inventory:stats}});
+ await assert.rejects(read,/invalid_inventory_response/);assert.equal(sent.length,1);
+});
+
+test('a newer occupied page cannot be erased by an older empty scene snapshot',async()=>{
+ const {client,sent,reply,advance}=harness();
+ const read=client.detail(row.location_id),snapshotCommand=sent[0];
+ const newer={...common,source_read_at_utc:'2026-12-07T00:00:00Z'};
+ const page=client.page();reply({...newer,locations:[{...row,inventory:stats}],next_after_location_id:null});await page;
+ const zero={...Object.fromEntries(Object.keys(qty).map(k=>[k,0])),inventory_record_count:0,sku_count:0,inventory_updated_at_utc8:null};
+ reply({...common,location:{...row,inventory:zero}},snapshotCommand);await advance(0);
+ assert.equal(sent.at(-1).operation,'detail');assert.equal(client.cachedLocation(row.location_id).location.quantity,8);
+ reply({...response(),...newer});assert.equal((await read).location.items.length,1);
+});
+
+test('refresh during a cold scene lookup prevents a late empty result or cache miss from starting a detail read',async()=>{
+ for(const missing of [false,true]){
+  const {client,sent,reply,advance}=harness();
+  const read=client.detail(row.location_id),snapshotCommand=sent[0];
+  const rejected=assert.rejects(read,/inventory_source_changed/);
+  const update=client.refreshOverview();reply(summary);await advance(0);
+  reply({warehouse_id:'108',row_count:1,mapped_count:1});await update;
+  if(missing)client.receive({requestId:snapshotCommand.requestId,ok:false,status:503,error:'inventory_snapshot_unavailable'});
+  else reply({...common,location:{...row,inventory:{...stats,...Object.fromEntries(Object.keys(qty).map(k=>[k,0])),inventory_record_count:0,sku_count:0}}},snapshotCommand);
+  await rejected;
+  assert.equal(client.cachedLocation(row.location_id),undefined);
+  assert.equal(sent.filter(command=>command.operation==='detail').length,0);
+ }
+});
+
 test('adapts WMS totals, source time, signed 64-bit IDs and metre dimensions',()=>{
   const result = parse(detailCommand,response());
   assert.equal(result.source.exportedAt,common.source_read_at_utc);
@@ -95,7 +165,12 @@ function harness(warehouseId,store) {
   async function primeSource(){
     const result=client.summary();reply(summary);await result;await advance(5000);sent.length=0;
   }
-  return {client,sent,advance,reply,primeSource};
+  async function primeLocation(raw={...row,inventory:stats}){
+    const result=client.locationSnapshot(raw.location_id);
+    reply({...common,warehouse_id:warehouseId||'108',location:raw});
+    await result;sent.length=0;
+  }
+  return {client,sent,advance,reply,primeSource,primeLocation};
 }
 
 test('cached page basics are available immediately while full SKU details load separately',async()=>{
@@ -167,7 +242,8 @@ test('newer page basics take precedence over an older durable detail without com
 });
 
 test('an older in-flight full detail cannot overwrite newer cached basics',async()=>{
- const {client,sent,reply}=harness();
+ const {client,sent,reply,primeLocation}=harness();
+ await primeLocation();
  const detail=client.detail(row.location_id),command=sent.at(-1);
  const page=client.page();reply({...common,source_read_at_utc:'2026-12-07T00:00:00Z',locations:[{...row,inventory:{...stats,quantity:12}}],next_after_location_id:null});await page;
  reply(response(),command);
@@ -180,7 +256,8 @@ test('a detail waiting for its durable write cannot replace a newer page snapsho
  let finishWrite;
  const writing=new Promise(resolve=>{finishWrite=resolve;});
  const store={read:async()=>({revision:0}),write:()=>writing,replace:async()=>{}};
- const {client,sent,reply,advance}=harness('108',store);
+ const {client,sent,reply,advance,primeLocation}=harness('108',store);
+ await primeLocation();
  const detail=client.detail(row.location_id);await advance(0);
  reply(response());await advance(0);
  const page=client.page();reply({...common,source_read_at_utc:'2026-12-07T00:00:00Z',locations:[{...row,inventory:{...stats,quantity:12}}],next_after_location_id:null});await page;
@@ -216,7 +293,7 @@ test('page requests isolate each warehouse state cache and continuation source',
 });
 
 test('MPR pins WMS, scene sync and code lookups to warehouse 66 and rejects foreign data',async()=>{
- const {client,sent,advance,reply}=harness('66');
+ const {client,sent,advance,reply,primeLocation}=harness('66');
  client.startSceneSync();
  assert.equal(sent[0].operation,'sceneSync');assert.equal(sent[0].warehouseId,'66');
  reply({warehouse_id:'66',row_count:20,mapped_count:0});await advance(0);
@@ -227,6 +304,7 @@ test('MPR pins WMS, scene sync and code lookups to warehouse 66 and rejects fore
  const wrong=client.summary();
  assert.equal(sent[0].warehouseId,'66');reply(summary);
  await assert.rejects(wrong,/invalid_inventory_response/);
+ await primeLocation({...row,location_code:'MPR-P1',inventory:stats});
  const stock=client.detail(row.location_id);await advance(5000);
  const data=response();data.warehouse_id='66';data.inventory.location_code='MPR-P1';
  reply(data);assert.equal((await stock).location.warehouseCode,'MPR_NJ_US');
@@ -333,7 +411,8 @@ test('summary, page and detail accept a native result at 35 seconds',async()=>{
     [c=>c.page(),{...common,locations:[],next_after_location_id:null}],
     [c=>c.detail(row.location_id),response()],
   ]){
-    const {client,advance,reply}=harness();
+    const {client,advance,reply,primeLocation}=harness();
+    if(data.inventory?.items)await primeLocation();
     const result=read(client);await advance(35000);reply(data);
     assert.equal((await result).source.sourceMode,'adb');
   }
@@ -445,15 +524,18 @@ test('persistent details and overview survive a new client and are invalidated o
  };
  const a=harness('108',store);
  const first=a.client.summary();await a.advance(0);a.reply(summary);await first;
+ await a.primeLocation();
  const detail=a.client.detail(row.location_id);await a.advance(5000);a.reply(response());await detail;
  const b=harness('108',store);
  assert.equal((await b.client.summary()).summary.quantity,8);
+ await b.primeLocation();
  assert.equal((await b.client.detail(row.location_id,{refresh:true})).location.items[0].sku,'0007');
  assert.equal(b.sent.length,0);
  const update=b.client.refreshOverview();b.reply(summary);await b.advance(0);
  b.reply({warehouse_id:'108',row_count:100,mapped_count:10});await update;
  const c=harness('108',store);
  assert.equal((await c.client.summary()).summary.quantity,8);
+ await c.primeLocation();
  const updated=c.client.detail(row.location_id);
  await c.advance(0);assert.equal(c.sent.length,1);c.reply(response());await updated;
 });
@@ -473,13 +555,15 @@ test('clicking refresh during scene startup reuses a network read but replaces a
 });
 
 test('a detail arriving after refresh cannot restore an earlier stock record',async()=>{
- const {client,sent,advance,reply}=harness();
+ const {client,sent,advance,reply,primeLocation}=harness();
+ await primeLocation();
  const old=client.detail(row.location_id);
  const update=client.refreshOverview();await advance(5000);
  reply(summary,sent[1]);await advance(0);
  reply({warehouse_id:'108',row_count:2,mapped_count:1},sent[2]);await update;
  reply(response(),sent[0]);
  await assert.rejects(old,/inventory_source_changed/);
+ await primeLocation();
  const current=client.detail(row.location_id);await advance(5000);
- assert.equal(sent.length,4);reply(response());await current;
+ assert.equal(sent.length,1);reply(response());await current;
 });

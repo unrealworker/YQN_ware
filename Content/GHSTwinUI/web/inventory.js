@@ -509,9 +509,11 @@ function liveLocation(id,expectedCode,options={}){
  if(typeof id!=='string'||!/^[1-9]\d*$/.test(id)){liveState.detail=idle();return locationDetailFailure(id,expectedCode,'缺少有效的库位 ID。',options);}
  const request=ensureLiveDetail(id);
  const basic=request.status==='ready'?null:ensureLocationBasics(id);
+ // Keep the established loading design until the selected record is complete.
+ // Cached basics can warm the read without turning an unfinished view into a detail page.
+ if(request.status==='loading')return locationDetailLoading(id,expectedCode,options);
  if(matchesLocation(basic,id,expectedCode))return renderDetail({...basic,...options,
   itemsStatus:request.status==='error'?'error':'loading',itemsError:request.status==='error'?errorText('物料明细',request.error):null});
- if(request.status==='loading')return locationDetailLoading(id,expectedCode,options);
  const failed=reason=>locationDetailFailure(id,expectedCode,reason,{...options,retry:'inventory-live-retry-detail'});
  if(request.status==='error')return failed(errorText('库位明细',request.error));
  const envelope=request.data,l=envelope?.location;

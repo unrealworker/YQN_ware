@@ -30,22 +30,27 @@ function cachedBasic(id='4078851',code='GHS-R01-03-01',quantity=12){
   totals:{quantity,availableQuantity:quantity,freezeQuantity:0,allocationQuantity:0,waitMoveOutQuantity:0}}};
 }
 
-test('cached location basics remain visible through missing item detail, failure, retry and complete replacement',async()=>{
+test('cached location basics retain the loading skeleton until completion and remain available on failure',async()=>{
  const first=pending(),retry=pending(),basic=cachedBasic();let reads=0;
  const ui=view({cachedLocation:()=>basic,detail:()=>++reads===1?first.promise:retry.promise});
  const draw=()=>ui.renderLocation('4078851','GHS-R01-03-01');
+ const assertLoading=html=>{
+  assert.match(html,/data-read-state="loading"/);assert.match(html,/loc-placeholder/);
+  assert.match(html,/正在读取库位明细/);assert.match(html,/GHS-R01-03-01/);assert.match(html,/4078851/);
+  for(const label of ['空间坐标','件数','SKU 计数','可用库存','库存更新时间'])assert.ok(html.includes(label),label);
+  assert.doesNotMatch(html,/>12<|>4<|第 3 排|12 件|无库存记录|本次查询无库存明细/);
+ };
  let html=draw();
- assert.match(html,/>12</);assert.match(html,/>4</);assert.match(html,/第 3 排/);assert.match(html,/12 件/);
- assert.match(html,/正在读取物料明细/);assert.doesNotMatch(html,/loc-placeholder|本次查询无库存明细|无库存记录/);
+ assertLoading(html);
  await finish();first.reject({status:503});await finish();html=draw();
  assert.match(html,/>12</);assert.match(html,/物料明细读取失败/);assert.match(html,/inventory-live-retry-detail/);
  assert.doesNotMatch(html,/loc-placeholder|本次查询无库存明细/);
- ui.loadLocation('4078851',true);html=draw();assert.match(html,/>12</);assert.match(html,/正在读取物料明细/);
+ ui.loadLocation('4078851',true);html=draw();assertLoading(html);
  await finish();
  const complete={...basic,itemsStatus:'ready',location:{...basic.location,quantity:17,skuCount:1,recordCount:1,
   totals:{...basic.location.totals,quantity:17,availableQuantity:16},items:[{id:'501',sku:'ACTUAL-SKU',quantity:17,availableQuantity:16}]}};
  retry.resolve(complete);await finish();html=draw();
- assert.match(html,/>17</);assert.match(html,/ACTUAL-SKU/);assert.doesNotMatch(html,/>12<|正在读取物料明细|物料明细读取失败/);
+ assert.match(html,/>17</);assert.match(html,/ACTUAL-SKU/);assert.doesNotMatch(html,/>12<|正在读取|物料明细读取失败|loc-placeholder/);
  assert.equal(reads,2);
 });
 
@@ -63,7 +68,11 @@ test('cached detail never substitutes a different location and preserves unknown
  const ui=view({locationSnapshot:id=>id==='1'?a.promise:b.promise,detail:()=>items.promise});
  ui.renderLocation('1','A');await finish();ui.renderLocation('2','B');await finish();
  b.resolve(cachedBasic('2','B',null));await finish();a.resolve(cachedBasic('1','A',98765));await finish();
- const html=ui.renderLocation('2','B');assert.match(html,/正在读取物料明细/);assert.match(html,/第 3 排/);
+ const loading=ui.renderLocation('2','B');
+ assert.match(loading,/data-read-state="loading"/);assert.match(loading,/正在读取库位明细/);assert.match(loading,/loc-placeholder/);
+ assert.doesNotMatch(loading,/第 3 排|98,765|本次查询无库存明细/);
+ items.reject({status:503});await finish();
+ const html=ui.renderLocation('2','B');assert.match(html,/物料明细读取失败/);assert.match(html,/第 3 排/);
  assert.match(html,/<span>件<\/span><strong class="num">—<\/strong>/);
  assert.doesNotMatch(html,/98,765|本次查询无库存明细/);
  assert.doesNotMatch(ui.renderLocation('2','WRONG'),/第 3 排/);

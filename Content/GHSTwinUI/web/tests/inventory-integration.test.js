@@ -192,43 +192,62 @@ test('a mapped rack pick shows its identity while WMS reads, rejects late detail
    inventory:{mappingStatus:'mapped',mappingConfidence:b.confidence,location:{id:b.locationId,code:b.locationCode}}
   }});
  }
- async function pendingDetail(b){
+ const cached=new Set();
+ async function pendingDetail(b,fixture){
+  if(!cached.has(b.locationId)){
+   const command=app.commands.filter(c=>c.operation==='locationSnapshot'&&c.locationId===b.locationId).at(-1);
+   assert.ok(command,'a scene pick first reads the native snapshot');assert.equal(command.warehouseId,'108');
+   const {inventory,...source}=fixture;
+   const {items,location_id,location_code,warehouse_area_id,location_row,location_col,location_layer,...stock}=inventory;
+   app.window.twinInventoryResponse({requestId:command.requestId,ok:true,status:200,data:{...source,
+    location:{location_id,location_code,warehouse_area_id,location_row,location_col,location_layer,inventory:stock}}});
+   cached.add(b.locationId);
+  }
   await tick();app.advance(5000);await tick();
+  assertLoading(b);
   const cmd=app.commands.filter(c=>c.operation==='detail').at(-1);
   assert.equal(cmd?.locationId,b.locationId);assert.equal(cmd.warehouseId,'108');return cmd;
  }
  function assertLoading(b){
   const html=app.html();
+  assert.match(html,/data-read-state="loading"/);assert.match(html,/loc-placeholder/);
   assert.match(html,/读取中|正在读取/);assert.ok(html.includes(b.locationCode));assert.ok(html.includes(b.locationId));
   for(const label of ['空间坐标','件数','SKU 计数','可用库存','库存更新时间'])assert.ok(html.includes(label),label);
   assert.doesNotMatch(html.replace(/<[^>]+>/g,' ').replace(/\s+/g,' '),/SKU(?: 计数)? [0-9]+\b/);
-  assert.doesNotMatch(html,/第 [0-9]+ [排列层]|>87<|TEST-SKU-A|2030[.-]01[.-]01|LATE-SKU|>7,654</);
+  assert.doesNotMatch(html,/第 [0-9]+ [排列层]|>87<|>49<|>36<|TEST-SKU-A|UNLOADED-SKU|2030[.-]01[.-]01|LATE-SKU|>7,654</);
  }
  // Use distinct fixture values so late responses are visible in the rendered HTML.
- function succeed(cmd,b,sku,quantity){
+ function data(b,sku,quantity){
   const time='2030-01-01T10:00:00.000+08:00';
   const amounts={quantity,available_quantity:quantity,allocation_quantity:0,freeze_quantity:0,wait_move_in_quantity:0,wait_move_out_quantity:0};
-  app.window.twinInventoryResponse({requestId:cmd.requestId,ok:true,status:200,data:{warehouse_id:'108',source_mode:'adb',
+  return {warehouse_id:'108',source_mode:'adb',
    source_read_at_utc:'2030-01-02T01:00:00Z',freshness_status:'unverified',complete_through_utc:null,
    inventory:{location_id:b.locationId,location_code:b.locationCode,warehouse_area_id:'12',location_row:1,location_col:b.column,
     location_layer:b.level,...amounts,inventory_record_count:1,sku_count:1,inventory_updated_at_utc8:time,
-    items:[{inventory_item_id:'201',sku,...amounts,updated_at_utc8:time}]}}});
+    items:[{inventory_item_id:'201',sku,...amounts,updated_at_utc8:time}]}};
+ }
+ const succeed=(cmd,b,sku,quantity)=>app.window.twinInventoryResponse({requestId:cmd.requestId,ok:true,status:200,data:data(b,sku,quantity)});
+ function assertCachedLastError(){
+  const html=app.html();
+  assert.match(html,/data-items-state="error"/);
+  for(const value of [last.locationCode,last.locationId,'第 1 排','第 3 列','第 1 层','>49<','2030.01.01 10:00:00'])assert.ok(html.includes(value),value);
+  assert.doesNotMatch(html,/LATE-SKU|TEST-SKU-A|UNLOADED-SKU|>7,654<|>87<|loc-placeholder/);
  }
  select(first);await tick();assertLoading(first);
- succeed(await pendingDetail(first),first,'TEST-SKU-A',87);await tick();
+ succeed(await pendingDetail(first,data(first,'TEST-SKU-A',87)),first,'TEST-SKU-A',87);await tick();
  const ready=app.html();
  assert.ok(ready.includes(first.locationCode));
  for(const value of ['第 1 排','第 1 列','第 1 层','>87<','TEST-SKU-A','2030.01.01 10:00:00'])assert.ok(ready.includes(value),value);
  assert.match(ready.replace(/<[^>]+>/g,' ').replace(/\s+/g,' '),/SKU 1\b/);
  select(second);await tick();assertLoading(second);
- const late=await pendingDetail(second);
+ const late=await pendingDetail(second,data(second,'LATE-SKU',7654));
  select(last);await tick();assertLoading(last);assert.ok(!app.html().includes(second.locationCode));
  succeed(late,second,'LATE-SKU',7654);await tick();assertLoading(last);
- const failed=await pendingDetail(last);
+ const failed=await pendingDetail(last,data(last,'UNLOADED-SKU',49));
  app.window.twinInventoryResponse({requestId:failed.requestId,ok:false,status:503});await tick();
  assert.match(app.html(),/503|读取失败|暂不可用/);
  assert.ok(app.html().includes(last.locationCode));assert.ok(app.html().includes(last.locationId));
- assert.doesNotMatch(app.html(),/LATE-SKU|TEST-SKU-A|>7,654<|第 1 排|2030[.-]01[.-]01/);
+ assertCachedLastError();
  assert.deepEqual(app.commands.filter(c=>c.operation==='detail').map(c=>c.locationId),[first,second,last].map(b=>b.locationId));
  app.click({action:'inventory-live-retry-detail',id:last.locationId});await tick();assertLoading(last);
  const retry=await pendingDetail(last);assert.notEqual(retry.requestId,failed.requestId);
@@ -246,9 +265,15 @@ test('an initial hidden scene snapshot preloads the selected rack before any war
  app.window.twinReceive({equipment:[],facilities:[],selection:{kind:'rack',id:'RACK-8001',
   inventory:{mappingStatus:'mapped',locationId:'8001',locationCode:'TEST-R-01'}}});
  await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(app.commands.filter(c=>c.action==='inventoryApi').map(c=>c.operation).sort(),['locationSnapshot','sceneSync']);
+ const snapshot=app.commands.find(c=>c.operation==='locationSnapshot');
+ assert.equal(snapshot.locationId,'8001');
+ const {inventory,...source}=overviewResponse;
+ app.window.twinInventoryResponse({requestId:snapshot.requestId,ok:true,status:200,data:{...source,
+  location:{location_id:'8001',location_code:'TEST-R-01',inventory:{...inventory,inventory_record_count:1,sku_count:1}}}});
+ await new Promise(resolve=>setImmediate(resolve));app.advance(5000);await new Promise(resolve=>setImmediate(resolve));
  assert.deepEqual(app.commands.filter(c=>c.action==='inventoryApi').map(c=>c.operation).sort(),['detail','locationSnapshot','sceneSync']);
  assert.equal(app.commands.find(c=>c.operation==='detail').locationId,'8001');
- assert.equal(app.commands.find(c=>c.operation==='locationSnapshot').locationId,'8001');
  assert.equal(app.window.twinGetPerformance().domWrites,writes);
  assert.equal(app.window.twinGetPerformance().visible,false);
 });
