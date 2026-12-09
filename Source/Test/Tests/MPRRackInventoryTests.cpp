@@ -10,8 +10,10 @@
 #include "GameFramework/Actor.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopedCVar.h"
 #include "Misc/ScopeExit.h"
 #include "Serialization/JsonSerializer.h"
+#include "StaticMeshResources.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMPRRackSlotOccupancy, "MPR.Inventory.RackSlotOccupancy",
     GHSAutomationTests::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
@@ -35,6 +37,7 @@ bool FMPRRackSlotOccupancy::RunTest(const FString&)
     Support->RegisterComponent();
     Support->AddInstance(Pose,true);
     FMPRRackInventory Inventory;
+    TOptional<FVector> ViewLocation;
 
     auto CargoCount=[&]
     {
@@ -56,7 +59,7 @@ bool FMPRRackSlotOccupancy::RunTest(const FString&)
         const double Deadline=FPlatformTime::Seconds()+5;
         while (!Completed.IsSet() && FPlatformTime::Seconds()<Deadline)
         {
-            Inventory.Tick(World);
+            Inventory.Tick(World,ViewLocation);
             if (IsAsyncLoading()) FlushAsyncLoading();
             if (!Completed.IsSet()) FPlatformProcess::SleepNoStats(.001f);
         }
@@ -262,6 +265,134 @@ bool FMPRRackSlotOccupancy::RunTest(const FString&)
     TestTrue(TEXT("Empty column retains its own WMS selection"),
         Inventory.PickRay(M33Pose.TransformPosition(FVector(4*40.64,-26.67,1500)),-FVector::UpVector,EmptyColumn) &&
         EmptyColumn.LocationId==TEXT("2871561"));
+
+    // Exercise the 3D distance switch on a real placed F20, including a refresh while far away.
+    FScopedCVar<int32> EnableRuns(TEXT("warehouse.MPR.F20RunBatches"),1);
+    auto SlotId=[](int32 Side,int32 Column,int32 Level)
+    {
+        return FString::FromInt(950000+Side*10000+Column*100+Level);
+    };
+    auto BinRow=[&](int32 Side,int32 Column,int32 Level)
+    {
+        const FString Code=FString::Printf(TEXT("MPR-%s-%02d-%02d"),*Sides[Side]->AsString(),First+Column,Level);
+        return Row(*SlotId(Side,Column,Level),Code);
+    };
+    auto BinCenter=[&](int32 Side,int32 Column,int32 Level)
+    {
+        return FVector((4-Column)*40.64,(Side-.5)*53.34,Heights[Level-1]->AsNumber());
+    };
+    auto PickSide=[&](int32 Side,int32 Column,int32 Level,FMPRInventoryHit& Result)
+    {
+        const FVector Approach(0,Side==0?1.:-1.,0);
+        return Inventory.PickRay(BinPose.TransformPosition(BinCenter(Side,Column,Level)-Approach*200.),
+            BinPose.TransformVectorNoScale(Approach),Result);
+    };
+    auto WaitForCartons=[&](int32 Singles,int32 Runs)
+    {
+        const double Deadline=FPlatformTime::Seconds()+5.;
+        do
+        {
+            Inventory.Tick(World,ViewLocation);
+            int32 SingleCount=0,RunCount=0;
+            TInlineComponentArray<UInstancedStaticMeshComponent*> Components(Owner);
+            for (const auto* Component : Components)
+            {
+                if (!Component->IsVisible() || !Component->ComponentHasTag(TEXT("MPRInventoryRackCargo"))) continue;
+                if (Component->ComponentHasTag(TEXT("MPRF20RunBatch"))) RunCount+=Component->GetInstanceCount();
+                else SingleCount+=Component->GetInstanceCount();
+            }
+            if (SingleCount==Singles && RunCount==Runs) return true;
+        } while (FPlatformTime::Seconds()<Deadline);
+        return false;
+    };
+    Inventory.SetPlanView(false);
+    ViewLocation=BinPose.TransformPosition(FVector(0,-10000,400));
+    TArray<FString> FullRack;
+    for (int32 Side=0;Side<2;++Side)
+        for (int32 Column=0;Column<9;++Column)
+            for (int32 Level=1;Level<=20;++Level)
+                FullRack.Add(BinRow(Side,Column,Level));
+    if (!TestTrue(TEXT("Synchronize 360 F20 locations from a far view"),ApplyRows(FString::Join(FullRack,TEXT(","))))) return false;
+    TestEqual(TEXT("Full rack keeps all individual stock records"),Inventory.GetOccupied(),360);
+    if (!TestTrue(TEXT("Full far rack renders 40 nine-carton runs"),WaitForCartons(0,40))) return false;
+    for (int32 Side=0;Side<2;++Side)
+        for (int32 Column=0;Column<9;++Column)
+        {
+            FMPRInventoryHit Selected;
+            if (!TestTrue(TEXT("Each carton along both aisle faces is individually selectable"),
+                PickSide(Side,Column,1,Selected) && Selected.LocationId==SlotId(Side,Column,1))) return false;
+            const FBox Expected=FBox::BuildAABB(BinCenter(Side,Column,1),FVector(35.56,53.34,34.29)*.5).TransformBy(BinPose);
+            TestTrue(TEXT("Focus bounds cover one carton within the run"),
+                Inventory.Resolve(Selected,Current) && Current.Equals(Expected,.02) && Selected.Bounds.Equals(Expected,.02));
+        }
+
+    TArray<FString> SparseRack;
+    for (int32 Column=0;Column<9;++Column)
+        if (Column!=4) SparseRack.Add(BinRow(0,Column,1));
+    SparseRack.Append({BinRow(0,0,3),BinRow(1,5,1),BinRow(1,6,1),BinRow(1,3,3)});
+    if (!TestTrue(TEXT("Refresh split runs while rack is far"),ApplyRows(FString::Join(SparseRack,TEXT(","))))) return false;
+    if (!TestTrue(TEXT("Gaps, aisle sides and shelf levels form five separate runs"),WaitForCartons(0,5))) return false;
+    FMPRInventoryHit Vacated,Moved;
+    TestFalse(TEXT("Removed middle carton has no hit"),PickSide(0,4,1,Vacated));
+    TestTrue(TEXT("New carton picks the refreshed stock identity"),PickSide(1,3,3,Moved) && Moved.LocationId==SlotId(1,3,3));
+    TInlineComponentArray<UInstancedStaticMeshComponent*> FarComponents(Owner);
+    bool bDrawsMovedCarton=false;
+    for (const auto* Component : FarComponents)
+    {
+        if (!Component->ComponentHasTag(TEXT("MPRF20RunBatch")) || !Component->IsVisible()) continue;
+        TestFalse(TEXT("Far cartons do not cast shadows"),bool(Component->CastShadow));
+        for (int32 Index=0;Index<Component->GetInstanceCount();++Index)
+        {
+            FTransform Instance;
+            if (!Component->GetInstanceTransform(Index,Instance,true)) return false;
+            const FBox Bounds=Component->GetStaticMesh()->GetBoundingBox().TransformBy(Instance);
+            TestFalse(TEXT("No far geometry bridges the vacated location"),Bounds.IsInside(BinPose.TransformPosition(BinCenter(0,4,1))));
+            bDrawsMovedCarton|=Bounds.IsInside(BinPose.TransformPosition(BinCenter(1,3,3)));
+        }
+    }
+    TestTrue(TEXT("Far geometry follows the moved carton"),bDrawsMovedCarton);
+    Inventory.SetPlanView(true);
+    if (!TestTrue(TEXT("Plan renders only the top carton in each occupied XY column"),WaitForCartons(11,0))) return false;
+    FMPRInventoryHit PlanTop;
+    TestTrue(TEXT("Far-to-plan projection preserves the true highest occupied WMS ID"),
+        Inventory.PickRay(BinPose.TransformPosition(FVector(4*40.64,-26.67,1500)),-FVector::UpVector,PlanTop) &&
+        PlanTop.LocationId==SlotId(0,0,3));
+    ViewLocation=BinPose.TransformPosition(FVector(0,-200,400));
+    Inventory.SetPlanView(false);
+    if (!TestTrue(TEXT("Returning to near 3D restores all twelve original cartons"),WaitForCartons(12,0))) return false;
+    TestTrue(TEXT("Selected carton resolves after returning to near 3D"),Inventory.Resolve(Moved,Current) && Current.Equals(Moved.Bounds,.02));
+    ViewLocation=BinPose.TransformPosition(FVector(0,-10000,400));
+    TestTrue(TEXT("Raising the camera after synchronization reuses the refreshed sparse stock"),WaitForCartons(0,5));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMPRCartonRunMeshes, "MPR.Inventory.F20RunMeshes",
+    GHSAutomationTests::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMPRCartonRunMeshes::RunTest(const FString&)
+{
+    auto* Original=LoadObject<UStaticMesh>(nullptr,TEXT("/Game/MPRWarehouse/Inventory/SM_MPR_F20_Carton.SM_MPR_F20_Carton"));
+    if (!TestNotNull(TEXT("Original F20 carton"),Original) || !Original->GetRenderData()) return false;
+    const auto& OriginalLODs=Original->GetRenderData()->LODResources;
+    if (!TestTrue(TEXT("Original F20 has a far cardboard section"),
+        OriginalLODs.IsValidIndex(2) && !OriginalLODs[2].Sections.IsEmpty())) return false;
+    const auto* Cardboard=Original->GetMaterial(OriginalLODs[2].Sections[0].MaterialIndex);
+    if (!TestNotNull(TEXT("Original far cardboard material"),Cardboard)) return false;
+    for (int32 Length=1;Length<=9;++Length)
+    {
+        const FString Name=FString::Printf(TEXT("SM_MPR_F20_Run_%d"),Length);
+        const FString Path=TEXT("/Game/MPRWarehouse/Inventory/Runs/")+Name+TEXT(".")+Name;
+        auto* Mesh=LoadObject<UStaticMesh>(nullptr,*Path);
+        if (!TestNotNull(*Name,Mesh) || !Mesh->GetRenderData()) return false;
+        const auto& LODs=Mesh->GetRenderData()->LODResources;
+        if (!TestEqual(TEXT("Each run has a single render LOD"),LODs.Num(),1)) return false;
+        if (!TestEqual(TEXT("Each run submits one material section"),LODs[0].Sections.Num(),1)) return false;
+        TestTrue(TEXT("Run uses original cardboard material"),Mesh->GetMaterial(LODs[0].Sections[0].MaterialIndex)==Cardboard);
+        TestEqual(TEXT("Run keeps one box per slot"),LODs[0].Sections[0].NumTriangles,uint32(12*Length));
+        const FBox Bounds=Mesh->GetBoundingBox();
+        TestTrue(TEXT("Run is centered on its middle and preserves the carton dimensions and pitch"),
+            Bounds.GetCenter().IsNearlyZero(.02) && Bounds.GetSize().Equals(FVector(35.56+40.64*(Length-1),53.34,34.29),.02));
+    }
     return true;
 }
 #endif
