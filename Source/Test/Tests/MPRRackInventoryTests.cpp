@@ -177,6 +177,7 @@ bool FMPRRackSlotOccupancy::RunTest(const FString&)
     UStaticMesh* CartonMesh=(*MatchedCargo)->GetStaticMesh();
     if (!TestNotNull(TEXT("Small carton mesh exists"),CartonMesh)) return false;
     TestEqual(TEXT("Uses the original F20 carton geometry"),CartonMesh->GetFName(),FName(TEXT("SM_MPR_F20_Carton")));
+    TestFalse(TEXT("F20 cartons do not cast shadows"),bool((*MatchedCargo)->CastShadow));
     TestEqual(TEXT("Body, packing tape and label keep their materials"),CartonMesh->GetStaticMaterials().Num(),3);
     for (int32 Index=0;Index<2;++Index)
     {

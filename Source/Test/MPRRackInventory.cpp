@@ -385,6 +385,7 @@ void FMPRRackInventory::UpdateCargo(int32 Index,TConstArrayView<UStaticMesh*> Me
             Cargo->SetCanEverAffectNavigation(false);
             Cargo->SetGenerateOverlapEvents(false);
             Cargo->SetStaticMesh(Meshes[MeshIndex]);
+            if (Source.IsBin()) Cargo->SetCastShadow(false);
             Cargo->SetVisibility(bVisible);
             Owner->AddInstanceComponent(Cargo);
             Cargo->RegisterComponent();
