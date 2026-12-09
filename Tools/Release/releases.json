@@ -4,7 +4,7 @@
   "platform": "Win64",
   "configuration": "Shipping",
   "activeBaseline": "1.0.0",
-  "deployedVersion": "1.2.0",
+  "deployedVersion": "1.3.0",
   "releases": [
     {
       "version": "1.0.0",
@@ -97,6 +97,37 @@
         "method": "像素流服务控制台",
         "report": "Saved/Packaging/Versioning/1.2.0/ConsoleVerification/deployment.json",
         "reportSHA256": "1df3ba4e7b680807001851694ee30b448f8cfbbd81055ee2e92c7d0b9413a318"
+      }
+    },
+    {
+      "version": "1.3.0",
+      "kind": "cumulative-patch",
+      "status": "deployed",
+      "baseVersion": "1.0.0",
+      "sourceCommit": "aca5a42373b21054db62eb303a6920893010f4b6",
+      "notes": "新增双仓库存同步速度调节、首次缓存和手动刷新，更新 MPR 货架布局与物料点选，优化远景纸箱和俯视显示。",
+      "artifact": "Deployment/Patches/YQN-Warehouse-1.0.0-to-1.3.0-Win64-Patch.zip",
+      "sha256": "1a0493dd89b0c3173ffa5fb7b0d1ce57863332958cc3a7346dbf701f60e8db10",
+      "bytes": 118054439,
+      "payloadBytes": 480926238,
+      "verification": {
+        "verifiedAt": "2026-12-09T10:12:28.236365+00:00",
+        "runtimeReport": "Saved/Packaging/Versioning/1.3.0/RuntimeVerification.json",
+        "runtimeReportSHA256": "e1fcc9b291c359cc4656ec76713fa71adbf8fd24a41a42f9e0ebd157b857274c",
+        "verifiedUpgradeFrom": [
+          "1.0.0",
+          "1.2.0"
+        ],
+        "installedFileHashes": 479,
+        "baselineFileHashesRestored": 166,
+        "releasePreflightTests": 10,
+        "installerChecks": 22
+      },
+      "deployment": {
+        "deployedAt": "2026-12-09T18:08:16.8625596+08:00",
+        "method": "像素流服务控制台",
+        "report": "Saved/Packaging/Versioning/1.3.0/ConsoleVerification/deployment.json",
+        "reportSHA256": "cbb0cc0099d7df36795f55a6b00dc7ce170403c1c131c07f0f6ed242902d92c7"
       }
     }
   ]
